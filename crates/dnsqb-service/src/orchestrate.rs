@@ -272,11 +272,6 @@ pub async fn run() {
     // field's own doc), so this call is what actually observes a
     // hand-edited `resolver_config.toml` value until an `/admin/reset`.
     state.update_cctld_block(resolver_config.cctld_block.blocked_codes.clone());
-    // T-305 batch 3b: a failed bind is a status (`BIND_FAILED`), never a
-    // startup failure — `DoH` keeps working.
-    state.install_plain_dns_resolver();
-    // Nothing is listening yet, so nothing can be stopped here.
-    drop(state.apply_plain_dns(resolver_config.plain_dns.enabled));
     state.install_query_log_disk(query_log_disk);
     spawn_query_log_persister(&state, app_data.is_some());
     spawn_cache_persister(&state, cache_flusher);
@@ -298,6 +293,12 @@ pub async fn run() {
     // persists.
     spawn_watchdog_tasks(app_data.as_deref());
     spawn_flag_watchers(&state, app_data.as_deref());
+    // T-305 batch 3b: plain DNS starts where DoH does, after the flag
+    // watchers are spawned, not before them. A failed bind is a status
+    // (`BIND_FAILED`), never a startup failure — `DoH` keeps working.
+    // Nothing is listening yet, so nothing can be stopped here.
+    state.install_plain_dns_resolver();
+    drop(state.apply_plain_dns(resolver_config.plain_dns.enabled));
 
     serve_until_shutdown(listener, acceptor, state, resolver_config.limits).await;
 }

@@ -1845,8 +1845,10 @@ impl<C: DohClient + Sync> AppState<C> {
     /// T-305 batch 3b — turns the plain-DNS listener on or off, live. The
     /// caller holds `persist_lock` when it persists afterwards. Order keeps
     /// the outbound clients off the OS resolver whenever the OS might point
-    /// here: on → bootstrap mode first, then bind; off → stop the listener
-    /// (dropping its tasks closes the sockets), then leave bootstrap mode.
+    /// here: on → bootstrap mode first, then bind; off → leave bootstrap mode
+    /// and hand back the listener's tasks (their sockets close once they are
+    /// shut down or dropped — a stopped listener answers nothing, so the
+    /// order on this side does not matter).
     /// A failed bind keeps `enabled` (and bootstrap mode): the next start or
     /// toggle tries again, and `DoH` is unaffected.
     ///
@@ -9938,6 +9940,7 @@ pub(crate) mod tests {
             serde_json::json!({ "enabled": "yes" }),
             serde_json::json!({}),
             serde_json::json!(null),
+            serde_json::json!({ "enabled": true, "enabeld": false }),
         ] {
             let response = match serve(
                 admin_post_json("/admin/plain-dns", &body),

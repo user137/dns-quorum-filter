@@ -207,7 +207,9 @@ mod tests {
 
     /// T-305 batch 3b: with the plain-DNS listener on, the OS resolver may
     /// point back at this service, so production code asks it only through
-    /// `bootstrap::OutboundResolver` (which knows the mode).
+    /// `bootstrap::OutboundResolver` (which knows the mode). A token scan:
+    /// it catches the explicit lookup calls, not a `connect("host:port")`
+    /// that resolves implicitly — none exists outside tests today.
     #[test]
     fn only_the_bootstrap_resolver_asks_the_os_resolver() {
         const OS_LOOKUPS: [&str; 3] = ["lookup_host(", "to_socket_addrs(", "ToSocketAddrs"];

@@ -605,6 +605,7 @@ pub enum PlainDnsBindFailureView {
 /// `POST /admin/plain-dns`'s body (T-305 batch 3b) — a full replace of the
 /// `[plain_dns]` table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PlainDnsConfigUpdate {
     /// Whether the plain-DNS listener runs.
     pub enabled: bool,

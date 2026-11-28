@@ -140,7 +140,12 @@ TASKS-DONE.md, never here.
   set only in Windows settings is not used at all (requests go direct).
 - **Plain DNS has no `/admin/ui` card yet (T-305 batch 3b)** — the listener is switched by
   `POST /admin/plain-dns` or the config file until batch 3c. (Port takeover was checked on the VM
-  and does not happen — DECISIONS.md 2026-11-28.)
+  and does not happen — DECISIONS.md 2026-11-28.) An "off" (or a reset to off) immediately followed
+  by an "on" from a *second* client can find the old sockets not yet closed: the status is
+  `BIND_FAILED`, `enabled` stays true, and the next toggle or start retries. One client toggling
+  is safe (the route answers after the sockets close). TCP queries on one connection are answered
+  one after another (RFC 7766 §6.2.1.1 SHOULD is concurrent); a slow lookup holds the rest of that
+  connection.
 - **Bootstrap addresses are hard-coded (T-305 batch 3a)** — with the plain-DNS listener on, the
   baseline hosts are reached only at `PINNED_BASELINE`'s addresses (from the providers' docs,
   2026-11-28); a retired address is lost silently until `examples/bootstrap_probe` (release

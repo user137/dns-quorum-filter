@@ -110,7 +110,13 @@ pub(crate) fn bind(port: u16) -> Result<Sockets, BindFailure> {
                 sockets.udp.push(udp);
                 sockets.tcp.push(tcp);
             }
-            Err(err) if ip.is_ipv6() && err.kind() == io::ErrorKind::AddrNotAvailable => {
+            // No usable IPv6 (address gone, or the stack not installed —
+            // WSAEAFNOSUPPORT 10047): serve 127.0.0.1 alone.
+            Err(err)
+                if ip.is_ipv6()
+                    && (err.kind() == io::ErrorKind::AddrNotAvailable
+                        || err.raw_os_error() == Some(10047)) =>
+            {
                 tracing::info!("plain DNS: ::1 is not available, listening on 127.0.0.1 only");
             }
             Err(err) => {
@@ -242,6 +248,10 @@ async fn serve_tcp(listener: TcpListener, resolve: Resolve) {
                         }
                         connections.spawn(serve_tcp_connection(stream, Arc::clone(&resolve)));
                     }
+                    // A peer that reset before we accepted is its own
+                    // problem; only a listener-level error backs off.
+                    Err(err) if err.kind() == io::ErrorKind::ConnectionReset
+                        || err.kind() == io::ErrorKind::ConnectionAborted => {}
                     Err(err) => {
                         throttled_warn(&mut throttle, "accept failed", &err);
                         tokio::time::sleep(SOCKET_ERROR_BACKOFF).await;
@@ -514,6 +524,47 @@ mod tests {
         let reply = decoded(buf.get(..len).unwrap_or_default());
         assert_eq!(reply.metadata.id, 0x1234);
         assert_eq!(reply.answers.len(), 1);
+    }
+
+    // Windows: a reply to a client that already closed comes back as an ICMP
+    // port-unreachable, and the next `recv_from` fails with WSAECONNRESET;
+    // a datagram over the buffer fails with WSAEMSGSIZE. Neither may stop
+    // the listener.
+    #[tokio::test]
+    async fn gone_clients_and_oversized_datagrams_do_not_stop_the_udp_listener() {
+        let (_tasks, addr, _) = served();
+        for _ in 0..5 {
+            let gone = match std::net::UdpSocket::bind("127.0.0.1:0") {
+                Ok(gone) => gone,
+                Err(err) => panic!("bind: {err}"),
+            };
+            if let Err(err) = gone.send_to(&wire(&query(None)), addr) {
+                panic!("send: {err}");
+            }
+        }
+        let client = match tokio::net::UdpSocket::bind("127.0.0.1:0").await {
+            Ok(client) => client,
+            Err(err) => panic!("client bind: {err}"),
+        };
+        if let Err(err) = client
+            .send_to(&vec![0u8; super::UDP_RECV_BUFFER + 1000], addr)
+            .await
+        {
+            panic!("send oversized: {err}");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        if let Err(err) = client.send_to(&wire(&query(None)), addr).await {
+            panic!("send: {err}");
+        }
+        let mut buf = [0u8; 1500];
+        let received = tokio::time::timeout(Duration::from_secs(5), client.recv(&mut buf)).await;
+        let Ok(Ok(len)) = received else {
+            panic!("the listener stopped answering");
+        };
+        assert_eq!(
+            decoded(buf.get(..len).unwrap_or_default()).metadata.id,
+            0x1234
+        );
     }
 
     async fn tcp_exchange(stream: &mut tokio::net::TcpStream, message: &[u8]) -> Message {
