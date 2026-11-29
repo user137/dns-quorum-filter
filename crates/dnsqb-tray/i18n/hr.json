@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Certifikat nije dostupan. Izbornik → „Pokušaj ponovno“",
   "tooltip.startupFailed.upstreamClientFailed": "Greška mrežnog klijenta. Izbornik → „Pokušaj ponovno“",
   "tooltip.startupFailed.instanceLockFailed": "Usluga se ne pokreće. Izbornik → „Pokušaj ponovno“",
-  "confirm.resetConfig.description": "Datoteka postavki je oštećena pa se filtriranje ne može pokrenuti. Bit će odložena (preimenovana, ne izbrisana), a usluga će se pokrenuti sa zadanim postavkama. Vaši popisi dopuštenih i blokiranih ostaju. Nastaviti?"
+  "confirm.resetConfig.description": "Datoteka postavki je oštećena pa se filtriranje ne može pokrenuti. Bit će odložena (preimenovana, ne izbrisana), a usluga će se pokrenuti sa zadanim postavkama. Vaši popisi dopuštenih i blokiranih ostaju. Nastaviti?",
+  "tooltip.plainDnsBindFailedSuffix": " — port 53 za druge programe je zauzet: nemaju DNS",
+  "confirm.plainDnsNote": "Port 53 je uključen: programi i mrežne postavke sustava Windows koji koriste 127.0.0.1 kao DNS poslužitelj ostat će bez DNS-a dok aplikacija ponovno ne proradi. Ako je nećete ponovno pokrenuti, najprije vratite DNS mrežnog adaptera na automatski."
 }

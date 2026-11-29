@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Certifikatet er utilgængeligt. Menu → „Prøv igen“",
   "tooltip.startupFailed.upstreamClientFailed": "Fejl i netværksklienten. Menu → „Prøv igen“",
   "tooltip.startupFailed.instanceLockFailed": "Tjenesten starter ikke. Menu → „Prøv igen“",
-  "confirm.resetConfig.description": "Indstillingsfilen er beskadiget, så filtreringen kan ikke starte. Den lægges til side (omdøbes, slettes ikke), og tjenesten starter med standardindstillinger. Dine lister over tilladte og blokerede bevares. Fortsæt?"
+  "confirm.resetConfig.description": "Indstillingsfilen er beskadiget, så filtreringen kan ikke starte. Den lægges til side (omdøbes, slettes ikke), og tjenesten starter med standardindstillinger. Dine lister over tilladte og blokerede bevares. Fortsæt?",
+  "tooltip.plainDnsBindFailedSuffix": " — port 53 til andre programmer er optaget: de har ingen DNS",
+  "confirm.plainDnsNote": "Port 53 er slået til: programmer og Windows-netværksindstillinger, der bruger 127.0.0.1 som DNS-server, har ingen DNS, før appen kører igen. Hvis du ikke vil starte den igen, skal du først sætte netværksadapterens DNS tilbage til automatisk."
 }

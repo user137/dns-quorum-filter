@@ -155,6 +155,21 @@ pub struct LogEntry {
     pub resolved_ip_country: Option<String>,
     /// Total response latency.
     pub latency_ms: u64,
+    /// T-305 batch 3c — how the query arrived. "The browser is connected"
+    /// counts only [`Transport::Doh`]: with the plain-DNS listener on, every
+    /// program's lookups arrive here too.
+    pub transport: Transport,
+}
+
+/// T-305 batch 3c — the transport a query arrived on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Transport {
+    /// `DoH` on the loopback HTTPS port — the browser. The default, so a
+    /// log restored from before this field reads as it was.
+    #[default]
+    Doh,
+    /// Plain DNS on port 53 (UDP or TCP) — any program.
+    Plain,
 }
 
 /// How long the query log keeps entries (T-291, SPEC.md §6) — a closed set
@@ -615,6 +630,7 @@ mod tests {
             geoip_country: None,
             resolved_ip_country: None,
             latency_ms: 5,
+            transport: crate::query_log::Transport::default(),
         }
     }
 

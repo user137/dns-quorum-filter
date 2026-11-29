@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Zertifikat nicht verfügbar. Menü → „Erneut versuchen“",
   "tooltip.startupFailed.upstreamClientFailed": "Netzwerk-Client-Fehler. Menü → „Erneut versuchen“",
   "tooltip.startupFailed.instanceLockFailed": "Dienst startet nicht. Menü → „Erneut versuchen“",
-  "confirm.resetConfig.description": "Die Einstellungsdatei ist beschädigt, daher kann die Filterung nicht starten. Sie wird beiseitegelegt (umbenannt, nicht gelöscht), und der Dienst startet mit den Standardeinstellungen. Ihre Erlaubnis- und Sperrlisten bleiben erhalten. Fortfahren?"
+  "confirm.resetConfig.description": "Die Einstellungsdatei ist beschädigt, daher kann die Filterung nicht starten. Sie wird beiseitegelegt (umbenannt, nicht gelöscht), und der Dienst startet mit den Standardeinstellungen. Ihre Erlaubnis- und Sperrlisten bleiben erhalten. Fortfahren?",
+  "tooltip.plainDnsBindFailedSuffix": " – Port 53 für andere Programme ist belegt: Sie haben kein DNS",
+  "confirm.plainDnsNote": "Port 53 ist eingeschaltet: Programme und Windows-Netzwerkeinstellungen, die 127.0.0.1 als DNS-Server verwenden, haben kein DNS, bis die App wieder läuft. Wenn Sie sie nicht wieder starten, stellen Sie zuerst das DNS des Netzwerkadapters wieder auf automatisch."
 }

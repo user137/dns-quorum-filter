@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Certificaat niet beschikbaar. Menu → „Opnieuw proberen“",
   "tooltip.startupFailed.upstreamClientFailed": "Netwerkclient mislukt. Menu → „Opnieuw proberen“",
   "tooltip.startupFailed.instanceLockFailed": "Dienst start niet. Menu → „Opnieuw proberen“",
-  "confirm.resetConfig.description": "Het instellingenbestand is beschadigd, waardoor filtering niet kan starten. Het wordt opzijgezet (hernoemd, niet verwijderd) en de dienst start met de standaardinstellingen. Uw lijsten met toegestane en geblokkeerde domeinen blijven behouden. Doorgaan?"
+  "confirm.resetConfig.description": "Het instellingenbestand is beschadigd, waardoor filtering niet kan starten. Het wordt opzijgezet (hernoemd, niet verwijderd) en de dienst start met de standaardinstellingen. Uw lijsten met toegestane en geblokkeerde domeinen blijven behouden. Doorgaan?",
+  "tooltip.plainDnsBindFailedSuffix": " — poort 53 voor andere programma’s is bezet: ze hebben geen DNS",
+  "confirm.plainDnsNote": "Poort 53 staat aan: programma’s en Windows-netwerkinstellingen die 127.0.0.1 als DNS-server gebruiken, hebben geen DNS tot de app weer draait. Start je hem niet opnieuw, zet dan eerst de DNS van de netwerkadapter terug op automatisch."
 }

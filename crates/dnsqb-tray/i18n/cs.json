@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Certifikát není dostupný. Nabídka → „Zkusit znovu“",
   "tooltip.startupFailed.upstreamClientFailed": "Chyba síťového klienta. Nabídka → „Zkusit znovu“",
   "tooltip.startupFailed.instanceLockFailed": "Služba se nespustila. Nabídka → „Zkusit znovu“",
-  "confirm.resetConfig.description": "Soubor nastavení je poškozen, proto se filtrování nemůže spustit. Bude odložen (přejmenován, nikoli smazán) a služba se spustí s výchozím nastavením. Vaše seznamy povolených a blokovaných zůstanou zachovány. Pokračovat?"
+  "confirm.resetConfig.description": "Soubor nastavení je poškozen, proto se filtrování nemůže spustit. Bude odložen (přejmenován, nikoli smazán) a služba se spustí s výchozím nastavením. Vaše seznamy povolených a blokovaných zůstanou zachovány. Pokračovat?",
+  "tooltip.plainDnsBindFailedSuffix": " — port 53 pro ostatní programy je obsazený: nemají DNS",
+  "confirm.plainDnsNote": "Port 53 je zapnutý: programy a síťová nastavení Windows, která používají 127.0.0.1 jako server DNS, zůstanou bez DNS, dokud aplikace znovu nepoběží. Pokud ji znovu spouštět nebudete, nejdřív vraťte DNS síťového adaptéru na automatické."
 }

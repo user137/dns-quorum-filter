@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "証明書を利用できません。メニュー → 「再試行」",
   "tooltip.startupFailed.upstreamClientFailed": "ネットワーク クライアントのエラー。メニュー → 「再試行」",
   "tooltip.startupFailed.instanceLockFailed": "サービスを起動できません。メニュー → 「再試行」",
-  "confirm.resetConfig.description": "設定ファイルが破損しているため、フィルタリングを開始できません。このファイルは退避され (名前を変更、削除はしません)、サービスは既定の設定で起動します。許可リストとブロックリストは保持されます。続行しますか?"
+  "confirm.resetConfig.description": "設定ファイルが破損しているため、フィルタリングを開始できません。このファイルは退避され (名前を変更、削除はしません)、サービスは既定の設定で起動します。許可リストとブロックリストは保持されます。続行しますか?",
+  "tooltip.plainDnsBindFailedSuffix": " — 他のプログラム用のポート 53 が使用中です: それらは DNS を使えません",
+  "confirm.plainDnsNote": "ポート 53 がオンです: DNS サーバーとして 127.0.0.1 を使うプログラムと Windows のネットワーク設定は、アプリが再び動くまで DNS を使えません。もう起動しない場合は、先にネットワーク アダプターの DNS を自動に戻してください。"
 }

@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Certificado no disponible. Menú → «Reintentar»",
   "tooltip.startupFailed.upstreamClientFailed": "Fallo del cliente de red. Menú → «Reintentar»",
   "tooltip.startupFailed.instanceLockFailed": "El servicio no se inicia. Menú → «Reintentar»",
-  "confirm.resetConfig.description": "El archivo de ajustes está dañado, por lo que el filtrado no puede iniciarse. Se apartará (se renombrará, no se borrará) y el servicio se iniciará con los ajustes predeterminados. Sus listas de permitidos y bloqueados se conservan. ¿Continuar?"
+  "confirm.resetConfig.description": "El archivo de ajustes está dañado, por lo que el filtrado no puede iniciarse. Se apartará (se renombrará, no se borrará) y el servicio se iniciará con los ajustes predeterminados. Sus listas de permitidos y bloqueados se conservan. ¿Continuar?",
+  "tooltip.plainDnsBindFailedSuffix": " : el puerto 53 para otros programas está ocupado: no tienen DNS",
+  "confirm.plainDnsNote": "El puerto 53 está activado: los programas y la configuración de red de Windows que usan 127.0.0.1 como servidor DNS se quedarán sin DNS hasta que la aplicación vuelva a funcionar. Si no va a iniciarla de nuevo, primero vuelva a poner el DNS del adaptador de red en automático."
 }

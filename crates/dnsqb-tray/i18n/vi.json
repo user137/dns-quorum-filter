@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Chứng chỉ không khả dụng. Menu → «Thử lại»",
   "tooltip.startupFailed.upstreamClientFailed": "Lỗi máy khách mạng. Menu → «Thử lại»",
   "tooltip.startupFailed.instanceLockFailed": "Dịch vụ không khởi động được. Menu → «Thử lại»",
-  "confirm.resetConfig.description": "Tệp cài đặt bị hỏng nên không thể bắt đầu lọc. Tệp sẽ được để riêng (đổi tên, không xóa) và dịch vụ sẽ khởi động với cài đặt mặc định. Danh sách cho phép và chặn của bạn được giữ nguyên. Tiếp tục?"
+  "confirm.resetConfig.description": "Tệp cài đặt bị hỏng nên không thể bắt đầu lọc. Tệp sẽ được để riêng (đổi tên, không xóa) và dịch vụ sẽ khởi động với cài đặt mặc định. Danh sách cho phép và chặn của bạn được giữ nguyên. Tiếp tục?",
+  "tooltip.plainDnsBindFailedSuffix": " — cổng 53 cho các chương trình khác đang bận: chúng không có DNS",
+  "confirm.plainDnsNote": "Cổng 53 đang bật: các chương trình và cài đặt mạng Windows dùng 127.0.0.1 làm máy chủ DNS sẽ không có DNS cho đến khi ứng dụng chạy lại. Nếu bạn sẽ không khởi động lại nó, trước tiên hãy đặt DNS của bộ điều hợp mạng về tự động."
 }

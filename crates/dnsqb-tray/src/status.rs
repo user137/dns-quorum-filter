@@ -101,6 +101,14 @@ pub enum TrayStatus {
         /// `active` (Fork B) shows no suffix — that transient state is the
         /// web UI's Fork-B notice to explain, not the tray's.
         rating_filter_active: bool,
+        /// T-305 batch 3c — `total` counting only `DoH` (the browser); the
+        /// first-run browser nudge keys on it, so port-53 traffic from
+        /// other programs never reads as "the browser is set up".
+        doh_total: u64,
+        /// T-305 batch 3c — `[plain_dns]` is on but port 53 is not bound:
+        /// programs pointed at 127.0.0.1 have no DNS. Amber + a tooltip
+        /// segment; the browser's `DoH` still works.
+        plain_dns_bind_failed: bool,
         /// ARCH-04: how long ago the browser last asked — the one hint that
         /// the browser still goes through the service. Tooltip only, never
         /// the icon colour: a closed browser is not a fault (SPEC.md §8.1).
@@ -111,6 +119,11 @@ pub enum TrayStatus {
 /// First `/admin/*` schema whose `AdminStats` carries `last_query_unix_ms`;
 /// an older service decodes the absent field as `None` (serde default).
 const LAST_QUERY_SINCE_SCHEMA: u32 = 7;
+
+/// First schema with the `DoH`-only `doh_total` / `last_doh_query_unix_ms`
+/// (T-305 batch 3c); an older service reads from the all-transport fields,
+/// which were `DoH`-only then anyway.
+const DOH_STATS_SINCE_SCHEMA: u32 = 13;
 
 /// The age of the newest query-log entry, bucketed to what the tooltip
 /// shows — so [`TrayStatus`] changes only when that text does, not on every
@@ -180,6 +193,7 @@ impl TrayStatus {
         }
         // T-72/T-73: `active_providers` is the enabled voter list; empty =
         // SPEC.md §3/§8.1 pass-through (`NoActiveProvider`).
+        let doh_stats = response.schema_version >= DOH_STATS_SINCE_SCHEMA;
         if response.active_providers.is_empty() {
             Self::NoActiveProvider {
                 in_flight: response.stats.in_flight,
@@ -194,9 +208,20 @@ impl TrayStatus {
                 // `active` is already `enabled && zone non-empty` server-side
                 // (the single `rating_filter_is_active` authority).
                 rating_filter_active: response.rating_filter.active,
+                doh_total: if doh_stats {
+                    response.stats.doh_total
+                } else {
+                    response.stats.total
+                },
+                plain_dns_bind_failed: response.plain_dns.state
+                    == dnsqb_service::PlainDnsStateView::BindFailed,
                 last_query: LastQuery::from_stats(
                     response.schema_version,
-                    response.stats.last_query_unix_ms,
+                    if doh_stats {
+                        response.stats.last_doh_query_unix_ms
+                    } else {
+                        response.stats.last_query_unix_ms
+                    },
                     now_unix_ms,
                 ),
             }
@@ -237,7 +262,9 @@ impl TrayStatus {
                 degraded_events,
                 degraded_window,
                 rating_filter_active,
+                plain_dns_bind_failed,
                 last_query,
+                ..
             } => {
                 let mut segments = Vec::new();
                 // Raw counts, not a collapsed bool/percentage (admin.rs's
@@ -255,6 +282,9 @@ impl TrayStatus {
                             ("degradedWindow", &degraded_window.to_string()),
                         ],
                     ));
+                }
+                if *plain_dns_bind_failed {
+                    segments.push(i18n::t(locale, "tooltip.plainDnsBindFailedSuffix"));
                 }
                 if let Some(segment) = last_query.segment(locale) {
                     segments.push(segment);
@@ -326,11 +356,14 @@ pub fn icon_colour(status: TrayStatus, cert_trusted: bool) -> IconColour {
         TrayStatus::Filtering {
             degraded_events,
             degraded_window,
+            plain_dns_bind_failed,
             ..
         } => {
             if !cert_trusted {
                 IconColour::Red
-            } else if degraded_window > 0 && degraded_events == degraded_window {
+            } else if plain_dns_bind_failed
+                || (degraded_window > 0 && degraded_events == degraded_window)
+            {
                 // Every recent quorum query degraded → filtering effectively
                 // isn't happening (T-196). `degraded_window == 0` is a fresh
                 // start with no quorum entries yet, not a failure.
@@ -838,6 +871,8 @@ mod tests {
             degraded_events: 0,
             degraded_window: 20,
             rating_filter_active: false,
+            doh_total: 9,
+            plain_dns_bind_failed: false,
             last_query,
         }
     }
@@ -851,6 +886,69 @@ mod tests {
         assert!(with(LastQuery::Empty).contains("у журналі немає запитів"));
         let unknown = with(LastQuery::Unknown);
         assert!(!unknown.contains("останній запит") && !unknown.contains("у журналі"));
+    }
+
+    // T-305 batch 3c: a failed port-53 bind turns a filtering icon amber
+    // and names the problem; an untrusted cert still wins with red.
+    #[test]
+    fn a_failed_plain_dns_bind_is_amber_with_a_tooltip_segment() {
+        let mut resp = response(
+            vec![ProviderStatusView {
+                id: "quad9".to_string(),
+                display_name: "Quad9 Filtered".to_string(),
+                category: dnsqb_service::Category::Security,
+            }],
+            stats(20, 0),
+        );
+        resp.plain_dns.enabled = true;
+        resp.plain_dns.state = dnsqb_service::PlainDnsStateView::BindFailed;
+        let status = TrayStatus::from_response(&resp, NOW_MS);
+        assert_eq!(icon_colour(status, true), IconColour::Amber);
+        assert_eq!(icon_colour(status, false), IconColour::Red);
+        assert!(compose_tooltip(status, true, "uk").contains("порт 53"));
+
+        resp.plain_dns.state = dnsqb_service::PlainDnsStateView::Listening;
+        let status = TrayStatus::from_response(&resp, NOW_MS);
+        assert_eq!(icon_colour(status, true), IconColour::Green);
+        assert!(!compose_tooltip(status, true, "uk").contains("порт 53"));
+    }
+
+    // T-305 batch 3c: the nudge and the last-query segment read the DoH-only
+    // fields from schema 13 on, the all-transport ones from an older service.
+    #[test]
+    fn browser_signals_come_from_doh_only_fields() {
+        let mut all = stats(20, 0);
+        all.total = 50;
+        all.doh_total = 0;
+        all.last_query_unix_ms = Some(NOW_MS);
+        all.last_doh_query_unix_ms = None;
+        let providers = vec![ProviderStatusView {
+            id: "quad9".to_string(),
+            display_name: "Quad9 Filtered".to_string(),
+            category: dnsqb_service::Category::Security,
+        }];
+        let resp = response(providers.clone(), all);
+        let TrayStatus::Filtering {
+            doh_total,
+            last_query,
+            ..
+        } = TrayStatus::from_response(&resp, NOW_MS)
+        else {
+            panic!("filtering expected");
+        };
+        assert_eq!((doh_total, last_query), (0, LastQuery::Empty));
+
+        let mut old = response(providers, all);
+        old.schema_version = 12;
+        let TrayStatus::Filtering {
+            doh_total,
+            last_query,
+            ..
+        } = TrayStatus::from_response(&old, NOW_MS)
+        else {
+            panic!("filtering expected");
+        };
+        assert_eq!((doh_total, last_query), (50, LastQuery::JustNow));
     }
 
     // ARCH-04 (SPEC.md §8.1): a closed browser is not a fault — an old or
@@ -875,6 +973,8 @@ mod tests {
             rejected_connections: 0,
             active_connections: 0,
             last_query_unix_ms: None,
+            doh_total: 9,
+            last_doh_query_unix_ms: None,
         }
     }
 
@@ -898,6 +998,8 @@ mod tests {
                 degraded_events: 3,
                 degraded_window: 20,
                 rating_filter_active: false,
+                doh_total: 9,
+                plain_dns_bind_failed: false,
                 last_query: LastQuery::Empty,
             }
         );
@@ -1027,6 +1129,8 @@ mod tests {
             degraded_events: 0,
             degraded_window: 20,
             rating_filter_active: true,
+            doh_total: 9,
+            plain_dns_bind_failed: false,
             last_query: LastQuery::Unknown,
         };
         assert_eq!(icon_colour(active, true), IconColour::Green);
@@ -1071,6 +1175,8 @@ mod tests {
             degraded_events,
             degraded_window,
             rating_filter_active: false,
+            doh_total: 9,
+            plain_dns_bind_failed: false,
             last_query: LastQuery::Unknown,
         }
     }
@@ -1197,6 +1303,8 @@ mod tests {
             degraded_events: u64::MAX,
             degraded_window: u64::MAX,
             rating_filter_active: true,
+            doh_total: 9,
+            plain_dns_bind_failed: false,
             last_query: LastQuery::Hours(u64::MAX),
         }
     }
@@ -1246,6 +1354,8 @@ mod tests {
             degraded_events: 20,
             degraded_window: 20,
             rating_filter_active: true,
+            doh_total: 9,
+            plain_dns_bind_failed: false,
             last_query: LastQuery::Hours(23),
         };
         for &(code, _) in I18N_DICTS {
@@ -1283,6 +1393,8 @@ mod tests {
                 degraded_events: 20,
                 degraded_window: 20,
                 rating_filter_active: true,
+                doh_total: 9,
+                plain_dns_bind_failed: false,
                 last_query,
             };
             for &(code, _) in I18N_DICTS {
@@ -1305,6 +1417,8 @@ mod tests {
                 degraded_events: 3,
                 degraded_window: 20,
                 rating_filter_active: false,
+                doh_total: 9,
+                plain_dns_bind_failed: false,
                 last_query: LastQuery::Unknown,
             },
             false,
@@ -1453,6 +1567,18 @@ fn watchdog_override(app_data_dir: &Path) -> Option<TrayStatus> {
 
 /// Stores `status` and reports whether it differs from what was there — the
 /// poll thread wakes the event loop only on a real change (ARCH-19 b).
+/// T-305 batch 3c — the last admin answer's `plain_dns.enabled`, for the
+/// quit / remove-all confirms: with it on, programs the user pointed at
+/// 127.0.0.1 lose DNS once the service stops. `false` until an answer says
+/// otherwise — the extra paragraph is shown only on a known `enabled`.
+static PLAIN_DNS_ENABLED: AtomicBool = AtomicBool::new(false);
+
+/// See [`PLAIN_DNS_ENABLED`].
+#[must_use]
+pub fn plain_dns_enabled() -> bool {
+    PLAIN_DNS_ENABLED.load(Ordering::Relaxed)
+}
+
 fn publish(current: &RwLock<TrayStatus>, status: TrayStatus) -> bool {
     let mut slot = current.write();
     let changed = *slot != status;
@@ -1572,6 +1698,7 @@ pub fn spawn(app_data_dir: PathBuf, port: u16, trust: TrustState) -> StatusHandl
                             trust.request_recheck();
                         }
                         last_hero = Some(response.hero_state);
+                        PLAIN_DNS_ENABLED.store(response.plain_dns.enabled, Ordering::Relaxed);
                         TrayStatus::from_response(&response, unix_ms_now())
                     }
                     (None, None) => TrayStatus::Unreachable,

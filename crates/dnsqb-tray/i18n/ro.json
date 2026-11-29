@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Certificat indisponibil. Meniu → «Încearcă din nou»",
   "tooltip.startupFailed.upstreamClientFailed": "Eroare a clientului de rețea. Meniu → «Încearcă din nou»",
   "tooltip.startupFailed.instanceLockFailed": "Serviciul nu pornește. Meniu → «Încearcă din nou»",
-  "confirm.resetConfig.description": "Fișierul de setări este deteriorat, așa că filtrarea nu poate porni. Va fi pus deoparte (redenumit, nu șters), iar serviciul va porni cu setările implicite. Listele dvs. de permisiuni și blocare se păstrează. Continuați?"
+  "confirm.resetConfig.description": "Fișierul de setări este deteriorat, așa că filtrarea nu poate porni. Va fi pus deoparte (redenumit, nu șters), iar serviciul va porni cu setările implicite. Listele dvs. de permisiuni și blocare se păstrează. Continuați?",
+  "tooltip.plainDnsBindFailedSuffix": " — portul 53 pentru alte programe este ocupat: nu au DNS",
+  "confirm.plainDnsNote": "Portul 53 este activat: programele și setările de rețea Windows care folosesc 127.0.0.1 ca server DNS vor rămâne fără DNS până când aplicația va rula din nou. Dacă nu o veți mai porni, readuceți mai întâi DNS-ul adaptorului de rețea la automat."
 }

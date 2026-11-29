@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Sertifikāts nav pieejams. Izvēlne → „Mēģināt vēlreiz“",
   "tooltip.startupFailed.upstreamClientFailed": "Tīkla klienta kļūda. Izvēlne → „Mēģināt vēlreiz“",
   "tooltip.startupFailed.instanceLockFailed": "Pakalpojums nestartē. Izvēlne → „Mēģināt vēlreiz“",
-  "confirm.resetConfig.description": "Iestatījumu fails ir bojāts, tāpēc filtrēšana nevar sākties. Tas tiks nolikts malā (pārdēvēts, nevis izdzēsts), un pakalpojums sāksies ar noklusējuma iestatījumiem. Jūsu atļauto un bloķēto saraksti saglabāsies. Turpināt?"
+  "confirm.resetConfig.description": "Iestatījumu fails ir bojāts, tāpēc filtrēšana nevar sākties. Tas tiks nolikts malā (pārdēvēts, nevis izdzēsts), un pakalpojums sāksies ar noklusējuma iestatījumiem. Jūsu atļauto un bloķēto saraksti saglabāsies. Turpināt?",
+  "tooltip.plainDnsBindFailedSuffix": " — citu programmu ports 53 ir aizņemts: tām nav DNS",
+  "confirm.plainDnsNote": "Ports 53 ir ieslēgts: programmas un Windows tīkla iestatījumi, kas kā DNS serveri izmanto 127.0.0.1, paliks bez DNS, līdz lietotne atkal darbosies. Ja to vairs nepalaidīsiet, vispirms atjaunojiet tīkla adaptera DNS uz automātisku."
 }

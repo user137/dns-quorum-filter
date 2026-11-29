@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Sertifikat tidak tersedia. Menu → «Coba lagi»",
   "tooltip.startupFailed.upstreamClientFailed": "Klien jaringan gagal. Menu → «Coba lagi»",
   "tooltip.startupFailed.instanceLockFailed": "Layanan gagal dimulai. Menu → «Coba lagi»",
-  "confirm.resetConfig.description": "File pengaturan rusak, sehingga pemfilteran tidak dapat dimulai. File akan disisihkan (diganti nama, tidak dihapus) dan layanan akan dimulai dengan pengaturan bawaan. Daftar izin dan blokir Anda tetap tersimpan. Lanjutkan?"
+  "confirm.resetConfig.description": "File pengaturan rusak, sehingga pemfilteran tidak dapat dimulai. File akan disisihkan (diganti nama, tidak dihapus) dan layanan akan dimulai dengan pengaturan bawaan. Daftar izin dan blokir Anda tetap tersimpan. Lanjutkan?",
+  "tooltip.plainDnsBindFailedSuffix": " — port 53 untuk program lain sedang dipakai: program itu tidak punya DNS",
+  "confirm.plainDnsNote": "Port 53 aktif: program dan pengaturan jaringan Windows yang memakai 127.0.0.1 sebagai server DNS tidak akan punya DNS sampai aplikasi berjalan lagi. Jika Anda tidak akan menjalankannya lagi, kembalikan dulu DNS adaptor jaringan ke otomatis."
 }

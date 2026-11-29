@@ -34,7 +34,7 @@
 
 use crate::cache::{CacheConfig, CacheConfigError};
 use crate::overrides::ListKind;
-use crate::query_log::{Decision, DecisionSource, LogEntry, LogRetention};
+use crate::query_log::{Decision, DecisionSource, LogEntry, LogRetention, Transport};
 use crate::quorum::{VoterRecord, VoterVerdict};
 use crate::reachability::NetworkReachability;
 use crate::timeout::TimeoutMode;
@@ -54,7 +54,7 @@ use std::time::SystemTime;
 /// every other cross-process contract in the repo already follows
 /// (`watchdog::frame::FRAME_VERSION`, `watchdog::state::STATE_SCHEMA_VERSION`,
 /// `persist_dto::PersistedFileV1`, `encrypted_file`'s header byte).
-pub const ADMIN_DTO_SCHEMA_VERSION: u32 = 12;
+pub const ADMIN_DTO_SCHEMA_VERSION: u32 = 13;
 
 /// [`AdminStatusResponse::domain_sharing_consent`]'s serde default.
 const fn consent_absent_reads_as_granted() -> crate::config::DomainSharingConsent {
@@ -648,6 +648,10 @@ pub enum HeroStateView {
     /// No voter is enabled — every query goes through the unfiltered baseline
     /// (a legitimate user choice, shown, not treated as failure).
     NoProviders,
+    /// T-305 batch 3c — `[plain_dns]` is on but port 53 could not be bound:
+    /// programs pointed at 127.0.0.1 get no DNS. The browser (`DoH`) still
+    /// works, so below the states where nothing is filtered at all.
+    PlainDnsBindFailed,
     /// Filtering is up, but the local `cert.pem` is not trusted, so the
     /// browser may not be sending DNS through this service at all (T-188).
     CertNotTrusted,
@@ -677,40 +681,51 @@ pub enum HeroStateView {
 /// [`crate::cert_watch::run_cert_trust_watch`] poll has produced a reading —
 /// treated as "surface no cert warning", never a fabricated one (the same
 /// "unknown ≠ not-yet-known" contract as the tray's `TrustState`, T-188).
+/// What [`compute_hero_state`] decides from — one struct, so a new input
+/// does not grow the argument list past `clippy::too_many_arguments`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct HeroInputs<'a> {
+    pub(crate) watchdog: Option<WatchdogStatusView>,
+    pub(crate) consent: bool,
+    pub(crate) network: NetworkStatusView,
+    pub(crate) paused: bool,
+    pub(crate) has_active_provider: bool,
+    /// T-305 batch 3c — `BindFailed`: `[plain_dns]` is on but port 53 is
+    /// not bound.
+    pub(crate) plain_dns: PlainDnsStateView,
+    pub(crate) stats: &'a AdminStats,
+    pub(crate) cert: Option<CertTrustView>,
+}
+
 #[must_use]
-pub(crate) fn compute_hero_state(
-    watchdog: Option<WatchdogStatusView>,
-    consent: bool,
-    network: NetworkStatusView,
-    paused: bool,
-    has_active_provider: bool,
-    stats: &AdminStats,
-    cert: Option<CertTrustView>,
-) -> HeroStateView {
-    match watchdog {
+pub(crate) fn compute_hero_state(inputs: &HeroInputs<'_>) -> HeroStateView {
+    match inputs.watchdog {
         Some(WatchdogStatusView::GaveUp) => return HeroStateView::WatchdogGaveUp,
         Some(WatchdogStatusView::Restarting) => return HeroStateView::WatchdogRestarting,
         None => {}
     }
-    if !consent {
+    if !inputs.consent {
         return HeroStateView::ConsentRequired;
     }
-    if network == NetworkStatusView::Offline {
+    if inputs.network == NetworkStatusView::Offline {
         return HeroStateView::Offline;
     }
-    if paused {
+    if inputs.paused {
         return HeroStateView::Paused;
     }
-    if !has_active_provider {
+    if !inputs.has_active_provider {
         return HeroStateView::NoProviders;
     }
-    if cert == Some(CertTrustView::NotTrusted) {
+    if inputs.plain_dns == PlainDnsStateView::BindFailed {
+        return HeroStateView::PlainDnsBindFailed;
+    }
+    if inputs.cert == Some(CertTrustView::NotTrusted) {
         return HeroStateView::CertNotTrusted;
     }
-    if stats.filters_degraded() {
+    if inputs.stats.filters_degraded() {
         return HeroStateView::FiltersDegraded;
     }
-    match cert {
+    match inputs.cert {
         Some(CertTrustView::Unknown) => HeroStateView::CertUnknown,
         Some(CertTrustView::NotTrusted | CertTrustView::Trusted) | None => HeroStateView::Protected,
     }
@@ -878,6 +893,14 @@ pub struct AdminStats {
     /// (T-205).
     #[serde(default)]
     pub last_query_unix_ms: Option<u64>,
+    /// T-305 batch 3c — `total` counting only `DoH` queries (the browser);
+    /// with the plain-DNS listener on, `total` also counts every program.
+    /// `#[serde(default)]`: 0 from an older service — read `total` there.
+    #[serde(default)]
+    pub doh_total: u64,
+    /// T-305 batch 3c — `last_query_unix_ms` for `DoH` queries only.
+    #[serde(default)]
+    pub last_doh_query_unix_ms: Option<u64>,
 }
 
 impl AdminStats {
@@ -1889,7 +1912,23 @@ where
         in_flight: 0,
         rejected_connections: 0,
         active_connections: 0,
-        last_query_unix_ms: entries.map(|entry| entry.timestamp).max().map(unix_millis),
+        last_query_unix_ms: entries
+            .clone()
+            .map(|entry| entry.timestamp)
+            .max()
+            .map(unix_millis),
+        doh_total: u64::try_from(
+            entries
+                .clone()
+                .filter(|entry| entry.transport == Transport::Doh)
+                .count(),
+        )
+        .unwrap_or(u64::MAX),
+        last_doh_query_unix_ms: entries
+            .filter(|entry| entry.transport == Transport::Doh)
+            .map(|entry| entry.timestamp)
+            .max()
+            .map(unix_millis),
     }
 }
 
@@ -2496,6 +2535,7 @@ mod tests {
             geoip_country: None,
             resolved_ip_country: None,
             latency_ms: 1,
+            transport: crate::query_log::Transport::default(),
         }
     }
 
@@ -2545,8 +2585,34 @@ mod tests {
                 rejected_connections: 0,
                 active_connections: 0,
                 last_query_unix_ms: newest,
+                doh_total: 4,
+                last_doh_query_unix_ms: newest,
             }
         );
+    }
+
+    // T-305 batch 3c: "the browser is connected" counts DoH only.
+    #[test]
+    fn doh_stats_ignore_plain_dns_entries() {
+        let doh = entry(Decision::Allowed);
+        let plain = LogEntry {
+            timestamp: doh.timestamp + std::time::Duration::from_secs(60),
+            transport: crate::query_log::Transport::Plain,
+            ..entry(Decision::Allowed)
+        };
+        let doh_at = super::unix_millis(doh.timestamp);
+        let stats = compute_stats(&[doh, plain]);
+        assert_eq!(stats.total, 2);
+        assert_eq!(stats.doh_total, 1);
+        assert_eq!(stats.last_doh_query_unix_ms, Some(doh_at));
+        assert!(stats.last_query_unix_ms > stats.last_doh_query_unix_ms);
+
+        let only_plain = LogEntry {
+            transport: crate::query_log::Transport::Plain,
+            ..entry(Decision::Allowed)
+        };
+        let stats = compute_stats(&[only_plain]);
+        assert_eq!((stats.doh_total, stats.last_doh_query_unix_ms), (0, None));
     }
 
     #[test]
@@ -2562,6 +2628,8 @@ mod tests {
                 rejected_connections: 0,
                 active_connections: 0,
                 last_query_unix_ms: None,
+                doh_total: 0,
+                last_doh_query_unix_ms: None,
             }
         );
     }
@@ -3020,10 +3088,59 @@ mod maxmind_dto_tests {
 /// adult-opt-in guard are now executed, not just asserted to exist as text.
 #[cfg(test)]
 mod hero_and_category_tests {
+    /// The pre-T-305 positional shape, plain DNS fine — keeps the ladder
+    /// tests readable.
+    fn hero_full(
+        watchdog: Option<WatchdogStatusView>,
+        consent: bool,
+        network: NetworkStatusView,
+        paused: bool,
+        has_active_provider: bool,
+        stats: &AdminStats,
+        cert: Option<CertTrustView>,
+    ) -> HeroStateView {
+        compute_hero_state(&HeroInputs {
+            watchdog,
+            consent,
+            network,
+            paused,
+            has_active_provider,
+            plain_dns: PlainDnsStateView::Off,
+            stats,
+            cert,
+        })
+    }
+
+    // T-305 batch 3c: a failed port-53 bind sits under "nothing is filtered"
+    // states and above the cert/degraded ones.
+    #[test]
+    fn hero_state_plain_dns_bind_failed_sits_under_no_providers() {
+        let quiet = stats(20, 0);
+        let at = |has_active_provider, paused, cert| {
+            compute_hero_state(&HeroInputs {
+                watchdog: None,
+                consent: true,
+                network: NetworkStatusView::Online,
+                paused,
+                has_active_provider,
+                plain_dns: PlainDnsStateView::BindFailed,
+                stats: &quiet,
+                cert,
+            })
+        };
+        assert_eq!(at(true, false, None), HeroStateView::PlainDnsBindFailed);
+        assert_eq!(
+            at(true, false, Some(CertTrustView::NotTrusted)),
+            HeroStateView::PlainDnsBindFailed
+        );
+        assert_eq!(at(false, false, None), HeroStateView::NoProviders);
+        assert_eq!(at(true, true, None), HeroStateView::Paused);
+    }
+
     use super::{
         category_filter_views, compute_hero_state, master_switch_targets, AdminStats,
-        AdminStatusResponse, CategoryToggleState, CertTrustView, HeroStateView, NetworkStatusView,
-        WatchdogStatusView,
+        AdminStatusResponse, CategoryToggleState, CertTrustView, HeroInputs, HeroStateView,
+        NetworkStatusView, PlainDnsStateView, WatchdogStatusView,
     };
     use crate::upstream::{BlockSignature, Category, ProviderEntry, ProviderSpec};
 
@@ -3050,6 +3167,8 @@ mod hero_and_category_tests {
             rejected_connections: 0,
             active_connections: 0,
             last_query_unix_ms: None,
+            doh_total: 0,
+            last_doh_query_unix_ms: None,
         }
     }
 
@@ -3062,7 +3181,7 @@ mod hero_and_category_tests {
         has_active_provider: bool,
         cert: Option<CertTrustView>,
     ) -> HeroStateView {
-        compute_hero_state(
+        hero_full(
             watchdog,
             true,
             network,
@@ -3074,7 +3193,7 @@ mod hero_and_category_tests {
     }
 
     fn with_stats(stats: &AdminStats, cert: Option<CertTrustView>) -> HeroStateView {
-        compute_hero_state(
+        hero_full(
             None,
             true,
             NetworkStatusView::Online,
@@ -3134,7 +3253,7 @@ mod hero_and_category_tests {
     fn hero_state_degraded_is_outranked_by_paused_and_no_providers() {
         let degraded = stats(5, 5);
         let at = |paused, active| {
-            compute_hero_state(
+            hero_full(
                 None,
                 true,
                 NetworkStatusView::Online,
@@ -3170,7 +3289,7 @@ mod hero_and_category_tests {
     #[test]
     fn hero_state_consent_required_sits_right_under_the_watchdog() {
         let without_consent = |watchdog, network, paused, active, cert| {
-            compute_hero_state(watchdog, false, network, paused, active, &stats(5, 5), cert)
+            hero_full(watchdog, false, network, paused, active, &stats(5, 5), cert)
         };
         assert_eq!(
             without_consent(

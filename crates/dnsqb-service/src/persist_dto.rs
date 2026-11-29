@@ -19,7 +19,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::query_log::{Decision, DecisionSource, LogEntry};
+use crate::query_log::{Decision, DecisionSource, LogEntry, Transport};
 use crate::quorum::{VoterRecord, VoterVerdict};
 use hickory_proto::rr::RecordType;
 use std::time::{Duration, UNIX_EPOCH};
@@ -50,6 +50,45 @@ pub(crate) struct PersistedLogEntry {
     #[serde(default)]
     pub resolved_ip_country: Option<String>,
     pub latency_ms: u64,
+    /// T-305 batch 3c. Absent = `doh` (a file written before the field), and
+    /// written only for `plain`, so a `DoH`-only log is byte-for-byte what an
+    /// older build writes and reads.
+    #[serde(default, skip_serializing_if = "PTransport::is_doh")]
+    pub transport: PTransport,
+}
+
+/// Mirror of [`Transport`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PTransport {
+    #[default]
+    Doh,
+    Plain,
+}
+
+impl PTransport {
+    #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if passes &Self
+    fn is_doh(&self) -> bool {
+        *self == Self::Doh
+    }
+}
+
+impl From<Transport> for PTransport {
+    fn from(t: Transport) -> Self {
+        match t {
+            Transport::Doh => Self::Doh,
+            Transport::Plain => Self::Plain,
+        }
+    }
+}
+
+impl From<PTransport> for Transport {
+    fn from(t: PTransport) -> Self {
+        match t {
+            PTransport::Doh => Self::Doh,
+            PTransport::Plain => Self::Plain,
+        }
+    }
 }
 
 /// On-disk form of one [`VoterRecord`].
@@ -240,6 +279,7 @@ impl From<&LogEntry> for PersistedLogEntry {
             geoip_country: e.geoip_country.clone(),
             resolved_ip_country: e.resolved_ip_country.clone(),
             latency_ms: e.latency_ms,
+            transport: e.transport.into(),
         }
     }
 }
@@ -260,6 +300,7 @@ impl From<PersistedLogEntry> for LogEntry {
             geoip_country: e.geoip_country,
             resolved_ip_country: e.resolved_ip_country,
             latency_ms: e.latency_ms,
+            transport: e.transport.into(),
         }
     }
 }
@@ -324,6 +365,7 @@ mod tests {
             geoip_country: None,
             resolved_ip_country: Some("US".to_string()),
             latency_ms: 42,
+            transport: crate::query_log::Transport::default(),
         }
     }
 
@@ -394,6 +436,46 @@ mod tests {
     fn an_unknown_error_kind_string_becomes_none_not_a_leak() {
         assert_eq!(static_error_kind("http"), Some("http"));
         assert_eq!(static_error_kind("some-future-kind"), None);
+    }
+
+    // T-305 batch 3c: a segment written before `transport` existed reads as
+    // DoH; `plain` round-trips; a DoH entry writes no `transport` key, so an
+    // older build reads the file exactly as before.
+    #[test]
+    fn transport_is_additive_both_ways() {
+        let old = br#"{"entries":[{"ts_millis":1,"domain":"x","qtype":1,"decision":"allowed","decision_source":"quorum","latency_ms":0}]}"#;
+        let restored = match from_json(old) {
+            Ok(entries) => entries,
+            Err(err) => panic!("an old segment must load: {err}"),
+        };
+        assert_eq!(
+            restored.first().map(|entry| entry.transport),
+            Some(crate::query_log::Transport::Doh)
+        );
+
+        let doh = sample_entry();
+        let plain = LogEntry {
+            transport: crate::query_log::Transport::Plain,
+            ..sample_entry()
+        };
+        let json = match to_json(&[doh, plain]) {
+            Ok(json) => json,
+            Err(err) => panic!("serialize: {err}"),
+        };
+        let text = String::from_utf8_lossy(&json);
+        assert_eq!(text.matches("\"transport\"").count(), 1, "{text}");
+        let back = match from_json(&json) {
+            Ok(entries) => entries,
+            Err(err) => panic!("round trip: {err}"),
+        };
+        let transports: Vec<_> = back.iter().map(|entry| entry.transport).collect();
+        assert_eq!(
+            transports,
+            [
+                crate::query_log::Transport::Doh,
+                crate::query_log::Transport::Plain
+            ]
+        );
     }
 
     #[test]

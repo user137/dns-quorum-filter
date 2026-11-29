@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Varmenne ei ole saatavilla. Valikko → ”Yritä uudelleen”",
   "tooltip.startupFailed.upstreamClientFailed": "Verkkoasiakkaan virhe. Valikko → ”Yritä uudelleen”",
   "tooltip.startupFailed.instanceLockFailed": "Palvelu ei käynnisty. Valikko → ”Yritä uudelleen”",
-  "confirm.resetConfig.description": "Asetustiedosto on vioittunut, joten suodatus ei voi käynnistyä. Se siirretään sivuun (nimetään uudelleen, ei poisteta) ja palvelu käynnistyy oletusasetuksilla. Sallittujen ja estettyjen luettelosi säilyvät. Jatketaanko?"
+  "confirm.resetConfig.description": "Asetustiedosto on vioittunut, joten suodatus ei voi käynnistyä. Se siirretään sivuun (nimetään uudelleen, ei poisteta) ja palvelu käynnistyy oletusasetuksilla. Sallittujen ja estettyjen luettelosi säilyvät. Jatketaanko?",
+  "tooltip.plainDnsBindFailedSuffix": " — muiden ohjelmien portti 53 on varattu: niillä ei ole DNS:ää",
+  "confirm.plainDnsNote": "Portti 53 on käytössä: ohjelmat ja Windowsin verkkoasetukset, jotka käyttävät osoitetta 127.0.0.1 DNS-palvelimena, jäävät ilman DNS:ää, kunnes sovellus on taas käynnissä. Jos et käynnistä sitä uudelleen, palauta ensin verkkosovittimen DNS automaattiseksi."
 }

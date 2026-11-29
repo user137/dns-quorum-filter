@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Certificado indisponível. Menu → «Tentar novamente»",
   "tooltip.startupFailed.upstreamClientFailed": "Falha do cliente de rede. Menu → «Tentar novamente»",
   "tooltip.startupFailed.instanceLockFailed": "O serviço não inicia. Menu → «Tentar novamente»",
-  "confirm.resetConfig.description": "O ficheiro de definições está danificado, por isso a filtragem não pode iniciar. Será posto de parte (renomeado, não apagado) e o serviço iniciará com as definições predefinidas. As suas listas de permissão e bloqueio mantêm-se. Continuar?"
+  "confirm.resetConfig.description": "O ficheiro de definições está danificado, por isso a filtragem não pode iniciar. Será posto de parte (renomeado, não apagado) e o serviço iniciará com as definições predefinidas. As suas listas de permissão e bloqueio mantêm-se. Continuar?",
+  "tooltip.plainDnsBindFailedSuffix": " — a porta 53 para outros programas está ocupada: eles não têm DNS",
+  "confirm.plainDnsNote": "A porta 53 está ativada: os programas e as definições de rede do Windows que usam 127.0.0.1 como servidor DNS ficarão sem DNS até a aplicação voltar a funcionar. Se não a for iniciar novamente, primeiro volte a pôr o DNS do adaptador de rede em automático."
 }

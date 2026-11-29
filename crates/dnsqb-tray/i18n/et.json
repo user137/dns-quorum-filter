@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Sertifikaat pole saadaval. Menüü → „Proovi uuesti“",
   "tooltip.startupFailed.upstreamClientFailed": "Võrgukliendi tõrge. Menüü → „Proovi uuesti“",
   "tooltip.startupFailed.instanceLockFailed": "Teenus ei käivitu. Menüü → „Proovi uuesti“",
-  "confirm.resetConfig.description": "Seadete fail on rikutud, seega filtreerimine ei saa käivituda. See pannakse kõrvale (nimetatakse ümber, ei kustutata) ja teenus käivitub vaikeseadetega. Teie lubatud ja blokeeritud loendid säilivad. Kas jätkata?"
+  "confirm.resetConfig.description": "Seadete fail on rikutud, seega filtreerimine ei saa käivituda. See pannakse kõrvale (nimetatakse ümber, ei kustutata) ja teenus käivitub vaikeseadetega. Teie lubatud ja blokeeritud loendid säilivad. Kas jätkata?",
+  "tooltip.plainDnsBindFailedSuffix": " — teiste programmide port 53 on hõivatud: neil pole DNS-i",
+  "confirm.plainDnsNote": "Port 53 on sees: programmid ja Windowsi võrguseaded, mis kasutavad DNS-serverina aadressi 127.0.0.1, jäävad DNS-ita, kuni rakendus taas töötab. Kui te seda enam ei käivita, seadke esmalt võrguadapteri DNS tagasi automaatseks."
 }

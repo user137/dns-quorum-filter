@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "인증서를 사용할 수 없음. 메뉴 → «다시 시도»",
   "tooltip.startupFailed.upstreamClientFailed": "네트워크 클라이언트 오류. 메뉴 → «다시 시도»",
   "tooltip.startupFailed.instanceLockFailed": "서비스가 시작되지 않음. 메뉴 → «다시 시도»",
-  "confirm.resetConfig.description": "설정 파일이 손상되어 필터링을 시작할 수 없습니다. 파일은 따로 보관되고(이름 변경, 삭제 안 함) 서비스는 기본 설정으로 시작됩니다. 허용 및 차단 목록은 유지됩니다. 계속하시겠습니까?"
+  "confirm.resetConfig.description": "설정 파일이 손상되어 필터링을 시작할 수 없습니다. 파일은 따로 보관되고(이름 변경, 삭제 안 함) 서비스는 기본 설정으로 시작됩니다. 허용 및 차단 목록은 유지됩니다. 계속하시겠습니까?",
+  "tooltip.plainDnsBindFailedSuffix": " — 다른 프로그램용 포트 53이 사용 중입니다: DNS를 쓸 수 없습니다",
+  "confirm.plainDnsNote": "포트 53이 켜져 있습니다: 127.0.0.1을 DNS 서버로 쓰는 프로그램과 Windows 네트워크 설정은 앱이 다시 실행될 때까지 DNS를 쓸 수 없습니다. 다시 실행하지 않을 거라면 먼저 네트워크 어댑터의 DNS를 자동으로 되돌리세요."
 }

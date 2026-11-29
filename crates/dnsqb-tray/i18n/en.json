@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Certificate unavailable. Menu → \"Try again\"",
   "tooltip.startupFailed.upstreamClientFailed": "Network client failed. Menu → \"Try again\"",
   "tooltip.startupFailed.instanceLockFailed": "Service failed to start. Menu → \"Try again\"",
-  "confirm.resetConfig.description": "The settings file is damaged, so filtering cannot start. It will be set aside (renamed, not deleted) and the service will start with default settings. Your allow and block lists are kept. Continue?"
+  "confirm.resetConfig.description": "The settings file is damaged, so filtering cannot start. It will be set aside (renamed, not deleted) and the service will start with default settings. Your allow and block lists are kept. Continue?",
+  "tooltip.plainDnsBindFailedSuffix": " - port 53 for other programs is busy: they have no DNS",
+  "confirm.plainDnsNote": "Port 53 is on: programs and Windows network settings that use 127.0.0.1 as their DNS server will have no DNS until the app runs again. If you will not start it again, first set your network adapter's DNS back to automatic."
 }

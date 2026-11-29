@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "证书不可用。菜单 → “重试”",
   "tooltip.startupFailed.upstreamClientFailed": "网络客户端出错。菜单 → “重试”",
   "tooltip.startupFailed.instanceLockFailed": "服务无法启动。菜单 → “重试”",
-  "confirm.resetConfig.description": "设置文件已损坏，因此无法开始过滤。该文件将被移到一旁（重命名，不会删除），服务将以默认设置启动。您的允许列表和阻止列表将保留。是否继续？"
+  "confirm.resetConfig.description": "设置文件已损坏，因此无法开始过滤。该文件将被移到一旁（重命名，不会删除），服务将以默认设置启动。您的允许列表和阻止列表将保留。是否继续？",
+  "tooltip.plainDnsBindFailedSuffix": " — 供其他程序使用的端口 53 被占用：它们没有 DNS",
+  "confirm.plainDnsNote": "端口 53 已开启：使用 127.0.0.1 作为 DNS 服务器的程序和 Windows 网络设置，在应用再次运行之前将没有 DNS。如果你不打算再启动它，请先把网络适配器的 DNS 改回自动。"
 }

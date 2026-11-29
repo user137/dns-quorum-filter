@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Cheti hakipatikani. Menyu → «Jaribu tena»",
   "tooltip.startupFailed.upstreamClientFailed": "Kiteja cha mtandao kimeshindwa. Menyu → «Jaribu tena»",
   "tooltip.startupFailed.instanceLockFailed": "Huduma haianzi. Menyu → «Jaribu tena»",
-  "confirm.resetConfig.description": "Faili la mipangilio limeharibika, kwa hivyo uchujaji hauwezi kuanza. Litawekwa kando (litabadilishwa jina, halitafutwa) na huduma itaanza na mipangilio chaguomsingi. Orodha zako za kuruhusu na kuzuia zitabaki. Endelea?"
+  "confirm.resetConfig.description": "Faili la mipangilio limeharibika, kwa hivyo uchujaji hauwezi kuanza. Litawekwa kando (litabadilishwa jina, halitafutwa) na huduma itaanza na mipangilio chaguomsingi. Orodha zako za kuruhusu na kuzuia zitabaki. Endelea?",
+  "tooltip.plainDnsBindFailedSuffix": " — mlango 53 kwa programu nyingine unatumika: hazina DNS",
+  "confirm.plainDnsNote": "Mlango 53 umewashwa: programu na mipangilio ya mtandao ya Windows inayotumia 127.0.0.1 kama seva ya DNS itakosa DNS hadi programu ifanye kazi tena. Ikiwa hutaiwasha tena, kwanza rudisha DNS ya adapta ya mtandao kuwa otomatiki."
 }

@@ -1166,7 +1166,7 @@ fn poll_remove_all_request(
     *owner = topmost_owner(target);
     let mut dialog = confirm_dialog(
         &i18n::t(locale, "menu.removeAll"),
-        &i18n::t(locale, "confirm.removeAll.description"),
+        &with_plain_dns_note(i18n::t(locale, "confirm.removeAll.description"), locale),
         rfd::MessageLevel::Warning,
     );
     if let Some(owner) = owner.as_ref() {
@@ -1342,7 +1342,7 @@ fn maybe_offer_browser_nudge(
         return;
     }
     let total_queries = match observed {
-        TrayStatus::Filtering { total, .. } => Some(total),
+        TrayStatus::Filtering { doh_total, .. } => Some(doh_total),
         _ => None,
     };
     let check = browser_nudge::check_browser_nudge(
@@ -1676,7 +1676,7 @@ fn confirm_rotate_cert(locale: &str) -> bool {
 fn confirm_remove_all_local_state(locale: &str) -> bool {
     confirm(
         &i18n::t(locale, "menu.removeAll"),
-        &i18n::t(locale, "confirm.removeAll.description"),
+        &with_plain_dns_note(i18n::t(locale, "confirm.removeAll.description"), locale),
         rfd::MessageLevel::Warning,
     )
 }
@@ -1802,9 +1802,23 @@ fn confirm_reset_config(locale: &str) -> bool {
 fn confirm_quit(locale: &str) -> bool {
     confirm(
         &i18n::t(locale, "confirm.quit.title"),
-        &i18n::t(locale, "confirm.quit.description"),
+        &with_plain_dns_note(i18n::t(locale, "confirm.quit.description"), locale),
         rfd::MessageLevel::Warning,
     )
+}
+
+/// T-305 batch 3c — appends the "programs pointed at 127.0.0.1 lose DNS"
+/// paragraph when the last status said port 53 is on.
+fn with_plain_dns_note(text: String, locale: &str) -> String {
+    plain_dns_note(text, status::plain_dns_enabled(), locale)
+}
+
+fn plain_dns_note(text: String, enabled: bool, locale: &str) -> String {
+    if enabled {
+        format!("{text}\n\n{}", i18n::t(locale, "confirm.plainDnsNote"))
+    } else {
+        text
+    }
 }
 
 #[cfg(test)]
@@ -1816,6 +1830,16 @@ mod tests {
     use dnsqb_service::{ArtifactOutcome, ResolverConfig, TrustStoreOutcome, UninstallReport};
 
     // Security review 2026-11-28: only a verified live sibling is killed.
+    // T-305 batch 3c: the quit / remove-all note appears only when port 53
+    // is known to be on.
+    #[test]
+    fn the_plain_dns_note_is_added_only_when_enabled() {
+        let base = "Continue?".to_string();
+        assert_eq!(super::plain_dns_note(base.clone(), false, "en"), base);
+        let with = super::plain_dns_note(base.clone(), true, "en");
+        assert!(with.starts_with("Continue?\n\n") && with.contains("127.0.0.1"));
+    }
+
     #[test]
     fn force_stop_targets_only_a_verified_live_sibling() {
         let record = dnsqb_service::PidFile {

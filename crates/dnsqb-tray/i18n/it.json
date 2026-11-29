@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Certificato non disponibile. Menu → «Riprova»",
   "tooltip.startupFailed.upstreamClientFailed": "Errore del client di rete. Menu → «Riprova»",
   "tooltip.startupFailed.instanceLockFailed": "Il servizio non si avvia. Menu → «Riprova»",
-  "confirm.resetConfig.description": "Il file delle impostazioni è danneggiato, quindi il filtraggio non può avviarsi. Verrà messo da parte (rinominato, non eliminato) e il servizio si avvierà con le impostazioni predefinite. Le tue liste di consentiti e bloccati restano. Continuare?"
+  "confirm.resetConfig.description": "Il file delle impostazioni è danneggiato, quindi il filtraggio non può avviarsi. Verrà messo da parte (rinominato, non eliminato) e il servizio si avvierà con le impostazioni predefinite. Le tue liste di consentiti e bloccati restano. Continuare?",
+  "tooltip.plainDnsBindFailedSuffix": " — la porta 53 per gli altri programmi è occupata: non hanno DNS",
+  "confirm.plainDnsNote": "La porta 53 è attiva: i programmi e le impostazioni di rete di Windows che usano 127.0.0.1 come server DNS resteranno senza DNS finché l’app non tornerà in funzione. Se non la riavvierai, riporta prima il DNS della scheda di rete su automatico."
 }

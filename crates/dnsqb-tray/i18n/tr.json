@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Sertifika kullanılamıyor. Menü → «Yeniden dene»",
   "tooltip.startupFailed.upstreamClientFailed": "Ağ istemcisi hatası. Menü → «Yeniden dene»",
   "tooltip.startupFailed.instanceLockFailed": "Hizmet başlatılamadı. Menü → «Yeniden dene»",
-  "confirm.resetConfig.description": "Ayar dosyası bozuk olduğu için filtreleme başlatılamıyor. Dosya bir kenara alınacak (yeniden adlandırılacak, silinmeyecek) ve hizmet varsayılan ayarlarla başlayacak. İzin ve engelleme listeleriniz korunur. Devam edilsin mi?"
+  "confirm.resetConfig.description": "Ayar dosyası bozuk olduğu için filtreleme başlatılamıyor. Dosya bir kenara alınacak (yeniden adlandırılacak, silinmeyecek) ve hizmet varsayılan ayarlarla başlayacak. İzin ve engelleme listeleriniz korunur. Devam edilsin mi?",
+  "tooltip.plainDnsBindFailedSuffix": " — diğer programlar için 53 numaralı bağlantı noktası meşgul: DNS’leri yok",
+  "confirm.plainDnsNote": "53 numaralı bağlantı noktası açık: DNS sunucusu olarak 127.0.0.1 kullanan programlar ve Windows ağ ayarları, uygulama yeniden çalışana kadar DNS’siz kalır. Uygulamayı yeniden başlatmayacaksanız önce ağ bağdaştırıcısının DNS’ini otomatiğe geri alın."
 }

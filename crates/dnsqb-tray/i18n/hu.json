@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "A tanúsítvány nem érhető el. Menü → „Újrapróbálás“",
   "tooltip.startupFailed.upstreamClientFailed": "Hálózati kliens hiba. Menü → „Újrapróbálás“",
   "tooltip.startupFailed.instanceLockFailed": "A szolgáltatás nem indul. Menü → „Újrapróbálás“",
-  "confirm.resetConfig.description": "A beállításfájl sérült, ezért a szűrés nem tud elindulni. Félre lesz téve (átnevezve, nem törölve), és a szolgáltatás az alapértelmezett beállításokkal indul. Az engedélyezési és tiltólistái megmaradnak. Folytatja?"
+  "confirm.resetConfig.description": "A beállításfájl sérült, ezért a szűrés nem tud elindulni. Félre lesz téve (átnevezve, nem törölve), és a szolgáltatás az alapértelmezett beállításokkal indul. Az engedélyezési és tiltólistái megmaradnak. Folytatja?",
+  "tooltip.plainDnsBindFailedSuffix": " — a más programok 53-as portja foglalt: nincs DNS-ük",
+  "confirm.plainDnsNote": "Az 53-as port be van kapcsolva: azok a programok és Windows-hálózati beállítások, amelyek DNS-kiszolgálóként a 127.0.0.1-et használják, DNS nélkül maradnak, amíg az alkalmazás újra nem fut. Ha nem indítja el újra, előbb állítsa vissza a hálózati adapter DNS-ét automatikusra."
 }

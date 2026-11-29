@@ -63,6 +63,7 @@ use crate::pipeline::{
 };
 use crate::query_log::{
     Decision, DecisionSource, LogEntry, LogFilter, LogRetention, QueryLog, QueryLogPolicy,
+    Transport,
 };
 use crate::rating_filter::{ZoneLists, ZoneSource, ZoneSourceKind};
 use crate::reachability::NetworkReachability;
@@ -613,10 +614,35 @@ pub(crate) async fn resolve_doh_request<C: DohClient + Sync>(
         crate::wire::RawPrecheck::Decode => {}
     }
     let query = decode_wire_message(wire_bytes)?;
-    match resolve_message(&query, state).await {
+    match resolve_message(&query, state, Transport::Doh).await {
         Some(response) => encode_wire_message(&response),
         None => Err(ProtoError::from("a DNS response is not a query")),
     }
+}
+
+/// T-138 (Батч 4.5, SPEC.md §5.1.1): the personal-zone learning signal is
+/// exactly "already-ALLOW-and-Quorum-passed" — `Quorum` (a fresh resolution)
+/// and `Cache` (a cache hit of an earlier quorum verdict) are the only two
+/// `DecisionSource`s that mean that; every other source (`Allowlist` bypassed
+/// quorum, `Blocklist`/`RatingFilter`/`Geoip`/`BaselineFallback` are not a
+/// clean quorum ALLOW) must never feed the learner. NXDOMAIN is an ALLOW too,
+/// but not a visit (T-305 batch 3a: the OS search suffixes would flood the
+/// zone with names that don't exist). Only the browser's `DoH` teaches it
+/// (T-305 batch 3c): on port 53 every program's background lookups recur
+/// daily and would pass the regularity rule without a visit.
+fn is_personal_visit(
+    transport: Transport,
+    decision: Decision,
+    decision_source: DecisionSource,
+    message: &Message,
+) -> bool {
+    transport == Transport::Doh
+        && decision == Decision::Allowed
+        && message.metadata.response_code == hickory_proto::op::ResponseCode::NoError
+        && matches!(
+            decision_source,
+            DecisionSource::Quorum | DecisionSource::Cache
+        )
 }
 
 /// Run one decoded query through the pipeline, transport-independent (T-305).
@@ -633,6 +659,7 @@ pub(crate) async fn resolve_doh_request<C: DohClient + Sync>(
 pub(crate) async fn resolve_message<C: DohClient + Sync>(
     query: &Message,
     state: &AppState<C>,
+    transport: Transport,
 ) -> Option<Message> {
     match precheck_query(query) {
         QueryPrecheck::Drop => return None,
@@ -769,25 +796,9 @@ pub(crate) async fn resolve_message<C: DohClient + Sync>(
                 if let Some(registrable) = meta.zone_removal {
                     state.record_zone_removal(registrable);
                 }
-                // T-138 (Батч 4.5, SPEC.md §5.1.1): the personal-zone
-                // learning signal is exactly "already-ALLOW-and-Quorum-
-                // passed" — `Quorum` (a fresh resolution) and `Cache` (a
-                // cache hit of an earlier quorum verdict) are the only two
-                // `DecisionSource`s that mean that; every other source
-                // (`Allowlist` bypassed quorum, `Blocklist`/`RatingFilter`/
-                // `Geoip`/`BaselineFallback` are not a clean quorum ALLOW)
-                // must never feed the learner. By reference, before
-                // `meta.domain` moves into `LogEntry` below — no extra
-                // allocation on an already-tracked domain. NXDOMAIN is an
-                // ALLOW too, but not a visit (T-305 batch 3a: the OS search
-                // suffixes would flood the zone with names that don't exist).
-                if matches!(meta.decision, Decision::Allowed)
-                    && message.metadata.response_code == hickory_proto::op::ResponseCode::NoError
-                    && matches!(
-                        meta.decision_source,
-                        DecisionSource::Quorum | DecisionSource::Cache
-                    )
-                {
+                // By reference, before `meta.domain` moves into `LogEntry`
+                // below — no extra allocation on an already-tracked domain.
+                if is_personal_visit(transport, meta.decision, meta.decision_source, &message) {
                     state.record_personal_visit(&meta.domain);
                 }
                 let latency_ms = started.elapsed().as_millis().try_into().unwrap_or(u64::MAX);
@@ -801,6 +812,7 @@ pub(crate) async fn resolve_message<C: DohClient + Sync>(
                     geoip_country: meta.geoip_country,
                     resolved_ip_country: meta.resolved_ip_country,
                     latency_ms,
+                    transport,
                 });
                 state.change_bus.bump(Topic::Log);
             }
@@ -1909,7 +1921,7 @@ impl<C: DohClient + Sync> AppState<C> {
             let weak = weak.clone();
             Box::pin(async move {
                 let state = weak.upgrade()?;
-                resolve_message(&query, &state).await
+                resolve_message(&query, &state, Transport::Plain).await
             })
         });
         // Already installed: the first resolver stays, it is the same one.
@@ -2233,17 +2245,19 @@ fn admin_status<C: DohClient + Sync>(state: &AppState<C>, persisted: bool) -> Ad
     let paused = state.filtering_paused_snapshot();
     let watchdog = read_watchdog_view(state.persist.paths.as_ref(), SystemTime::now());
     let log_stats = live_stats(state);
+    let plain_dns = plain_dns_status_view(state);
     AdminStatusResponse {
         schema_version: ADMIN_DTO_SCHEMA_VERSION,
-        hero_state: compute_hero_state(
+        hero_state: compute_hero_state(&crate::admin::HeroInputs {
             watchdog,
-            settings.domain_sharing_consent.is_given(),
+            consent: settings.domain_sharing_consent.is_given(),
             network,
             paused,
-            !active_providers.is_empty(),
-            &log_stats,
-            state.cert_trust_snapshot(),
-        ),
+            has_active_provider: !active_providers.is_empty(),
+            plain_dns: plain_dns.state,
+            stats: &log_stats,
+            cert: state.cert_trust_snapshot(),
+        }),
         active_providers,
         timeout_mode: settings.timeout.mode,
         timeout_ms: timeout_ms(settings.timeout.duration),
@@ -2272,7 +2286,7 @@ fn admin_status<C: DohClient + Sync>(state: &AppState<C>, persisted: bool) -> Ad
         rating_filter: rating_filter_status_view(state),
         blocklist_bundles: blocklist_bundles_status_view(state),
         cctld_block: cctld_block_status_view(state),
-        plain_dns: plain_dns_status_view(state),
+        plain_dns,
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         startup_task: crate::startup_task::read_startup_task(),
     }
@@ -2336,17 +2350,19 @@ fn apply_admin_config<C: DohClient + Sync>(
     let network = NetworkStatusView::from(state.reachability_snapshot());
     let paused = state.filtering_paused_snapshot();
     let log_stats = live_stats(state);
+    let plain_dns = plain_dns_status_view(state);
     AdminStatusResponse {
         schema_version: ADMIN_DTO_SCHEMA_VERSION,
-        hero_state: compute_hero_state(
+        hero_state: compute_hero_state(&crate::admin::HeroInputs {
             watchdog,
-            settings.domain_sharing_consent.is_given(),
+            consent: settings.domain_sharing_consent.is_given(),
             network,
             paused,
-            !active_providers.is_empty(),
-            &log_stats,
-            state.cert_trust_snapshot(),
-        ),
+            has_active_provider: !active_providers.is_empty(),
+            plain_dns: plain_dns.state,
+            stats: &log_stats,
+            cert: state.cert_trust_snapshot(),
+        }),
         active_providers,
         timeout_mode: settings.timeout.mode,
         timeout_ms: timeout_ms(settings.timeout.duration),
@@ -2375,7 +2391,7 @@ fn apply_admin_config<C: DohClient + Sync>(
         rating_filter: rating_filter_status_view(state),
         blocklist_bundles: blocklist_bundles_status_view(state),
         cctld_block: cctld_block_status_view(state),
-        plain_dns: plain_dns_status_view(state),
+        plain_dns,
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         startup_task: crate::startup_task::read_startup_task(),
     }
@@ -4819,6 +4835,7 @@ pub(crate) mod tests {
             geoip_country: None,
             resolved_ip_country: None,
             latency_ms: 5,
+            transport: crate::query_log::Transport::default(),
         }
     }
 
@@ -5297,6 +5314,48 @@ pub(crate) mod tests {
         });
         let wire = query_bytes("present.example.", RecordType::A);
         if let Err(err) = resolve_doh_request(&wire, &state).await {
+            panic!("must resolve: {err}");
+        }
+        assert_eq!(state.personal_zone_stats.read().tracked_domain_count(), 1);
+    }
+
+    // T-305 batch 3c: a port-53 query is logged as Plain and teaches the
+    // personal zone nothing (every program's background lookups arrive
+    // there); the same query over DoH still does.
+    #[tokio::test]
+    async fn a_plain_dns_query_is_logged_as_plain_and_is_not_a_personal_visit() {
+        let ip = Ipv4Addr::new(1, 1, 1, 1);
+        let client = MockClient {
+            baseline: MockResponse::Instant(allow_message_with_ip(ip)),
+            quorum: MockResponse::Instant(allow_message_with_ip(ip)),
+            calls: AtomicU32::new(0),
+        };
+        let state = state_with(client);
+        state.update_personal_zone_config(crate::config::PersonalZoneConfig {
+            enabled: true,
+            ..crate::config::PersonalZoneConfig::default()
+        });
+        let wire = query_bytes("present.example.", RecordType::A);
+        let query = match decode_wire_message(&wire) {
+            Ok(query) => query,
+            Err(err) => panic!("decode: {err}"),
+        };
+        assert!(
+            super::resolve_message(&query, &state, crate::query_log::Transport::Plain)
+                .await
+                .is_some()
+        );
+        assert_eq!(state.personal_zone_stats.read().tracked_domain_count(), 0);
+        let logged: Vec<crate::query_log::Transport> = state
+            .query_log
+            .snapshot(std::time::SystemTime::now())
+            .iter()
+            .map(|entry| entry.transport)
+            .collect();
+        assert_eq!(logged, [crate::query_log::Transport::Plain]);
+
+        let other = query_bytes("other.example.", RecordType::A);
+        if let Err(err) = resolve_doh_request(&other, &state).await {
             panic!("must resolve: {err}");
         }
         assert_eq!(state.personal_zone_stats.read().tracked_domain_count(), 1);

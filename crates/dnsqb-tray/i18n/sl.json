@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Potrdilo ni na voljo. Meni → »Poskusi znova«",
   "tooltip.startupFailed.upstreamClientFailed": "Napaka omrežnega odjemalca. Meni → »Poskusi znova«",
   "tooltip.startupFailed.instanceLockFailed": "Storitev se ne zažene. Meni → »Poskusi znova«",
-  "confirm.resetConfig.description": "Datoteka z nastavitvami je okvarjena, zato se filtriranje ne more zagnati. Odložena bo (preimenovana, ne izbrisana), storitev pa se bo zagnala s privzetimi nastavitvami. Vaša seznama dovoljenih in blokiranih ostaneta. Želite nadaljevati?"
+  "confirm.resetConfig.description": "Datoteka z nastavitvami je okvarjena, zato se filtriranje ne more zagnati. Odložena bo (preimenovana, ne izbrisana), storitev pa se bo zagnala s privzetimi nastavitvami. Vaša seznama dovoljenih in blokiranih ostaneta. Želite nadaljevati?",
+  "tooltip.plainDnsBindFailedSuffix": " — vrata 53 za druge programe so zasedena: nimajo DNS-ja",
+  "confirm.plainDnsNote": "Vrata 53 so vklopljena: programi in omrežne nastavitve sistema Windows, ki kot strežnik DNS uporabljajo 127.0.0.1, bodo ostali brez DNS-ja, dokler aplikacija spet ne bo delovala. Če je ne boste znova zagnali, najprej nastavite DNS omrežnega vmesnika nazaj na samodejno."
 }

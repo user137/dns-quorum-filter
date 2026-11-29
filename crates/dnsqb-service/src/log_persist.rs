@@ -720,6 +720,7 @@ mod tests {
             geoip_country: None,
             resolved_ip_country: Some("DE".to_string()),
             latency_ms: 7,
+            transport: crate::query_log::Transport::default(),
         }
     }
 

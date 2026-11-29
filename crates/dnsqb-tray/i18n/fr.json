@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Certificat indisponible. Menu → « Réessayer »",
   "tooltip.startupFailed.upstreamClientFailed": "Échec du client réseau. Menu → « Réessayer »",
   "tooltip.startupFailed.instanceLockFailed": "Le service ne démarre pas. Menu → « Réessayer »",
-  "confirm.resetConfig.description": "Le fichier de réglages est endommagé : le filtrage ne peut pas démarrer. Il sera mis de côté (renommé, pas supprimé) et le service démarrera avec les réglages par défaut. Vos listes d'autorisation et de blocage sont conservées. Continuer ?"
+  "confirm.resetConfig.description": "Le fichier de réglages est endommagé : le filtrage ne peut pas démarrer. Il sera mis de côté (renommé, pas supprimé) et le service démarrera avec les réglages par défaut. Vos listes d'autorisation et de blocage sont conservées. Continuer ?",
+  "tooltip.plainDnsBindFailedSuffix": " — le port 53 pour les autres programmes est occupé : ils n’ont pas de DNS",
+  "confirm.plainDnsNote": "Le port 53 est activé : les programmes et les paramètres réseau de Windows qui utilisent 127.0.0.1 comme serveur DNS n’auront pas de DNS tant que l’application ne fonctionnera pas à nouveau. Si vous ne comptez pas la relancer, remettez d’abord le DNS de la carte réseau en automatique."
 }

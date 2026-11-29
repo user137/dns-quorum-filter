@@ -70,5 +70,7 @@
   "tooltip.startupFailed.certificateUnavailable": "Sertifikatas nepasiekiamas. Meniu → „Bandyti dar kartą“",
   "tooltip.startupFailed.upstreamClientFailed": "Tinklo kliento klaida. Meniu → „Bandyti dar kartą“",
   "tooltip.startupFailed.instanceLockFailed": "Paslauga nepasileidžia. Meniu → „Bandyti dar kartą“",
-  "confirm.resetConfig.description": "Nustatymų failas sugadintas, todėl filtravimas negali prasidėti. Jis bus padėtas į šalį (pervadintas, neištrintas), o paslauga pasileis su numatytaisiais nustatymais. Jūsų leidžiamų ir blokuojamų sąrašai išliks. Tęsti?"
+  "confirm.resetConfig.description": "Nustatymų failas sugadintas, todėl filtravimas negali prasidėti. Jis bus padėtas į šalį (pervadintas, neištrintas), o paslauga pasileis su numatytaisiais nustatymais. Jūsų leidžiamų ir blokuojamų sąrašai išliks. Tęsti?",
+  "tooltip.plainDnsBindFailedSuffix": " — kitų programų prievadas 53 užimtas: jos neturi DNS",
+  "confirm.plainDnsNote": "Prievadas 53 įjungtas: programos ir „Windows“ tinklo nustatymai, kurie kaip DNS serverį naudoja 127.0.0.1, liks be DNS, kol programa vėl veiks. Jei jos daugiau nepaleisite, pirmiausia grąžinkite tinklo adapterio DNS į automatinį."
 }
