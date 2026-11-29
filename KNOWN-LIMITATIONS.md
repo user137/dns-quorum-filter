@@ -138,9 +138,9 @@ TASKS-DONE.md, never here.
   this check.
   Only these environment variables count: `reqwest` is built without `system-proxy`, so a proxy
   set only in Windows settings is not used at all (requests go direct).
-- **Plain DNS has no `/admin/ui` card yet (T-305 batch 3b)** — the listener is switched by
-  `POST /admin/plain-dns` or the config file until batch 3c. (Port takeover was checked on the VM
-  and does not happen — DECISIONS.md 2026-11-28.) An "off" (or a reset to off) immediately followed
+- **Plain DNS (T-305 batch 3b)** — port takeover was checked on the VM and does not happen
+  (DECISIONS.md 2026-11-28). The card cannot name the program holding port 53 (it points at
+  `netstat`). An "off" (or a reset to off) immediately followed
   by an "on" from a *second* client can find the old sockets not yet closed: the status is
   `BIND_FAILED`, `enabled` stays true, and the next toggle or start retries. One client toggling
   is safe (the route answers after the sockets close). TCP queries on one connection are answered

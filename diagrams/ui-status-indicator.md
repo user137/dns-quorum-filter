@@ -1,6 +1,6 @@
 SOURCES: SPEC.md §8, §8.1, §3.3, §3.7, §5.3, §7; "Відкриті питання" №10; CLAUDE.md
 (dns-quorum-filter) "Ключові нетривіальні рішення"; TASKS.md T-56, T-91, T-95, T-111, T-127,
-T-128, T-152, T-176, T-188, T-191, T-193, T-196, T-204, T-211, T-243, T-250, T-253, T-254; review/arch ARCH-04; SERVICES.md §dnsqb-tray "Іконка", "Онбординг першого запуску",
+T-128, T-152, T-176, T-188, T-191, T-193, T-196, T-204, T-211, T-243, T-250, T-253, T-254, T-305 (батч 3c); review/arch ARCH-04; SERVICES.md §dnsqb-tray "Іконка", "Онбординг першого запуску",
 "Меню"; UI-SPEC.md §2.1, §3.1; `diagrams/onboarding.md`, `diagrams/process-lifecycle.md`;
 `crates/dnsqb-service/src/admin.rs` (`compute_hero_state`, `HeroStateView`);
 DECISIONS.md 2026-09-02, 2026-09-03, 2026-09-08, 2026-09-10 (T-191 — колір іконки; T-188 — онбординг +
@@ -57,7 +57,9 @@ flowchart TD
     Check3a -->|Так| S3a["Стан: призупинено —<br/>DNS без фільтра (T-193)"]
     Check3a -->|Ні| Check4{"Активних voters > 0?"}
     Check4 -->|Ні| S4["Стан: фільтрацію вимкнено —<br/>0 активних провайдерів (§3.3, §8.1)"]
-    Check4 -->|Так| Check5{"Хоч один з останніх quorum-запитів<br/>отримав відповідь усіх фільтрів?"}
+    Check4 -->|Так| Check4a{"Порт 53 увімкнено,<br/>але не відкрився?"}
+    Check4a -->|Так| S4a["Стан: браузер фільтрується, програми на 127.0.0.1<br/>без DNS (hero PLAIN_DNS_BIND_FAILED, трей amber — T-305)"]
+    Check4a -->|Ні| Check5{"Хоч один з останніх quorum-запитів<br/>отримав відповідь усіх фільтрів?"}
     Check5 -->|Ні, усі деградовані| S5["Стан: захист може бути неповним<br/>(hero FILTERS_DEGRADED, трей amber — T-196, T-254)"]
     Check5 -->|Так| S6["Стан: фільтрація активна"]
 ```
@@ -98,8 +100,9 @@ flowchart TD
   рядки `BASELINE_FALLBACK` (усі фільтри мовчать) теж рахуються.
 - **Умова 1 (браузер не використовує локальний DoH)** — не реалізовано, блоковано на T-134's ще
   не спроєктованому domain→fixed-IP canary-механізмі. **Проміжний сигнал (ARCH-04, хвиля 3):**
-  під hero — рядок «Останній запит від браузера: N хв тому» з `AdminStats.last_query_unix_ms`
-  (час найновішого запису журналу; пишуть лише DoH-запити, не `/health` і не проба доступності),
+  під hero — рядок «Останній запит від браузера: N хв тому» з `AdminStats.last_doh_query_unix_ms`
+  (час найновішого DoH-запису журналу — T-305 батч 3c: з портом 53 журнал пишуть і інші програми;
+  для schema < 13 — `last_query_unix_ms`; не `/health` і не проба доступності),
   **без кольору й без зміни стану** — браузер може бути просто закритий (SPEC §8.1, «завжди
   увімкнене попередження»). Порожнє вікно журналу → «ще немає запитів від браузера».
 - **Автозапуск (T-243, хвиля 3)** — не умова індикатора: окремий рядок під hero лише коли
@@ -111,8 +114,10 @@ flowchart TD
   T-193 — `is-warn`)** / «Не захищено» (умова 4, або сервіс не відповідає). Той самий набір
   умов і той самий порядок пріоритету, що тут — T-176/T-204 **не змінюють умови**. **T-204
   (знахідка 3-B):** сходи обчислює **сервер** — `AdminStatusResponse.hero_state: HeroStateView`
-  (10 варіантів; `CONSENT_REQUIRED` — T-286) через чисту `admin::compute_hero_state(watchdog, consent, network, paused,
-  has_active_provider, stats, cert)`, викликану з обох білдерів статусу (як `rating_filter_is_active`).
+  (11 варіантів; `CONSENT_REQUIRED` — T-286, `PLAIN_DNS_BIND_FAILED` — T-305 батч 3c, умова 4a) через чисту
+  `admin::compute_hero_state(&HeroInputs { watchdog, consent, network, paused, has_active_provider, plain_dns, stats,
+  cert })`, викликану з обох білдерів статусу (як `rating_filter_is_active`). Трей: умова 4a — `Filtering` бурштиновий
+  + рядок підказки (cert-override червоним і далі вище).
   `main.js` лише мапить `hero_state` на презентацію (`HERO_PRESENTATION`) — сходи більше не
   живуть у JS. Rust-тести: `admin::hero_and_category_tests` (паузо-не-зелений, `GaveUp` вище
   всього, offline > paused, cert не маскує 0-voters, `None`→`PROTECTED`). Умови 1 і 5 у hero не

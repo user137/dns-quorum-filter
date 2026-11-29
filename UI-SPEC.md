@@ -191,8 +191,20 @@ Tauri-команд, посилання на мокап. **Дизайн-ріше�
 **T-305 батч 3b (2026-11-28, бекенд лише):** `AdminStatusResponse.plain_dns: PlainDnsStatusView
 { enabled, state: OFF|LISTENING|BIND_FAILED, bind_failure: PORT_IN_USE|PERMISSION_DENIED|OTHER|null,
 udp_dropped: u64, listening_on: Vec<String> }` (`serde(default)`, `ADMIN_DTO_SCHEMA_VERSION` 12) +
-`POST /admin/plain-dns` (`PlainDnsConfigUpdate { enabled }`). Картка й hero `PLAIN_DNS_BIND_FAILED` —
-батч 3c.
+`POST /admin/plain-dns` (`PlainDnsConfigUpdate { enabled }`).
+
+**T-305 батч 3c (2026-11-29):** картка `#plain-dns-body` у «Розширених» після «Поведінки при збої»,
+кнопки лише (з опитування статусу, як `#timeout-config-body`). `OFF` — опис + «Увімкнути…» →
+рядок підтвердження (`rf-confirm-row`): ОС не змінюємо; зупинка/видалення = немає DNS; Wi-Fi зі
+сторінкою входу; домени всіх програм і облікових записів ідуть провайдерам; без запасного DNS;
+доменні ПК — локальні імена. `LISTENING` — адреси, три кроки Windows, як скасувати, лічильник
+відкинутих UDP (якщо > 0), «Вимкнути». `BIND_FAILED` — причина (`PORT_IN_USE` /
+`PERMISSION_DENIED` / `OTHER`), підказка `netstat`, «Спробувати ще раз» і «Вимкнути».
+`persisted: false` → `warning.notPersisted`. Hero `PLAIN_DNS_BIND_FAILED` (`is-warn`) — після
+`NO_PROVIDERS`, перед `CERT_NOT_TRUSTED`. `AdminStats.doh_total` / `last_doh_query_unix_ms`
+(schema 13): рядок «останній запит від браузера» й згортання картки браузера — лише DoH. Коли
+останній статус казав `enabled`: опис `SERVICE_UNREACHABLE` / `WATCHDOG_GAVE_UP` і підтвердження
+відкликання згоди додають речення про програми без DNS.
 
 **Фаза 5, Батч 5.1 (2026-09-19, бекенд лише — "backend before UI"):** `AdminStatusResponse.
 cctld_block: CctldBlockStatusView { blocked_codes: Vec<String> }` + `POST /admin/cctld-block`

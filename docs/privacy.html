@@ -49,13 +49,13 @@
       <div class="doc-body">
       <h1>Privacy policy</h1>
       <div class="callout info" role="note">
-        <p>Last updated 27 November 2026.</p>
+        <p>Last updated 29 November 2026.</p>
       </div>
 
       <h2 id="short">In short</h2>
       <div class="callout info"><ul>
         <li>The app has no accounts, no telemetry, no analytics, no crash reporting and no ads. The developer receives nothing from it.</li>
-        <li>To filter, it sends the domain names your browser looks up to the DNS providers you have enabled. That is the one deliberate disclosure, and the settings page names every recipient.</li>
+        <li>To filter, it sends the domain names your browser looks up to the DNS providers you have enabled. That is the one deliberate disclosure, and the settings page names every recipient. If you turn on the optional port 53 setting, the same goes for names looked up by every program on this PC.</li>
         <li>Everything else it keeps stays on your computer.</li>
       </ul></div>
 
@@ -77,6 +77,12 @@
         <li><strong>each enabled filtering provider.</strong> Out of the box: Quad9 (<code>dns.quad9.net</code>), Cloudflare's malware filter (<code>security.cloudflare-dns.com</code>) and AdGuard DNS (<code>dns.adguard-dns.com</code>). You can turn providers off, add others from the built-in list, or add your own address;</li>
         <li><strong>an unfiltered reference resolver,</strong> used to tell a real answer from a block and to answer when filtering isn't available: Cloudflare (<code>cloudflare-dns.com</code>), with Quad9's unfiltered service (<code>dns10.quad9.net</code>) and Google (<code>dns.google</code>) as fallbacks.</li>
       </ul>
+      <p>
+        <strong>Optional: port 53 for all programs.</strong> Off by default. If you turn it on in the
+        settings and set your network adapter's DNS to <code>127.0.0.1</code> yourself, the same
+        applies to the domain names looked up by every program and every Windows account on this
+        PC, not only your browser's. They are not added to the personal zone.
+      </p>
       <p>If you add a provider whose address contains your own account ID (NextDNS, Control D or a custom address), that ID goes with every query, as that provider intends.</p>
       <p>
         These providers also see your public IP address, as with any DNS service. Their own

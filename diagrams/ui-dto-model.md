@@ -28,6 +28,9 @@ TASKS.md T-280 (хвиля 18): `AdminErrorResponse`/`AdminErrorReason` — ті
 DECISIONS.md 2026-11-13 (T-291): `AdminStatusResponse.query_log_retention`/`query_log_disk`,
 `LogEntryView.seq`, `QueryLogPolicyUpdate` — тіло `POST /admin/query-log-policy`,
 `ADMIN_DTO_SCHEMA_VERSION` 8→9.
+T-305 батч 3b/3c: `AdminStatusResponse.plain_dns: PlainDnsStatusView`, `PlainDnsConfigUpdate` — тіло
+`POST /admin/plain-dns` (schema 12); `HeroStateView.PLAIN_DNS_BIND_FAILED`, `AdminStats.doh_total`/
+`last_doh_query_unix_ms` (schema 13).
 
 # DTO-модель каналу UI ↔ Backend
 
@@ -214,6 +217,25 @@ classDiagram
         +StartupTaskView startup_task
         +LogRetention query_log_retention
         +QueryLogDiskView query_log_disk
+        +PlainDnsStatusView plain_dns
+    }
+    class PlainDnsStatusView {
+        <<T-305 батч 3b>>
+        +bool enabled
+        +PlainDnsStateView state
+        +PlainDnsBindFailureView? bind_failure
+        +u64 udp_dropped
+        +Vec~String~ listening_on
+    }
+    class PlainDnsStateView {
+        <<enum OFF | LISTENING | BIND_FAILED>>
+    }
+    class PlainDnsBindFailureView {
+        <<enum PORT_IN_USE | PERMISSION_DENIED | OTHER>>
+    }
+    class PlainDnsConfigUpdate {
+        <<T-305 — тіло POST /admin/plain-dns>>
+        +bool enabled
     }
     class LogRetention {
         <<T-291 — 24h | 3d | 7d | 30d>>
@@ -234,7 +256,7 @@ classDiagram
         +bool granted
     }
     class HeroStateView {
-        <<T-204; FILTERS_DEGRADED — T-254; CONSENT_REQUIRED — T-286. enum WATCHDOG_GAVE_UP | WATCHDOG_RESTARTING | CONSENT_REQUIRED | OFFLINE | PAUSED | NO_PROVIDERS | CERT_NOT_TRUSTED | FILTERS_DEGRADED | CERT_UNKNOWN | PROTECTED>>
+        <<T-204; FILTERS_DEGRADED — T-254; CONSENT_REQUIRED — T-286. enum WATCHDOG_GAVE_UP | WATCHDOG_RESTARTING | CONSENT_REQUIRED | OFFLINE | PAUSED | NO_PROVIDERS | PLAIN_DNS_BIND_FAILED | CERT_NOT_TRUSTED | FILTERS_DEGRADED | CERT_UNKNOWN | PROTECTED; PLAIN_DNS_BIND_FAILED — T-305>>
     }
     class StartupTaskView {
         <<T-243, хвиля 3 — enum ENABLED | DISABLED | DISABLED_BY_POLICY | UNKNOWN>>
@@ -266,6 +288,8 @@ classDiagram
         +u64 degraded_events
         +u64 in_flight
         +u64? last_query_unix_ms
+        +u64 doh_total
+        +u64? last_doh_query_unix_ms
     }
     class CacheConfigView {
         <<T-153, реалізовано>>
@@ -431,6 +455,9 @@ classDiagram
     AdminStatusResponse --> StartupTaskView
     AdminStatusResponse --> LogRetention
     AdminStatusResponse --> QueryLogDiskView
+    AdminStatusResponse --> PlainDnsStatusView
+    PlainDnsStatusView --> PlainDnsStateView
+    PlainDnsStatusView --> PlainDnsBindFailureView
     QueryLogPolicyUpdate --> LogRetention
     ProviderStatusView --> Category
     GeoipCountriesResponse --> DatabaseSource

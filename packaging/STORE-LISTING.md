@@ -38,7 +38,9 @@ Paste into Partner Center → Submission options → restricted capabilities:
 > HKEY_CURRENT_USER (its startup task state and the Windows region, to suggest a list); open its
 > settings page and Windows Settings in the default browser and shell. It does not intercept or
 > proxy traffic: the user points the browser's own "secure DNS" setting at
-> https://127.0.0.1:8443/dns-query. It listens on 127.0.0.1 only.
+> https://127.0.0.1:8443/dns-query. It listens on 127.0.0.1 only. An optional setting, off by
+> default, also answers plain DNS on 127.0.0.1 and ::1 port 53; the app never changes Windows'
+> DNS settings, the user points a network adapter there themselves.
 
 The manifest comment above `<Capabilities>` lists the same uses.
 
