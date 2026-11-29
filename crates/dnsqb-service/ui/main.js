@@ -947,9 +947,6 @@ function buildConsentControl(given, unsaved) {
   confirm.hidden = true;
   const notice = document.createElement("div");
   notice.className = "notice warn";
-  notice.textContent = plainDnsOn()
-    ? `${t("consent.withdrawConfirm")} ${t("plainDns.consentNote")}`
-    : t("consent.withdrawConfirm");
   confirm.appendChild(notice);
   const row = document.createElement("div");
   row.className = "rf-confirm-row";
@@ -973,6 +970,10 @@ function buildConsentControl(given, unsaved) {
     }
   };
   withdraw.addEventListener("click", () => {
+    // Read at click time: port 53 may have been switched on after this control was built.
+    notice.textContent = plainDnsOn()
+      ? `${t("consent.withdrawConfirm")} ${t("plainDns.consentNote")}`
+      : t("consent.withdrawConfirm");
     confirm.hidden = false;
     consentConfirmOpen = true;
     announceConfirm(notice);

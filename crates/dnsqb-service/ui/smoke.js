@@ -351,6 +351,17 @@ for (const [fn, data] of xssCalls) {
     const r0 = retries();
     vm.runInContext(`renderConsentControl(${JSON.stringify(status({ domain_sharing_consent: "not_given", consent_storage: "withdrawal_unsaved" }))})`, ctx);
     if (retries() !== r0 + 1) { failures++; console.log("[consent] no retry for an unsaved withdrawal"); }
+
+    // T-305 3c (VM): port 53 switched on after the consent row was built must
+    // still add its sentence to the withdraw confirm.
+    vm.runInContext(`lastStatus = null; consentControl.dataset.rendered = ""; renderConsentControl(${JSON.stringify(status({ domain_sharing_consent: "given" }))})`, ctx);
+    const withdraw = created.filter((r) => r.props.id === "consent-withdraw").pop();
+    const notices = created.filter((r) => r.tag === "div" && r.props.className === "notice warn");
+    const notice = notices[notices.length - 1];
+    vm.runInContext(`lastStatus = ${JSON.stringify(status({ plain_dns: { enabled: true, state: "LISTENING" } }))}`, ctx);
+    withdraw.listeners.click[0]();
+    if (!String(notice.props.textContent).includes(dicts.en["plainDns.consentNote"])) { failures++; console.log(`[consent] port-53 sentence missing: ${notice.props.textContent}`); }
+    vm.runInContext(`lastStatus = null`, ctx);
   }
 
   // UX-3: the setup card folds once a browser has queried, stays folded when
