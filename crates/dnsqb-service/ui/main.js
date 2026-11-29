@@ -267,6 +267,7 @@ function applyDocumentLanguage() {
 function renderTranslatedCards() {
   applyStaticTranslations();
   rebuildTimeoutCard();
+  rebuildPlainDnsCard();
   refresh();
   refreshRatingFilter(BACKGROUND);
   refreshBlocklistBundles(BACKGROUND);
@@ -609,6 +610,7 @@ const HERO_PRESENTATION = {
   PAUSED: { cls: "is-warn" },
   CONSENT_REQUIRED: { cls: "is-warn", action: "grant-consent" },
   NO_PROVIDERS: { cls: "is-bad" },
+  PLAIN_DNS_BIND_FAILED: { cls: "is-warn" },
   CERT_NOT_TRUSTED: { cls: "is-bad", action: "install-cert" },
   FILTERS_DEGRADED: { cls: "is-warn" },
   CERT_UNKNOWN: { cls: "is-warn" },
@@ -622,10 +624,15 @@ function heroPresentation(heroState, stats) {
   const key = HERO_PRESENTATION[heroState] ? heroState : "SERVICE_UNREACHABLE";
   const base = HERO_PRESENTATION[key];
   const blocked = stats ? stats.blocked : 0;
-  const detail =
+  let detail =
     key === "PROTECTED" && blocked > 0
       ? t("hero.PROTECTED.detailWithBlocked", { blocked })
       : t(`hero.${key}.detail`);
+  // T-305 batch 3c: with port 53 on, a dead service also means no DNS for
+  // the programs pointed at 127.0.0.1 - from the last status that said so.
+  if ((key === "SERVICE_UNREACHABLE" || key === "WATCHDOG_GAVE_UP") && plainDnsOn()) {
+    detail = `${detail} ${t("plainDns.serviceDownNote")}`;
+  }
   return { ...base, state: t(`hero.${key}.state`), detail };
 }
 
@@ -653,6 +660,21 @@ function lastQueryText(unixMs) {
     when = rtf.format(-Math.floor(minutes / 1440), "day");
   }
   return t("hero.lastQuery.template", { when });
+}
+
+// T-305 batch 3c: "the browser is connected" counts DoH only - with port 53
+// on, every program's queries are in the all-transport field. Schema < 13
+// has no DoH-only field, and no port 53 either.
+const DOH_STATS_SINCE_SCHEMA = 13;
+function browserLastQuery(status) {
+  if (!status.stats) {
+    return null;
+  }
+  const field =
+    (status.schema_version || 0) >= DOH_STATS_SINCE_SCHEMA
+      ? status.stats.last_doh_query_unix_ms
+      : status.stats.last_query_unix_ms;
+  return field ?? null;
 }
 
 function renderLastQuery(unixMs) {
@@ -925,7 +947,9 @@ function buildConsentControl(given, unsaved) {
   confirm.hidden = true;
   const notice = document.createElement("div");
   notice.className = "notice warn";
-  notice.textContent = t("consent.withdrawConfirm");
+  notice.textContent = plainDnsOn()
+    ? `${t("consent.withdrawConfirm")} ${t("plainDns.consentNote")}`
+    : t("consent.withdrawConfirm");
   confirm.appendChild(notice);
   const row = document.createElement("div");
   row.className = "rf-confirm-row";
@@ -1212,6 +1236,245 @@ function buildTimeoutConfigHeading() {
   timeoutConfigBody.appendChild(fields);
 }
 
+// T-305 batch 3c: the plain-DNS (port 53) card. Status-driven like the
+// timeout card; the open confirm and an in-flight POST hold the rebuild off.
+const plainDnsBody = document.getElementById("plain-dns-body");
+let plainDnsConfirmOpen = false;
+let plainDnsBusy = false;
+let plainDnsError = null;
+let plainDnsNotSaved = false;
+
+const PLAIN_DNS_BIND_FAILURE_KEYS = {
+  PORT_IN_USE: "plainDns.bindFailed.portInUse",
+  PERMISSION_DENIED: "plainDns.bindFailed.permissionDenied",
+  OTHER: "plainDns.bindFailed.other",
+};
+
+// The last status said port 53 is on: programs the user pointed at
+// 127.0.0.1 are without DNS while the service is down or consent is off.
+function plainDnsOn() {
+  return Boolean(lastStatus && lastStatus.plain_dns && lastStatus.plain_dns.enabled);
+}
+
+async function postPlainDns(enabled) {
+  const response = await fetch("/admin/plain-dns", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!response.ok) {
+    throw await responseError(response);
+  }
+  return response.json();
+}
+
+async function setPlainDns(enabled) {
+  plainDnsBusy = true;
+  try {
+    const status = await postPlainDns(enabled);
+    plainDnsNotSaved = status.persisted === false;
+    plainDnsError = null;
+    plainDnsBusy = false;
+    render(status);
+  } catch (err) {
+    plainDnsError = t("plainDns.changeFailedTemplate", { message: errorMessage(err) });
+    plainDnsBusy = false;
+    if (lastStatus) {
+      renderPlainDns(lastStatus);
+    }
+  }
+  focusIfPresent(document.querySelector("#plain-dns-fields button"));
+}
+
+function plainDnsParagraph(key, params, className) {
+  const p = document.createElement("p");
+  if (className) {
+    p.className = className;
+  }
+  p.textContent = t(key, params);
+  return p;
+}
+
+function plainDnsButton(id, key, onClick, className) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.id = id;
+  if (className) {
+    button.className = className;
+  }
+  button.textContent = t(key);
+  button.addEventListener("click", () => {
+    button.disabled = true;
+    onClick(button);
+  });
+  return button;
+}
+
+function buildPlainDnsConfirm(fields, enableButton) {
+  const confirm = document.createElement("div");
+  confirm.hidden = true;
+  const notice = document.createElement("div");
+  notice.className = "notice warn";
+  notice.appendChild(plainDnsParagraph("plainDns.confirm.intro"));
+  const list = document.createElement("ul");
+  [
+    "plainDns.confirm.noOsChange",
+    "plainDns.confirm.stopMeansNoDns",
+    "plainDns.confirm.captivePortal",
+    "plainDns.confirm.allPrograms",
+    "plainDns.confirm.noFallbackDns",
+    "plainDns.confirm.localNames",
+  ].forEach((key) => {
+    const item = document.createElement("li");
+    item.textContent = t(key);
+    list.appendChild(item);
+  });
+  notice.appendChild(list);
+  confirm.appendChild(notice);
+  const row = document.createElement("div");
+  row.className = "rf-confirm-row";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = t("common.cancel");
+  const go = document.createElement("button");
+  go.type = "button";
+  go.className = "rf-confirm";
+  go.id = "plain-dns-confirm";
+  go.textContent = t("plainDns.confirmButton");
+  row.appendChild(cancel);
+  row.appendChild(go);
+  confirm.appendChild(row);
+  fields.appendChild(confirm);
+
+  const close = (refocus) => {
+    confirm.hidden = true;
+    plainDnsConfirmOpen = false;
+    enableButton.disabled = false;
+    if (refocus) {
+      focusIfPresent(enableButton);
+    }
+  };
+  enableButton.addEventListener("click", () => {
+    confirm.hidden = false;
+    plainDnsConfirmOpen = true;
+    announceConfirm(notice);
+  });
+  cancel.addEventListener("click", () => close(true));
+  confirm.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      close(true);
+    }
+  });
+  confirm.addEventListener("focusout", (event) => {
+    if (!document.hasFocus()) {
+      return; // another window took focus; the confirm stays where it was
+    }
+    if (!confirm.hidden && !confirm.contains(event.relatedTarget)) {
+      close(false);
+    }
+  });
+  go.addEventListener("click", () => {
+    go.disabled = true;
+    confirm.hidden = true;
+    plainDnsConfirmOpen = false;
+    setPlainDns(true);
+  });
+}
+
+function renderPlainDns(status) {
+  const fields = document.getElementById("plain-dns-fields");
+  if (!fields || plainDnsConfirmOpen || plainDnsBusy) {
+    return;
+  }
+  const view = status.plain_dns;
+  plainDnsBody.hidden = !view; // a service older than the card
+  if (!view) {
+    return;
+  }
+  const signature = [
+    view.enabled,
+    view.state,
+    view.bind_failure || "",
+    (view.listening_on || []).join(","),
+    view.udp_dropped || 0,
+    plainDnsNotSaved,
+    plainDnsError || "",
+    CURRENT_LOCALE,
+  ].join("|");
+  if (fields.dataset.rendered === signature) {
+    return;
+  }
+  fields.dataset.rendered = signature;
+  fields.textContent = "";
+  if (plainDnsNotSaved) {
+    const warn = document.createElement("div");
+    warn.className = "notice warn";
+    warn.textContent = t("warning.notPersisted");
+    fields.appendChild(warn);
+  }
+  if (view.state === "LISTENING") {
+    fields.appendChild(
+      plainDnsParagraph("plainDns.listeningTemplate", {
+        addresses: (view.listening_on || []).join(", "),
+      }),
+    );
+    fields.appendChild(plainDnsParagraph("plainDns.stepsIntro"));
+    const steps = document.createElement("ol");
+    ["plainDns.step1", "plainDns.step2", "plainDns.step3"].forEach((key) => {
+      const item = document.createElement("li");
+      item.textContent = t(key);
+      steps.appendChild(item);
+    });
+    fields.appendChild(steps);
+    fields.appendChild(plainDnsParagraph("plainDns.undoHint", undefined, "rf-desc"));
+    if (view.udp_dropped > 0) {
+      fields.appendChild(
+        plainDnsParagraph("plainDns.udpDroppedTemplate", { count: view.udp_dropped }, "rf-desc"),
+      );
+    }
+    fields.appendChild(plainDnsButton("plain-dns-disable", "plainDns.disableButton", () => setPlainDns(false)));
+  } else if (view.state === "BIND_FAILED") {
+    const warn = document.createElement("div");
+    warn.className = "notice warn";
+    warn.textContent = t(PLAIN_DNS_BIND_FAILURE_KEYS[view.bind_failure] || "plainDns.bindFailed.other");
+    fields.appendChild(warn);
+    fields.appendChild(plainDnsParagraph("plainDns.bindFailedHint", undefined, "rf-desc"));
+    fields.appendChild(plainDnsButton("plain-dns-retry", "plainDns.retryButton", () => setPlainDns(true)));
+    fields.appendChild(document.createTextNode(" "));
+    fields.appendChild(plainDnsButton("plain-dns-disable", "plainDns.disableButton", () => setPlainDns(false)));
+  } else {
+    fields.appendChild(plainDnsParagraph("plainDns.offDescription"));
+    const enable = document.createElement("button");
+    enable.type = "button";
+    enable.id = "plain-dns-enable";
+    enable.textContent = t("plainDns.enableButton");
+    fields.appendChild(enable);
+    buildPlainDnsConfirm(fields, enable);
+  }
+  const errorLine = document.createElement("div");
+  errorLine.className = "override-error";
+  errorLine.setAttribute("role", "status");
+  errorLine.textContent = plainDnsError || "";
+  fields.appendChild(errorLine);
+}
+
+// Built once per translation pass, like buildTimeoutConfigHeading().
+function buildPlainDnsHeading() {
+  plainDnsConfirmOpen = false;
+  plainDnsBody.textContent = "";
+  plainDnsBody.appendChild(cardHeading(t("plainDns.heading"), "plainDns"));
+  const fields = document.createElement("div");
+  fields.id = "plain-dns-fields";
+  plainDnsBody.appendChild(fields);
+}
+
+function rebuildPlainDnsCard() {
+  renderInBackground(plainDnsBody, buildPlainDnsHeading, () => {
+    rebuildPlainDnsCard();
+    refresh();
+  });
+}
+
 // T-241 follow-up: `status.app_version` is `AdminStatusResponse.app_version`
 // (`dnsqb-service`'s own `CARGO_PKG_VERSION`) - so a screenshot of this page
 // is self-identifying the same way the tray's dialog titles already are.
@@ -1230,13 +1493,14 @@ function render(status) {
   // and lock out the two guarded controls below.
   lastNetworkStatus = status.network || "ONLINE";
   renderProtectionHero(heroPresentation(status.hero_state, status.stats));
-  renderLastQuery(status.stats ? (status.stats.last_query_unix_ms ?? null) : null);
+  renderLastQuery(browserLastQuery(status));
   renderStartupTask(status.startup_task);
   // T-128: the always-visible rating-filter «bubble» badge. On the 2s poll
   // path (unlike the #rating-filter-body card) so it can't go stale; a
   // no-op empty div whenever the bubble is off, which is the common case.
   renderRatingFilterBadge(status.rating_filter);
   renderTimeoutConfig(status);
+  renderPlainDns(status);
   renderLogRetention(status);
   renderConsentControl(status);
   syncDohUrl(status);
@@ -1516,8 +1780,8 @@ function startLiveUpdates() {
   populateLocaleSelect();
   localeSelect.addEventListener("change", (event) => setLocale(event.target.value));
   [
-    timeoutConfigBody, overridesBody, cacheConfigBody, geoipBody, geoipMaxmindBody, logBody,
-    providersBody, ratingFilterBody, blocklistBundlesBody, cctldBlockBody,
+    timeoutConfigBody, plainDnsBody, overridesBody, cacheConfigBody, geoipBody, geoipMaxmindBody,
+    logBody, providersBody, ratingFilterBody, blocklistBundlesBody, cctldBlockBody,
   ].forEach(watchCard);
   renderTranslatedCards();
   // T-204: cert-trust used to be its own GET here (+ a visibilitychange
