@@ -243,13 +243,13 @@
         <p>By default only the browser is filtered. On the settings page, under <strong>Advanced settings → Port 53 for all programs</strong>, the app can also answer ordinary DNS on <code>127.0.0.1</code> and <code>::1</code>, port 53. It never changes Windows' DNS settings: you point your network adapter at it yourself.</p>
         <ol class="steps">
           <li><div>Turn the setting on and read the confirmation.</div></li>
-          <li><div>Open Settings → Network &amp; internet → your adapter (Wi-Fi or Ethernet) → Hardware properties. Next to DNS server assignment, click Edit and choose Manual.</div></li>
-          <li><div>Turn on IPv4 and enter <code>127.0.0.1</code>; turn on IPv6 and enter <code>::1</code>. Leave the alternate DNS empty, then save.</div></li>
+          <li><div>Press Win+R, type <code>ncpa.cpl</code> and press Enter. Right-click your adapter (Wi-Fi or Ethernet) and choose Properties.</div></li>
+          <li><div>Select “Internet Protocol Version 4 (TCP/IPv4)” → Properties → “Use the following DNS server addresses”: preferred <code>127.0.0.1</code>, alternate empty. Do the same for “Internet Protocol Version 6 (TCP/IPv6)” with <code>::1</code>. Close with OK.</div></li>
         </ol>
         <div class="callout warn" role="note">
           <p><span class="lead"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1 15.5 14.5H.5Zm-.8 5v4.2h1.6V6Zm0 5.6v1.6h1.6v-1.6Z"/></svg>While Windows points here, this PC has no DNS whenever the app is not running.</span></p>
           <ul>
-            <li>Before quitting or removing the app, set DNS server assignment back to Automatic (DHCP).</li>
+            <li>Before quitting or removing the app, choose “Obtain DNS server address automatically” again in the same two places.</li>
             <li>On Wi-Fi with a sign-in page (hotel, airport, café), set it back to automatic first: the sign-in page cannot open while there is no internet.</li>
             <li>Don't add a second (backup) DNS server: programs would use it to go around the filter.</li>
             <li>The domains every program and every Windows account looks up are then sent to your filtering providers, not just your browser's.</li>
