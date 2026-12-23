@@ -812,7 +812,11 @@ fn acquire_service_guard(app_data: Option<&Path>, supervised: bool) -> Option<In
             if let Err(err) = write_pid_file(dir, InstanceRole::Service) {
                 tracing::warn!("could not write the pid file: {err}");
             }
-            if !supervised {
+            if supervised {
+                // No tray to read or reset it; just never let an old failure
+                // record outlive a good start.
+                startup_failure::clear(dir);
+            } else {
                 exit_if_quitting(dir);
                 // Хвиля 13b: only the guard holder clears the last failure
                 // record and may honour reset-config.flag (never a second

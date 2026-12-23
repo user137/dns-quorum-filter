@@ -137,6 +137,10 @@ pub enum KeyStoreError {
     #[cfg(any(not(windows), test))]
     #[error("the systemd credential is larger than {MAX_CREDENTIAL_BYTES} bytes")]
     CredentialTooLarge,
+    /// A delete of a secret that comes from a systemd credential.
+    #[cfg(any(not(windows), test))]
+    #[error("the secret is a systemd credential; remove it from the service unit instead")]
+    CredentialReadOnly,
     /// The OS RNG failed while generating a new persistence key
     /// ([`load_or_create_persistence_key`]). No key is written; the caller
     /// leaves persistence disabled for the run rather than fall back to a
@@ -409,11 +413,29 @@ fn read_credential(dir: &Path, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>,
     Ok(Some(bytes))
 }
 
-/// No secret store here, so there is nothing to delete.
+/// Off Windows nothing is stored, but a systemd credential can't be deleted
+/// from here either: one that exists is an error, so a "cleared" `MaxMind`
+/// login can't silently come back on the next read.
+///
+/// # Errors
+///
+/// [`KeyStoreError::CredentialReadOnly`] while the credential exists; the
+/// errors of [`load_secret`].
 #[cfg(not(windows))]
-#[allow(clippy::unnecessary_wraps)] // same signature as the Windows version
-pub(crate) fn delete_secret(_entry: &str) -> Result<(), KeyStoreError> {
-    Ok(())
+pub(crate) fn delete_secret(entry: &str) -> Result<(), KeyStoreError> {
+    let dir = std::env::var_os("CREDENTIALS_DIRECTORY");
+    delete_credential(dir.as_deref().map(Path::new), entry)
+}
+
+#[cfg(any(not(windows), test))]
+fn delete_credential(dir: Option<&Path>, entry: &str) -> Result<(), KeyStoreError> {
+    let (Some(dir), Some(name)) = (dir, credential_name(entry)) else {
+        return Ok(());
+    };
+    match read_credential(dir, name)? {
+        Some(_) => Err(KeyStoreError::CredentialReadOnly),
+        None => Ok(()),
+    }
 }
 
 /// Truncate `path` in place and overwrite it with zeros, flushing to disk
@@ -458,10 +480,10 @@ mod tests {
     #[cfg(windows)]
     use super::load_or_create_personal_zone_key;
     use super::{
-        credential_name, delete_secret, erase_and_remove, load_or_create_persistence_key,
-        load_secret, maxmind_credentials_entry, overwrite_with_zeros, persistence_key_entry,
-        personal_zone_key_entry, read_credential, store_secret, tls_key_entry, KeyStoreError,
-        MAX_CREDENTIAL_BYTES,
+        credential_name, delete_credential, delete_secret, erase_and_remove,
+        load_or_create_persistence_key, load_secret, maxmind_credentials_entry,
+        overwrite_with_zeros, persistence_key_entry, personal_zone_key_entry, read_credential,
+        store_secret, tls_key_entry, KeyStoreError, MAX_CREDENTIAL_BYTES,
     };
     use std::path::Path;
     #[cfg(windows)]
@@ -515,6 +537,19 @@ mod tests {
             Err(KeyStoreError::CredentialTooLarge)
         ));
         assert!(matches!(read_credential(dir.path(), "absent"), Ok(None)));
+        let maxmind = maxmind_credentials_entry(Path::new("/var/lib/dnsqb"));
+        assert!(matches!(
+            delete_credential(Some(dir.path()), &maxmind),
+            Ok(())
+        ));
+        if let Err(err) = std::fs::write(dir.path().join("dnsqb-maxmind-credentials"), b"{}") {
+            panic!("{err}");
+        }
+        assert!(matches!(
+            delete_credential(Some(dir.path()), &maxmind),
+            Err(KeyStoreError::CredentialReadOnly)
+        ));
+        assert!(matches!(delete_credential(None, &maxmind), Ok(())));
         assert!(matches!(
             read_credential(Path::new("relative"), "key"),
             Err(KeyStoreError::Credential(_))
