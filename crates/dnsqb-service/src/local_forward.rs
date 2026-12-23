@@ -18,7 +18,7 @@
 
 use crate::config::LocalForwarderConfig;
 use crate::log_throttle::WarnThrottle;
-use crate::public_suffix::Psl;
+use crate::public_suffix::{is_icann_tld, Psl};
 use crate::wire::{
     build_servfail_response, decode_wire_message, encode_wire_message, forward_response,
     EDNS_UDP_PAYLOAD_SIZE,
@@ -190,7 +190,12 @@ pub(crate) fn normalize_suffix(raw: &str, psl: &Psl) -> Result<String, SuffixRej
     }
     // `home.arpa` is listed as a public suffix, but RFC 8375 makes it the
     // homenet's own local zone — exactly what a forwarder is for.
-    if name != "home.arpa" && psl.is_public_suffix(&name) {
+    // `is_public_suffix` matches the list's ASCII rules only, so a bare TLD
+    // is also checked in its `xn--` form (`xn--j1amh`, .укр). A multi-label
+    // IDN public suffix (rare: second-level rules under an IDN TLD) is not
+    // caught.
+    let bare_tld = !name.contains('.') && is_icann_tld(&name);
+    if name != "home.arpa" && (bare_tld || psl.is_public_suffix(&name)) {
         return Err(SuffixRejection::PublicSuffix);
     }
     Ok(name)
@@ -574,6 +579,8 @@ pub(crate) mod tests {
         for (raw, want) in [
             ("com", SuffixRejection::PublicSuffix),
             ("co.uk", SuffixRejection::PublicSuffix),
+            ("xn--j1amh", SuffixRejection::PublicSuffix),
+            ("XN--P1AI.", SuffixRejection::PublicSuffix),
             ("arpa", SuffixRejection::PublicSuffix),
             ("in-addr.arpa", SuffixRejection::PublicSuffix),
             ("ip6.arpa", SuffixRejection::PublicSuffix),

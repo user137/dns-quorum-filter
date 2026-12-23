@@ -10430,6 +10430,59 @@ pub(crate) mod tests {
         assert!(state.runtime.read().consent_withdrawal_unsaved);
     }
 
+    // T-305 batch 4, Interaction: `[local_forwarder]` has no route — a hand
+    // edit takes effect on `/admin/reset`, removing it makes the forwarder
+    // inert, and an unrelated admin write keeps it in the file.
+    #[tokio::test]
+    async fn reset_applies_a_hand_edited_local_forwarder_and_later_writes_keep_it() {
+        let _store_guard = store_test_guard();
+        let Ok(dir) = tempfile::tempdir() else {
+            panic!("must be able to create a temp dir");
+        };
+        let config_path = dir.path().join("resolver_config.toml");
+        let overrides_path = dir.path().join("overrides.toml");
+        let table = "[local_forwarder]\nserver = \"192.168.1.1\"\nsuffixes = [\"corp.local\"]\n";
+        for (path, text) in [(&config_path, table), (&overrides_path, "")] {
+            if let Err(err) = std::fs::write(path, text) {
+                panic!("must be able to write a fixture file: {err}");
+            }
+        }
+        let state = state_with_persist(
+            no_op_client(),
+            persist_at(config_path.clone(), overrides_path),
+        );
+        let covered = |state: &AppState<_>| {
+            state
+                .resolver_mode
+                .local_forwarder()
+                .covers_host("dc1.corp.local")
+        };
+        assert!(!covered(&state));
+        let reset = |state: &Arc<AppState<_>>| serve(admin_reset_request(), Arc::clone(state));
+        match reset(&state).await {
+            Ok(response) => assert_eq!(response.status(), StatusCode::OK),
+            Err(err) => match err {},
+        }
+        assert!(covered(&state));
+
+        let response =
+            consent_post(Arc::clone(&state), &serde_json::json!({ "granted": true })).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        match crate::config::ResolverConfig::load(&config_path) {
+            Ok(saved) => assert_eq!(saved.local_forwarder.suffixes, ["corp.local"]),
+            Err(err) => panic!("the saved file must load back: {err}"),
+        }
+
+        if let Err(err) = std::fs::write(&config_path, "port = 8443\n") {
+            panic!("must be able to rewrite the fixture config: {err}");
+        }
+        match reset(&state).await {
+            Ok(response) => assert_eq!(response.status(), StatusCode::OK),
+            Err(err) => match err {},
+        }
+        assert!(!covered(&state));
+    }
+
     // Misuse: a malformed or extended body is a 400 and changes nothing; a
     // non-JSON content type is refused before the body is read.
     #[tokio::test]
