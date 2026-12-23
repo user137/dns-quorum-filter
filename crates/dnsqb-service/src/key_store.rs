@@ -388,7 +388,9 @@ mod tests {
         maxmind_credentials_entry, overwrite_with_zeros, persistence_key_entry,
         personal_zone_key_entry, store_secret, tls_key_entry, KeyStoreError,
     };
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
+    #[cfg(windows)]
+    use std::path::PathBuf;
 
     #[cfg(not(windows))]
     #[test]
