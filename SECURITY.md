@@ -124,6 +124,13 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   (and still gets `DatabaseSource::DbIpLite`'s classification/attribution) until its first
   successful `user-country` refresh replaces it. See DECISIONS.md 2026-09-12 for the full
   reasoning.
+- **Local-name forwarder (T-305 batch 4)** — `[local_forwarder]` sends names under the operator's
+  suffixes to a LAN DNS server in plain text, unfiltered. Bounded by validation, not trust: the
+  server must be a non-public IP literal (no name to resolve through ourselves, no internet hop),
+  never our own loopback :53; a suffix may not be a public suffix (bare IDN TLDs included) or
+  `localhost`/`invalid`/`onion`. Replies: random ID and source port on a connected socket, the
+  question must match, AD is cleared; 64 forwards in flight at most. Neither the suffixes nor the
+  server appear in errors or logs.
 - **Browser silent DoH-fallback** — open, not fully closed: if `dnsqb-service` errors or times out,
   the browser may silently fall back to system DNS, bypassing quorum entirely with no built-in
   mitigation in the current design (SPEC.md, Відкриті питання, п.10).

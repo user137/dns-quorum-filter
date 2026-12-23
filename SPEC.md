@@ -116,7 +116,9 @@ IPC-механізм.
   вимкнений; той самий конвеєр і той самий крок 0 (згода), що й DoH. Застосунок не змінює
   системні налаштування DNS. Порт зайнятий — явна помилка без іншого порту, як для DoH.
   Імена `localhost`, `invalid`, `.local`, `home.arpa`, приватні reverse-зони й однослівні імена
-  відповідаються локально й апстрімам не надсилаються. Імена апстрімів резолвляться
+  відповідаються локально й апстрімам не надсилаються. Імена на суфіксах `[local_forwarder]`
+  (T-305 батч 4, опційно) натомість ідуть на DNS-сервер локальної мережі — до згоди й конвеєра,
+  без фільтрації й журналу (CONFIGURATION.md). Імена апстрімів резолвляться
   bootstrap-резолвером (закріплені IP), ніколи через системний DNS — інакше петля через себе.
 - Реалізує RFC 8484 (DoH: GET/POST, `application/dns-message`).
 - Ендпоінт: `https://127.0.0.1:<port>/dns-query`.
@@ -1904,8 +1906,8 @@ install; T-99 / T-134 проти auto-прописування DoH — конф�
 | RFC 6762 | Multicast DNS | `.local` → NXDOMAIN локально (ОС резолвить через mDNS), без апстрімів | 1 |
 | RFC 7686 | The ".onion" Special-Use Domain Name | `.onion` → NXDOMAIN локально, без апстрімів | 1 |
 | RFC 6303 | Locally Served DNS Zones | Приватні reverse-зони (+ `100.64/10`, RFC 7793) → NXDOMAIN локально, апекс зони — NODATA, без апстрімів; відповіді з наших зон — AA=1, негативні з SOA зони (§3: `nobody.invalid.`, 10800), щоб клієнт кешував (RFC 2308 §5); однослівні імена — без SOA і AA | 1 |
-| RFC 8375 | Special-Use Domain 'home.arpa.' | `home.arpa` → NXDOMAIN локально, без апстрімів (форвардер локальних імен — батч 4; тоді перевірку `.local`/`home.arpa` винести з `precheck_query` для суфіксів форвардера — AD-домени `corp.local`) | 1 |
-| RFC 5452 | Measures for Making DNS More Resilient against Forged Answers | Форвардер локальних імен (T-305, опційний): випадкові ID і порт джерела | 1 |
+| RFC 8375 | Special-Use Domain 'home.arpa.' | `home.arpa` → NXDOMAIN локально, без апстрімів; суфікс `[local_forwarder]` (батч 4) перевіряється раніше за локальні відповіді, тож `home.arpa`/`corp.local`/приватна reverse-зона зі списку йде на LAN-сервер; `localhost`/`invalid`/`onion` суфіксом бути не можуть | 1 |
+| RFC 5452 | Measures for Making DNS More Resilient against Forged Answers | Форвардер локальних імен (T-305 батч 4, опційний): випадковий ID і порт джерела (1024–65535, зайнятий або виключений порт — інший), сокет `connect()` до сервера, відповідь приймається лише з тим самим ID і питанням; AD не передається | 1 |
 | RFC 9460 | Service Binding and Parameter Specification via the DNS (SVCB, HTTPS RRs) | Чому HTTPS/SVCB-записи проксіюються повз quorum-логіку без OR (щоб не зламати ECH) | 3 |
 | RFC 4033–4035 | DNSSEC (Introduction, Resource Records, Protocol) | Quad9 Filtered валідує DNSSEC — якщо застосунок передає AD-біт клієнту, має зберігати коректність цього сигналу, не підробляти | 3.4 |
 

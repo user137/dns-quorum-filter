@@ -253,7 +253,7 @@
             <li>On Wi-Fi with a sign-in page (hotel, airport, café), set it back to automatic first: the sign-in page cannot open while there is no internet.</li>
             <li>Don't add a second (backup) DNS server: programs would use it to go around the filter.</li>
             <li>The domains every program and every Windows account looks up are then sent to your filtering providers, not just your browser's.</li>
-            <li>On a company (domain) PC, local network names such as <code>.local</code> stop resolving.</li>
+            <li>On a company (domain) PC, local network names such as <code>.local</code> stop resolving, unless you name your network's DNS server and suffixes in <code>[local_forwarder]</code> (<a href="https://github.com/user137/dns-quorum-filter/blob/main/CONFIGURATION.md">CONFIGURATION.md</a>). Those names then go to that server and are not filtered.</li>
           </ul>
         </div>
         <p>If another program already holds port 53 (another DNS server, Internet Connection Sharing, Hyper-V or WSL), the settings page says so and the browser keeps working.</p>

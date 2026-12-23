@@ -83,6 +83,12 @@
         applies to the domain names looked up by every program and every Windows account on this
         PC, not only your browser's. They are not added to the personal zone.
       </p>
+      <p>
+        <strong>Optional: local network names.</strong> Off by default. If you list your network's
+        own DNS server and name suffixes in the configuration file (for example a company domain),
+        names under those suffixes go to that server on your network, in plain DNS, and to no
+        provider. They are not filtered and not kept in the query log.
+      </p>
       <p>If you add a provider whose address contains your own account ID (NextDNS, Control D or a custom address), that ID goes with every query, as that provider intends.</p>
       <p>
         These providers also see your public IP address, as with any DNS service. Their own

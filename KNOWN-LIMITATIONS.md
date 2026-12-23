@@ -146,6 +146,13 @@ TASKS-DONE.md, never here.
   is safe (the route answers after the sockets close). TCP queries on one connection are answered
   one after another (RFC 7766 §6.2.1.1 SHOULD is concurrent); a slow lookup holds the rest of that
   connection.
+- **Local-name forwarder (T-305 batch 4)** — names under a `[local_forwarder]` suffix skip the
+  quorum, the user's own allow/blocklist, consent and the query log by design; the forwarder is
+  config-file only (no card in `/admin/ui`), and the port-53 card's confirmation still says local
+  names stop resolving on a domain PC. With port 53 on, a proxy host under a suffix is looked up
+  through the LAN server on every connection (not cached), inside `reqwest`'s 500 ms connect timeout:
+  a lost datagram (resend at 1 s) fails that one connection. A multi-label IDN public suffix is not
+  recognised as one. A custom DoH provider resolving to a LAN address is still refused.
 - **Bootstrap addresses are hard-coded (T-305 batch 3a)** — with the plain-DNS listener on, the
   baseline hosts are reached only at `PINNED_BASELINE`'s addresses (from the providers' docs,
   2026-11-28); a retired address is lost silently until `examples/bootstrap_probe` (release
