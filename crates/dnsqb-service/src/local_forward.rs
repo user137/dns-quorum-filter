@@ -36,7 +36,13 @@ use tokio::time::Instant;
 /// At most this many `suffixes`.
 pub(crate) const MAX_LOCAL_SUFFIXES: usize = 32;
 /// The whole exchange with the server, UDP retry and TCP fallback included.
-const FORWARD_TIMEOUT: Duration = Duration::from_secs(2);
+/// A LAN server recursing upstream on a cold cache took over a second on
+/// the VM (Hyper-V's gateway DNS), so this leaves room for a slow first
+/// answer; stub resolvers wait longer still.
+const FORWARD_TIMEOUT: Duration = Duration::from_secs(4);
+/// When an unanswered UDP query is sent once more (at most half the
+/// deadline): a `DoH` client does not retransmit for us.
+const UDP_RESEND_AFTER: Duration = Duration::from_secs(1);
 /// Forwards in flight at once; above it a query gets SERVFAIL, so a flood
 /// of local names can't open sockets without bound.
 const MAX_FORWARDS_IN_FLIGHT: usize = 64;
@@ -392,8 +398,8 @@ fn forward_query(id: u16, question: Query, checking_disabled: bool, dnssec_ok: b
     message
 }
 
-/// UDP: send, wait; resend once halfway to the deadline (a `DoH` client does
-/// not retransmit for us). A datagram that doesn't match is skipped.
+/// UDP: send, wait; resend once after [`UDP_RESEND_AFTER`] or halfway to the
+/// deadline, whichever is sooner. A datagram that doesn't match is skipped.
 async fn udp_exchange(
     server: SocketAddr,
     wire: &[u8],
@@ -403,7 +409,8 @@ async fn udp_exchange(
     let socket = bind_udp(server)?;
     socket.connect(server).await?;
     socket.send(wire).await?;
-    let resend_at = Instant::now() + deadline.saturating_duration_since(Instant::now()) / 2;
+    let now = Instant::now();
+    let resend_at = now + UDP_RESEND_AFTER.min(deadline.saturating_duration_since(now) / 2);
     let mut resent = false;
     let mut buf = vec![0u8; UDP_RECV_BUFFER];
     loop {
@@ -823,6 +830,11 @@ pub(crate) mod tests {
             hickory_proto::op::ResponseCode::ServFail
         );
         assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn the_deadline_leaves_room_for_a_resend_and_a_slow_answer() {
+        assert!(FORWARD_TIMEOUT >= UDP_RESEND_AFTER * 3);
     }
 
     #[tokio::test]

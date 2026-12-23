@@ -151,7 +151,7 @@ TASKS-DONE.md, never here.
   config-file only (no card in `/admin/ui`), and the port-53 card's confirmation still says local
   names stop resolving on a domain PC. With port 53 on, a proxy host under a suffix is looked up
   through the LAN server on every connection (not cached), inside `reqwest`'s 500 ms connect timeout:
-  a lost datagram (resend at 1 s) fails that one connection. A multi-label IDN public suffix is not
+  a lost datagram (resend at 1 s) or a slow LAN server fails that one connection. A multi-label IDN public suffix is not
   recognised as one. A custom DoH provider resolving to a LAN address is still refused.
 - **Bootstrap addresses are hard-coded (T-305 batch 3a)** — with the plain-DNS listener on, the
   baseline hosts are reached only at `PINNED_BASELINE`'s addresses (from the providers' docs,
