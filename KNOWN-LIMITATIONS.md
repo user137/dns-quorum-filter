@@ -153,6 +153,10 @@ TASKS-DONE.md, never here.
   through the LAN server on every connection (not cached), inside `reqwest`'s 500 ms connect timeout:
   a lost datagram (resend at 1 s) or a slow LAN server fails that one connection. A multi-label IDN public suffix is not
   recognised as one. A custom DoH provider resolving to a LAN address is still refused.
+- **Server edition, supervised mode (T-305 batch 5, not released)** — `/admin/*` has no
+  authentication yet (5b), so no server artifact is published. Off Windows the TLS key is per-run:
+  `cert.pem` changes on every start. Only SIGTERM/SIGINT stop it — no Windows SCM stop (7b). Linux is
+  checked only in CI (no Linux VM yet, T-309).
 - **Bootstrap addresses are hard-coded (T-305 batch 3a)** — with the plain-DNS listener on, the
   baseline hosts are reached only at `PINNED_BASELINE`'s addresses (from the providers' docs,
   2026-11-28); a retired address is lost silently until `examples/bootstrap_probe` (release
