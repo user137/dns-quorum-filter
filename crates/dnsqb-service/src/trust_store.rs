@@ -214,15 +214,18 @@ fn certutil_path() -> Result<PathBuf, TrustStoreError> {
 /// few seconds. `CREATE_NO_WINDOW` runs the child with no console at all;
 /// stdout/stderr are still captured through the pipes.
 fn certutil_command(certutil: &Path) -> Command {
-    let mut command = Command::new(certutil);
     #[cfg(windows)]
-    {
+    let command = {
         use std::os::windows::process::CommandExt;
         /// `CREATE_NO_WINDOW` (winbase.h) — same shape as `watchdog::spawn`'s
         /// named `DETACHED_PROCESS`/`CREATE_BREAKAWAY_FROM_JOB` constants.
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut command = Command::new(certutil);
         command.creation_flags(CREATE_NO_WINDOW);
-    }
+        command
+    };
+    #[cfg(not(windows))]
+    let command = Command::new(certutil);
     command
 }
 
@@ -595,7 +598,8 @@ where
     Err(TrustStoreError::TooManyMatchingEntries)
 }
 
-#[cfg(test)]
+// Every test here runs or mimics `certutil.exe`.
+#[cfg(all(test, windows))]
 mod tests {
     use super::{
         addstore_temp_path, certutil_command, certutil_path, classify_confirmed_lookup,

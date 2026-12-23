@@ -49,6 +49,7 @@ use keyring::Entry;
 use zeroize::Zeroizing;
 
 /// The `keyring` "service" component, shared by every entry this crate creates.
+#[cfg(windows)]
 const KEY_STORE_SERVICE: &str = "dns-quorum-filter";
 
 /// Serializes every test that touches the real OS credential store, across all

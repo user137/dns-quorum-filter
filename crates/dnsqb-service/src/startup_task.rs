@@ -10,6 +10,7 @@
 use crate::admin::StartupTaskView;
 
 /// The manifest's `TaskId` — a test below keeps it in sync with the template.
+#[cfg(any(windows, test))]
 pub(crate) const STARTUP_TASK_ID: &str = "DnsqbWatcherStartup";
 
 /// The package family name (`<Name>_<PublisherId>`) from the package's
@@ -17,6 +18,7 @@ pub(crate) const STARTUP_TASK_ID: &str = "DnsqbWatcherStartup";
 /// (`ResourceId` usually empty). `None` for anything else — a dev build in
 /// `target\debug` is not a package. Both halves are validated against the
 /// MSIX character sets, so the result is safe to put into a registry path.
+#[cfg(any(windows, test))]
 pub(crate) fn package_family_name(install_dir_name: &str) -> Option<String> {
     let parts: Vec<&str> = install_dir_name.split('_').collect();
     let [name, _version, _arch, _resource_id, publisher_id] = parts.as_slice() else {
@@ -38,6 +40,7 @@ pub(crate) fn package_family_name(install_dir_name: &str) -> Option<String> {
 /// 3 `DisabledByPolicy` → off, not fixable in Settings; absent or unknown →
 /// [`StartupTaskView::Unknown`] (a missing key can be a first launch that
 /// has not registered the task yet — never a fabricated warning).
+#[cfg(any(windows, test))]
 pub(crate) fn view_from_state(state: Option<u32>) -> StartupTaskView {
     match state {
         Some(2 | 4) => StartupTaskView::Enabled,

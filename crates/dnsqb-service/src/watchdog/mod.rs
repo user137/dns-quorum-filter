@@ -10,6 +10,8 @@
 pub mod backoff;
 pub mod budget;
 pub mod channel;
+// The pipe channel (Windows) is its only user.
+#[cfg(any(windows, test))]
 pub mod frame;
 pub mod heartbeat_file;
 pub mod instance;

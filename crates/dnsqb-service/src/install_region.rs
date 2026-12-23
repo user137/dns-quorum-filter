@@ -21,6 +21,7 @@
 /// of the `lib.rs` re-export surface), so its examples live as `#[cfg(test)]`
 /// unit tests below rather than a runnable doctest — `"UA"`/`"ua"` → `"ua"`,
 /// `"241"`/`""` → `None`.
+#[cfg(any(windows, test))]
 pub fn normalize_region_code(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.len() == 2 && trimmed.bytes().all(|b| b.is_ascii_alphabetic()) {
