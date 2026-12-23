@@ -317,10 +317,9 @@ struct StoredCredentials {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        clear, load, migrate_legacy_credentials_file, save, CredentialsError, MigrationOutcome,
-        MAX_CREDENTIALS_FILE_SIZE,
-    };
+    #[cfg(windows)]
+    use super::{clear, load, save, CredentialsError, MAX_CREDENTIALS_FILE_SIZE};
+    use super::{migrate_legacy_credentials_file, MigrationOutcome};
     use crate::key_store;
     use std::path::{Path, PathBuf};
 
@@ -446,6 +445,7 @@ mod tests {
         assert!(matches!(load(dir.path()), Err(CredentialsError::Malformed)));
     }
 
+    #[cfg(windows)]
     fn write_legacy(dir: &Path, body: &str) {
         if let Err(err) = std::fs::write(dir.join("geoip_maxmind.toml"), body) {
             panic!("must be able to write the legacy fixture: {err}");

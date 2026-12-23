@@ -118,8 +118,11 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{app_data_dir_hash, resolve_app_data_dir, write_atomic, PathsError};
+    #[cfg(windows)]
     use std::ffi::OsString;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
+    #[cfg(windows)]
+    use std::path::PathBuf;
 
     // A Windows path root.
     #[cfg(windows)]

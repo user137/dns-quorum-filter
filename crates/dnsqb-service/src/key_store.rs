@@ -381,11 +381,12 @@ pub(crate) fn erase_and_remove(path: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
+    use super::load_or_create_personal_zone_key;
     use super::{
-        delete_secret, erase_and_remove, load_or_create_persistence_key,
-        load_or_create_personal_zone_key, load_secret, maxmind_credentials_entry,
-        overwrite_with_zeros, persistence_key_entry, personal_zone_key_entry, store_secret,
-        tls_key_entry, KeyStoreError,
+        delete_secret, erase_and_remove, load_or_create_persistence_key, load_secret,
+        maxmind_credentials_entry, overwrite_with_zeros, persistence_key_entry,
+        personal_zone_key_entry, store_secret, tls_key_entry, KeyStoreError,
     };
     use std::path::{Path, PathBuf};
 
@@ -417,11 +418,13 @@ mod tests {
     /// [`super::STORE_TEST_GUARD`] for its lifetime, so credential-store tests
     /// across the whole crate run one at a time (the Windows backend races
     /// under concurrent access even on distinct entries).
+    #[cfg(windows)]
     struct ScratchEntry {
         name: String,
         _guard: parking_lot::MutexGuard<'static, ()>,
     }
 
+    #[cfg(windows)]
     impl ScratchEntry {
         fn new(tag: &str) -> Self {
             let guard = super::STORE_TEST_GUARD.lock();
@@ -438,6 +441,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     impl Drop for ScratchEntry {
         fn drop(&mut self) {
             // Best-effort cleanup; a leaked test entry is harmless and a
@@ -591,11 +595,13 @@ mod tests {
     /// entry name is derived from an app-data *path* (which need not exist on
     /// disk — [`persistence_key_entry`] only hashes the string). `Drop`
     /// deletes the derived credential-store entry.
+    #[cfg(windows)]
     struct ScratchPersistDir {
         dir: PathBuf,
         _guard: parking_lot::MutexGuard<'static, ()>,
     }
 
+    #[cfg(windows)]
     impl ScratchPersistDir {
         fn new(tag: &str) -> Self {
             let guard = super::STORE_TEST_GUARD.lock();
@@ -610,6 +616,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     impl Drop for ScratchPersistDir {
         fn drop(&mut self) {
             // Best-effort - a leaked test entry is harmless.

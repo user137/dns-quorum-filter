@@ -139,7 +139,9 @@ fn remove_secret(entry: &str) -> ArtifactOutcome {
 #[cfg(test)]
 mod tests {
     use super::{remove_secret, ArtifactOutcome};
-    use crate::key_store::{personal_zone_key_entry, store_secret, tls_key_entry, StoreTestDir};
+    #[cfg(windows)]
+    use crate::key_store::{personal_zone_key_entry, store_secret};
+    use crate::key_store::{tls_key_entry, StoreTestDir};
 
     // `remove_all`'s cert branch (and therefore `remove_all` itself) is
     // deliberately not exercised here — see its doc comment. These tests

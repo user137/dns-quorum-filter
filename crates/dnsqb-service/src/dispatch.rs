@@ -8787,6 +8787,7 @@ pub(crate) mod tests {
     }
 
     impl MaxmindTestDir {
+        #[cfg(windows)]
         fn path(&self) -> &std::path::Path {
             self.dir.path()
         }
@@ -10557,6 +10558,7 @@ pub(crate) mod tests {
         }
     }
 
+    #[cfg(windows)]
     fn segments_dir(dir: &std::path::Path) -> std::path::PathBuf {
         dir.join("query-log")
     }

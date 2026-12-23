@@ -259,11 +259,13 @@ mod tests {
     /// [`key_store::STORE_TEST_GUARD`] so credential-store tests across the
     /// whole crate run serially (the Windows backend races under concurrent
     /// access even on distinct entries).
+    #[cfg(windows)]
     struct StoredKeyGuard {
         entry: String,
         _guard: parking_lot::MutexGuard<'static, ()>,
     }
 
+    #[cfg(windows)]
     impl StoredKeyGuard {
         fn store(dir: &Path, der: &[u8]) -> Self {
             let guard = key_store::STORE_TEST_GUARD.lock();
@@ -278,6 +280,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     impl Drop for StoredKeyGuard {
         fn drop(&mut self) {
             let _ = key_store::delete_secret(&self.entry);

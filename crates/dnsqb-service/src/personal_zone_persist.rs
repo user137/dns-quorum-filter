@@ -237,8 +237,11 @@ mod tests {
     use crate::config::PersonalZoneConfig;
     use crate::encrypted_file::{open, FileKind};
     use crate::personal_zone_stats::{DayIndex, PersonalZoneStats};
+    #[cfg(windows)]
     use std::collections::HashSet;
-    use std::time::{Duration, SystemTime};
+    #[cfg(windows)]
+    use std::time::Duration;
+    use std::time::SystemTime;
 
     fn cfg(enabled: bool) -> PersonalZoneConfig {
         PersonalZoneConfig {
