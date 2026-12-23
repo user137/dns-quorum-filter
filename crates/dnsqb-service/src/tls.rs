@@ -249,8 +249,10 @@ mod tests {
         TlsError,
     };
     use crate::cert::generate_self_signed_cert;
+    #[cfg(windows)]
     use crate::key_store;
     use rcgen::CertifiedKey;
+    #[cfg(windows)]
     use std::path::Path;
 
     /// Stores a key under a temp dir's derived entry for the duration of a
