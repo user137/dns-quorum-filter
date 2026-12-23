@@ -138,29 +138,40 @@ pub fn spawn_sibling(role: Role) -> Result<std::process::Child, SpawnError> {
 fn spawn_detached(target: &Path, allow_breakaway: bool) -> std::io::Result<std::process::Child> {
     use std::os::windows::process::CommandExt;
 
-    match std::process::Command::new(target)
+    match sibling_command(target)
         .creation_flags(detached_flags(allow_breakaway))
         .spawn()
     {
-        Err(err) if allow_breakaway && err.raw_os_error() == Some(5) => {
-            std::process::Command::new(target)
-                .creation_flags(detached_flags(false))
-                .spawn()
-        }
+        Err(err) if allow_breakaway && err.raw_os_error() == Some(5) => sibling_command(target)
+            .creation_flags(detached_flags(false))
+            .spawn(),
         other => other,
     }
 }
 
 #[cfg(not(windows))]
 fn spawn_detached(target: &Path, _allow_breakaway: bool) -> std::io::Result<std::process::Child> {
-    std::process::Command::new(target).spawn()
+    sibling_command(target).spawn()
+}
+
+/// A sibling never gets arguments: the server edition's supervised mode is
+/// chosen on the command line (T-305 batch 5), so whatever the watcher or
+/// the tray starts is always the desktop service.
+fn sibling_command(target: &Path) -> std::process::Command {
+    std::process::Command::new(target)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{resolve_sibling_path, spawn_sibling, SpawnError};
+    use super::{resolve_sibling_path, sibling_command, spawn_sibling, SpawnError};
     use crate::watchdog::instance::Role;
     use std::path::Path;
+
+    #[test]
+    fn a_sibling_is_spawned_with_no_arguments() {
+        let command = sibling_command(Path::new("dnsqb-service"));
+        assert_eq!(command.get_args().count(), 0);
+    }
 
     // Happy path: an absolute watcher path resolves to the service binary in the
     // same directory, with the platform's exe suffix.

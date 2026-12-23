@@ -71,6 +71,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # T-305 batch 5: the server edition (`server` feature) must lint on Windows too.
+      - run: cargo clippy -p dnsqb-service --all-targets --features server --locked -- -D warnings
       - run: cargo fmt --all -- --check
 
   docs:
@@ -107,6 +109,9 @@ jobs:
       - run: cargo clippy -p dnsqb-service --all-targets --locked -- -D warnings
       - run: cargo test -p dnsqb-service --lib --bins --locked
       - run: cargo test -p dnsqb-service --test conformance --locked
+      - run: cargo clippy -p dnsqb-service --all-targets --features server --locked -- -D warnings
+      - run: cargo test -p dnsqb-service --lib --bins --features server --locked
+      - run: cargo test -p dnsqb-service --test supervised --features server --locked
 
   conformance:
     runs-on: windows-latest

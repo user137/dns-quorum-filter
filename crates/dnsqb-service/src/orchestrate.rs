@@ -65,6 +65,7 @@ use crate::personal_zone_stats::PersonalZoneStats;
 use crate::query_log::QueryLogPolicy;
 use crate::rating_filter::ZoneLists;
 use crate::reachability::run_reachability_prober;
+use crate::run_mode::RunMode;
 use crate::startup_failure::{self, StartupFailure};
 use crate::timeout::TimeoutConfig;
 use crate::tls::load_or_generate_server_config;
@@ -134,17 +135,11 @@ fn load_tls_acceptor(app_data: Option<&Path>) -> TlsAcceptor {
 /// `dnsqb-service`'s whole startup + serve-until-shutdown sequence. Called
 /// once from `dnsqb-service/src/main.rs`'s `#[tokio::main] async fn main`
 /// (T-210) — see the module doc's §7.1 #7 note for why `dnsqb-watcher` must
-/// never call this.
-pub async fn run() {
-    // Resolved once (a pure env read), used for the guard, resolver config and
-    // override lists below (T-144) - a missing app-data directory
-    // (`%LOCALAPPDATA%` unset) isn't fatal for any of them: they fall back to
-    // defaults/empty with a warning.
-    let app_data = app_data_dir().ok();
-
-    // T-184: file log at `<app-data>/logs/dnsqb-service.log` (release has no
-    // console since T-181); debug also keeps stdout.
-    init_logging("dnsqb-service", app_data.as_deref());
+/// never call this. Returns after a clean shutdown; a failed start exits the
+/// process with a non-zero code.
+pub async fn run(mode: RunMode) {
+    let supervised = matches!(mode, RunMode::Supervised(_));
+    let app_data = resolve_data_dir(&mode);
 
     // T-92: take the single-instance lock *before* `load_or_generate_server_config`
     // (SPEC.md §7.1 #2) - on a first run two concurrently-started services would
@@ -153,7 +148,7 @@ pub async fn run() {
     // `cert.pem` on disk that doesn't match the key the surviving process serves
     // (the mismatch class T-67's discard ordering exists to avoid). Held for the
     // whole process lifetime; the OS frees the handle on exit.
-    let _instance_guard = acquire_service_guard(app_data.as_deref());
+    let _instance_guard = acquire_service_guard(app_data.as_deref(), supervised);
 
     let acceptor = load_tls_acceptor(app_data.as_deref());
 
@@ -291,15 +286,7 @@ pub async fn run() {
     let port = resolver_config.port;
     tracing::info!("dns-quorum-filter listening on https://127.0.0.1:{port}/dns-query");
 
-    // Batch 3.3: the heartbeat producers (pipe server + `service.hb` touch) and
-    // the `service -> watcher` decision loop. Detached — they run alongside the
-    // accept loop and are dropped on shutdown (the watchdog is a UX mechanism,
-    // not graceful-shutdown-critical). The `watcher -> service` direction lives
-    // in `dnsqb-watcher`; this process is not a writer of `watchdog-state.json`
-    // (SPEC.md §7.1 #7), so the service-side direction acts and logs but never
-    // persists.
-    spawn_watchdog_tasks(app_data.as_deref());
-    spawn_flag_watchers(&state, app_data.as_deref());
+    spawn_mode_tasks(supervised, &state, app_data.as_deref());
     // T-305 batch 3b: plain DNS starts where DoH does, after the flag
     // watchers are spawned, not before them. A failed bind is a status
     // (`BIND_FAILED`), never a startup failure — `DoH` keeps working.
@@ -309,6 +296,106 @@ pub async fn run() {
 
     serve_until_shutdown(listener, acceptor, state, resolver_config.limits).await;
 }
+
+/// The data directory, and logging set up for the mode. Desktop: resolved
+/// once (a pure env read) and used for the guard, resolver config and
+/// override lists below (T-144) — a missing app-data directory
+/// (`%LOCALAPPDATA%` unset) isn't fatal for any of them: they fall back to
+/// defaults/empty with a warning; the log goes to
+/// `<app-data>/logs/dnsqb-service.log` (T-184; release has no console since
+/// T-181, debug also keeps stdout). Supervised (T-305 batch 5): `--data-dir`,
+/// created if missing, and a directory that can't be created ends startup;
+/// the log goes to stderr.
+fn resolve_data_dir(mode: &RunMode) -> Option<PathBuf> {
+    match mode {
+        RunMode::Desktop => {
+            let app_data = app_data_dir().ok();
+            init_logging("dnsqb-service", app_data.as_deref());
+            app_data
+        }
+        RunMode::Supervised(options) => {
+            crate::logging::init_stderr();
+            let dir = options.data_dir();
+            if let Err(err) = std::fs::create_dir_all(dir) {
+                tracing::error!("cannot create the data directory {}: {err}", dir.display());
+                std::process::exit(1);
+            }
+            Some(dir.to_path_buf())
+        }
+    }
+}
+
+/// What runs beside the accept loop besides the shared tasks.
+///
+/// Desktop — batch 3.3: the heartbeat producers (pipe server + `service.hb`
+/// touch) and the `service -> watcher` decision loop. Detached — they run
+/// alongside the accept loop and are dropped on shutdown (the watchdog is a
+/// UX mechanism, not graceful-shutdown-critical). The `watcher -> service`
+/// direction lives in `dnsqb-watcher`; this process is not a writer of
+/// `watchdog-state.json` (SPEC.md §7.1 #7), so the service-side direction
+/// acts and logs but never persists. Then the tray's flag watchers.
+///
+/// Supervised — none of those (no watcher, no tray, no trust store to
+/// poll): the supervisor restarts the process, and SIGTERM/SIGINT end it.
+fn spawn_mode_tasks(
+    supervised: bool,
+    state: &Arc<AppState<ReqwestDohClient>>,
+    app_data: Option<&Path>,
+) {
+    if supervised {
+        spawn_shutdown_on_signal(state);
+    } else {
+        spawn_watchdog_tasks(app_data);
+        spawn_flag_watchers(state, app_data);
+    }
+}
+
+/// SIGTERM (Unix) or Ctrl+C asks for the same graceful shutdown as
+/// `/admin/shutdown`. Only a `server` build has the supervised mode; a
+/// handler that can't be installed ends startup, since the supervisor could
+/// then only kill the process.
+#[cfg(feature = "server")]
+fn spawn_shutdown_on_signal(state: &Arc<AppState<ReqwestDohClient>>) {
+    #[cfg(unix)]
+    let mut terminate =
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(signal) => signal,
+            Err(err) => {
+                tracing::error!("cannot install the SIGTERM handler: {err}");
+                std::process::exit(1);
+            }
+        };
+    let state = Arc::clone(state);
+    tokio::spawn(async move {
+        #[cfg(unix)]
+        let received = tokio::select! {
+            _ = terminate.recv() => "SIGTERM",
+            result = tokio::signal::ctrl_c() => match result {
+                Ok(()) => "SIGINT",
+                Err(err) => {
+                    tracing::warn!("Ctrl+C handler failed: {err}; SIGTERM still stops the service");
+                    std::future::pending::<()>().await;
+                    return;
+                }
+            },
+        };
+        #[cfg(not(unix))]
+        let received = match tokio::signal::ctrl_c().await {
+            Ok(()) => "Ctrl+C",
+            Err(err) => {
+                tracing::error!("Ctrl+C handler failed: {err}");
+                return;
+            }
+        };
+        tracing::info!("{received} received - shutting down");
+        state.request_shutdown();
+    });
+}
+
+/// No supervised mode without the `server` feature: [`RunMode::Supervised`]
+/// can't be built from the command line there.
+#[cfg(not(feature = "server"))]
+fn spawn_shutdown_on_signal(_state: &Arc<AppState<ReqwestDohClient>>) {}
 
 /// The two detached loops that poll an app-data marker and publish a `Copy`
 /// value onto [`AppState`], read once per query on the hot path:
@@ -711,7 +798,11 @@ fn exit_if_quitting(dir: &Path) {
 /// the listener port and the config files. A missing app-data directory
 /// (nowhere to place the lockfile) logs a warning and returns `None`, the same
 /// tolerance `load_resolver_config`/`load_overrides` already apply.
-fn acquire_service_guard(app_data: Option<&Path>) -> Option<InstanceGuard> {
+///
+/// Supervised (T-305 batch 5): no flag files (`quit`/`removing`/
+/// `reset-config` belong to the tray), and a second instance is a failure
+/// for the supervisor to see, not a quiet exit 0.
+fn acquire_service_guard(app_data: Option<&Path>, supervised: bool) -> Option<InstanceGuard> {
     let Some(dir) = app_data else {
         tracing::warn!("%LOCALAPPDATA% is unset - starting without a single-instance guard");
         return None;
@@ -721,10 +812,13 @@ fn acquire_service_guard(app_data: Option<&Path>) -> Option<InstanceGuard> {
             if let Err(err) = write_pid_file(dir, InstanceRole::Service) {
                 tracing::warn!("could not write the pid file: {err}");
             }
-            exit_if_quitting(dir);
-            // Хвиля 13b: only the guard holder clears the last failure record
-            // and may honour reset-config.flag (never a second instance).
-            startup_failure::begin_attempt(dir);
+            if !supervised {
+                exit_if_quitting(dir);
+                // Хвиля 13b: only the guard holder clears the last failure
+                // record and may honour reset-config.flag (never a second
+                // instance).
+                startup_failure::begin_attempt(dir);
+            }
             Some(guard)
         }
         // T-246 (хвиля 13b): not a failure - the running instance is the one
@@ -734,7 +828,7 @@ fn acquire_service_guard(app_data: Option<&Path>) -> Option<InstanceGuard> {
                 "another {role} instance is already running on this app-data directory - \
                  not starting a second one (SPEC.md §7.1 #2)"
             );
-            std::process::exit(0);
+            std::process::exit(i32::from(supervised));
         }
         Err(GuardError::Io(err)) => {
             tracing::error!("could not acquire the single-instance lock: {err}");

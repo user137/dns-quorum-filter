@@ -70,6 +70,17 @@ pub fn init(role: &str, app_data_dir: Option<&Path>) {
     }
 }
 
+/// The server edition's supervised mode (T-305 batch 5): stderr only, which
+/// systemd puts in the journal; no log file. Colour only on a terminal.
+pub(crate) fn init_stderr() {
+    use std::io::IsTerminal;
+    tracing_subscriber::fmt()
+        .with_ansi(std::io::stderr().is_terminal())
+        .with_max_level(tracing::Level::INFO)
+        .with_writer(std::io::stderr)
+        .init();
+}
+
 /// Ensure `<app-data>/logs/` exists, rotate an oversized `<role>.log`, and
 /// return an append handle to it. `None` on any I/O failure — the caller then
 /// falls back to a console subscriber.

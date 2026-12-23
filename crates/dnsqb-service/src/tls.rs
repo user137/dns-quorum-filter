@@ -237,8 +237,21 @@ pub fn load_or_generate_server_config(dir: &Path) -> Result<ServerConfig, TlsErr
     } else {
         let certified_key = cert::generate_self_signed_cert()?;
         let config = server_config_from_certified_key(&certified_key)?;
-        cert::write_cert_and_key(dir, certified_key)?;
-        Ok(config)
+        match cert::write_cert_and_key(dir, certified_key) {
+            Ok(_) => Ok(config),
+            // T-305 batch 5: no OS secret store here (the server edition off
+            // Windows). `cert.pem` is already written; the key lives only in
+            // this process, so every start serves a new certificate.
+            #[cfg(not(windows))]
+            Err(CertError::KeyStore(key_store::KeyStoreError::Unavailable)) => {
+                tracing::warn!(
+                    "no OS secret store: serving a new TLS certificate for this run only \
+                     (cert.pem is rewritten on every start)"
+                );
+                Ok(config)
+            }
+            Err(err) => Err(err.into()),
+        }
     }
 }
 

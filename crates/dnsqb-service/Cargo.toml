@@ -12,6 +12,16 @@ path = "src/lib.rs"
 name = "dnsqb-service"
 path = "src/main.rs"
 
+[[test]]
+name = "supervised"
+required-features = ["server"]
+
+[features]
+# T-305 batch 5: the server edition's supervised mode (`--supervised
+# --data-dir`), SIGTERM handling and a console-subsystem release binary. No
+# workspace crate and no release workflow turns it on: the MSIX never has it.
+server = ["tokio/signal"]
+
 [dependencies]
 base64 = "0.23.1"
 bytes = "1"

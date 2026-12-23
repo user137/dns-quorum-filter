@@ -121,6 +121,11 @@ const NOT_FOUND_EXIT_CODE: i32 = 0x8009_0011_u32.cast_signed();
 /// `CurrentUser\Root`.
 #[derive(Debug, thiserror::Error)]
 pub enum TrustStoreError {
+    /// This platform has no trust store integration (the server edition off
+    /// Windows).
+    #[cfg(not(windows))]
+    #[error("no trust store integration on this platform")]
+    Unsupported,
     /// `%SystemRoot%` is not set — can't locate `certutil.exe` by absolute
     /// path.
     #[error("%SystemRoot% environment variable is not set")]
@@ -199,8 +204,17 @@ fn system_root_dir() -> Result<PathBuf, TrustStoreError> {
 }
 
 /// Absolute path to `certutil.exe`.
+#[cfg(windows)]
 fn certutil_path() -> Result<PathBuf, TrustStoreError> {
     Ok(system_root_dir()?.join("System32").join("certutil.exe"))
+}
+
+/// No `certutil.exe` off Windows (T-305 batch 5, the server edition): never a
+/// path built from the environment there.
+#[cfg(not(windows))]
+#[allow(clippy::unnecessary_wraps)]
+fn certutil_path() -> Result<PathBuf, TrustStoreError> {
+    Err(TrustStoreError::Unsupported)
 }
 
 /// A `Command` for `certutil.exe` that never flashes a console window.
