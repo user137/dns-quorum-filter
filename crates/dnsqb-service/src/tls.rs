@@ -357,6 +357,8 @@ mod tests {
         }
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn load_server_config_from_dir_succeeds_with_cert_pem_and_a_stored_key() {
         let dir = match tempfile::tempdir() {
@@ -389,6 +391,8 @@ mod tests {
         ));
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn load_server_config_from_dir_fails_when_cert_pem_present_but_no_stored_key() {
         // No `StoredKeyGuard` here (the entry is deliberately never set), so

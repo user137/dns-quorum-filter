@@ -666,19 +666,30 @@ mod tests {
             Ok(client) => client,
             Err(err) => panic!("client bind: {err}"),
         };
-        let extra = 20;
-        for _ in 0..super::UDP_IN_FLIGHT + extra {
+        // Fill the cap in small batches: a burst can overflow the kernel's
+        // receive buffer first (Linux), and those datagrams never reach us.
+        for _ in 0..500 {
+            if started.load(Ordering::SeqCst) >= super::UDP_IN_FLIGHT {
+                break;
+            }
+            for _ in 0..16 {
+                if let Err(err) = client.send_to(&wire(&query(None)), addr).await {
+                    panic!("send: {err}");
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(started.load(Ordering::SeqCst), super::UDP_IN_FLIGHT);
+        for _ in 0..200 {
+            if counters.udp_dropped.load(Ordering::SeqCst) >= 1 {
+                break;
+            }
             if let Err(err) = client.send_to(&wire(&query(None)), addr).await {
                 panic!("send: {err}");
             }
-        }
-        for _ in 0..200 {
-            if counters.udp_dropped.load(Ordering::SeqCst) >= u64::try_from(extra).unwrap_or(0) {
-                break;
-            }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        assert!(started.load(Ordering::SeqCst) <= super::UDP_IN_FLIGHT);
+        assert_eq!(started.load(Ordering::SeqCst), super::UDP_IN_FLIGHT);
         assert!(counters.udp_dropped.load(Ordering::SeqCst) >= 1);
     }
 

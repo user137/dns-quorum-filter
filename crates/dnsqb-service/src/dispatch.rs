@@ -8879,6 +8879,8 @@ pub(crate) mod tests {
     // behind `#[ignore]`" discipline the rest of this crate keeps. The
     // `check` result plumbing is covered by `geoip_updater`'s own
     // `#[ignore]`d live test.
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[tokio::test]
     async fn maxmind_get_echoes_the_account_id_after_a_save_and_never_the_key() {
         let (dir, state) = maxmind_state_with_tempdir();
@@ -8915,6 +8917,8 @@ pub(crate) mod tests {
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[tokio::test]
     async fn maxmind_clear_removes_the_credentials_and_reports_not_configured() {
         let (dir, state) = maxmind_state_with_tempdir();
@@ -10559,6 +10563,8 @@ pub(crate) mod tests {
 
     // Happy path: 7 days + disk applies live, persists, and the next flush
     // writes the encrypted day file.
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[tokio::test]
     async fn query_log_policy_switches_to_seven_days_on_disk() {
         let dir = crate::key_store::StoreTestDir::new();
@@ -10654,6 +10660,8 @@ pub(crate) mod tests {
 
     // Interaction: switching persistence off erases the disk copy but keeps
     // what memory holds; the shorter window trims memory at once.
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[tokio::test]
     async fn switching_query_log_persistence_off_erases_the_disk_copy() {
         let dir = crate::key_store::StoreTestDir::new();
@@ -10791,6 +10799,8 @@ pub(crate) mod tests {
         );
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[tokio::test]
     async fn admin_reset_picks_up_a_credentials_change_and_wakes_the_updater() {
         let (dir, state) = maxmind_state_with_tempdir();

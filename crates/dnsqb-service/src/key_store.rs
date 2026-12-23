@@ -389,6 +389,28 @@ mod tests {
     };
     use std::path::{Path, PathBuf};
 
+    #[cfg(not(windows))]
+    #[test]
+    fn without_an_os_store_secrets_are_unavailable_and_persistence_is_refused() {
+        let Ok(dir) = tempfile::tempdir() else {
+            panic!("tempdir");
+        };
+        let entry = persistence_key_entry(dir.path());
+        assert!(matches!(
+            store_secret(&entry, b"k"),
+            Err(KeyStoreError::Unavailable)
+        ));
+        assert!(matches!(
+            load_secret(&entry),
+            Err(KeyStoreError::Unavailable)
+        ));
+        assert!(delete_secret(&entry).is_ok());
+        assert!(matches!(
+            load_or_create_persistence_key(dir.path()),
+            Err(KeyStoreError::Unavailable)
+        ));
+    }
+
     /// A distinct `keyring` entry name per test run, so a real dev machine's or
     /// CI session's stored secrets are never touched and parallel tests don't
     /// collide. Deleted by [`ScratchEntry`]'s `Drop`. Also holds
@@ -453,6 +475,8 @@ mod tests {
         );
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn round_trips_a_binary_secret() {
         let entry = ScratchEntry::new("round-trip");
@@ -467,6 +491,8 @@ mod tests {
         }
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn set_secret_overwrites_an_existing_entry() {
         let entry = ScratchEntry::new("overwrite");
@@ -483,6 +509,8 @@ mod tests {
         }
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn load_of_an_unknown_entry_is_ok_none_not_err() {
         let entry = ScratchEntry::new("absent");
@@ -493,6 +521,8 @@ mod tests {
         }
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn delete_is_idempotent() {
         let entry = ScratchEntry::new("delete");
@@ -606,6 +636,8 @@ mod tests {
         assert_eq!(persist.rsplit(':').next(), personal.rsplit(':').next());
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn personal_zone_key_first_run_generates_and_persists_a_key() {
         let scratch = ScratchPersistDir::new("personal-zone-first-run");
@@ -625,6 +657,8 @@ mod tests {
         }
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn personal_zone_key_and_persistence_key_are_independent_secrets() {
         let scratch = ScratchPersistDir::new("personal-zone-independent");
@@ -643,6 +677,8 @@ mod tests {
         );
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn first_run_generates_and_persists_a_key() {
         let scratch = ScratchPersistDir::new("first-run");
@@ -663,6 +699,8 @@ mod tests {
         }
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn a_second_call_returns_the_same_key() {
         let scratch = ScratchPersistDir::new("idempotent");
@@ -681,6 +719,8 @@ mod tests {
         assert!(!second.orphaned_ciphertext);
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn ciphertext_present_with_no_stored_key_signals_an_orphan() {
         let scratch = ScratchPersistDir::new("orphan");
@@ -698,6 +738,8 @@ mod tests {
         );
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn once_a_key_exists_ciphertext_present_does_not_signal_an_orphan() {
         let scratch = ScratchPersistDir::new("no-orphan-when-key-exists");
@@ -714,6 +756,8 @@ mod tests {
         );
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn a_stored_key_of_the_wrong_length_is_rejected() {
         let scratch = ScratchPersistDir::new("malformed");

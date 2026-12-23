@@ -150,6 +150,8 @@ mod tests {
     // independent calls, not from anything that itself needs a real-store
     // integration test.
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn present_secret_reports_removed() {
         let dir = StoreTestDir::new();
@@ -169,6 +171,8 @@ mod tests {
         assert_eq!(remove_secret(&entry), ArtifactOutcome::NotPresent);
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn removing_the_same_secret_twice_is_idempotent() {
         let dir = StoreTestDir::new();
@@ -183,6 +187,8 @@ mod tests {
 
     // T-138 (Батч 4.5) — the same removal mechanism generalizes to the 5th
     // artifact `remove_all` now reports: the personal-zone key.
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn present_personal_zone_key_reports_removed() {
         let dir = StoreTestDir::new();

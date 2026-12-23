@@ -121,6 +121,8 @@ mod tests {
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
 
+    // A Windows path root.
+    #[cfg(windows)]
     #[test]
     fn resolves_under_the_given_local_app_data_root() {
         let resolved = resolve_app_data_dir(Some(OsString::from(r"C:\Users\x\AppData\Local")));

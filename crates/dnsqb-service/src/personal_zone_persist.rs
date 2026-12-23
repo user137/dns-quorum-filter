@@ -310,6 +310,8 @@ mod tests {
     // entries (see key_store's own STORE_TEST_GUARD doc). Every other test
     // in this module either passes `enabled: false` / `app_data: None`
     // (never reaches the store) or supplies its own raw key directly.
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn a_restart_preserves_a_learned_domain_across_the_day_boundary() {
         let dir = crate::key_store::StoreTestDir::new();
@@ -366,6 +368,8 @@ mod tests {
 
     // ---- Error path: ARCH-11 (б) — an un-loadable file is moved aside, never overwritten ----
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn a_file_without_its_key_is_moved_aside_and_never_overwritten() {
         let dir = crate::key_store::StoreTestDir::new();
@@ -383,6 +387,8 @@ mod tests {
         crate::log_persist::assert_moved_aside_intact(&path, b"not a DQF1 file");
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn an_undecryptable_file_is_moved_aside_and_never_overwritten() {
         let dir = crate::key_store::StoreTestDir::new();

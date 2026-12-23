@@ -372,6 +372,8 @@ mod tests {
         }
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn load_of_an_unconfigured_install_is_ok_none() {
         let dir = ScratchDir::new();
@@ -382,6 +384,8 @@ mod tests {
         }
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn save_then_load_roundtrips_both_fields() {
         let dir = ScratchDir::new();
@@ -398,6 +402,8 @@ mod tests {
         }
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn save_rejects_a_blank_field_and_stores_nothing() {
         let dir = ScratchDir::new();
@@ -411,6 +417,8 @@ mod tests {
         );
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn clear_removes_the_entry_and_is_ok_when_already_absent() {
         let dir = ScratchDir::new();
@@ -426,6 +434,8 @@ mod tests {
         }
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn a_corrupt_stored_blob_is_malformed_not_silently_unconfigured() {
         let dir = ScratchDir::new();
@@ -452,6 +462,8 @@ mod tests {
         }
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn migration_moves_a_legacy_file_into_the_store_and_erases_it() {
         let dir = ScratchDir::new();
@@ -478,6 +490,8 @@ mod tests {
         }
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn migration_erases_a_stale_file_when_the_store_already_has_credentials() {
         let dir = ScratchDir::new();
@@ -504,6 +518,8 @@ mod tests {
         }
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn migration_rejects_an_oversized_legacy_file_and_leaves_it_in_place() {
         let dir = ScratchDir::new();
@@ -522,6 +538,8 @@ mod tests {
         );
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn migration_rejects_a_blank_field_in_the_legacy_file() {
         let dir = ScratchDir::new();

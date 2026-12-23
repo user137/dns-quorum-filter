@@ -1271,6 +1271,8 @@ mod tests {
         assert!(!init.disk.health().failed);
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn load_restores_with_the_configured_window_through_the_real_key_store() {
         let dir = crate::key_store::StoreTestDir::new();
@@ -1285,6 +1287,8 @@ mod tests {
         assert_eq!(names(&second.log, now), vec!["three-days.example"]);
     }
 
+    // Needs a writable OS secret store (Windows only).
+    #[cfg(windows)]
     #[test]
     fn files_without_their_key_are_moved_aside_and_never_overwritten() {
         let dir = crate::key_store::StoreTestDir::new();
