@@ -406,7 +406,7 @@ mod tests {
         ));
         assert!(delete_secret(&entry).is_ok());
         assert!(matches!(
-            load_or_create_persistence_key(dir.path()),
+            load_or_create_persistence_key(dir.path(), false),
             Err(KeyStoreError::Unavailable)
         ));
     }
