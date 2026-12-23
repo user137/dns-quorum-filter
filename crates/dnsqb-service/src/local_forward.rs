@@ -10,8 +10,8 @@
 //! move a whole public namespace past the filter. Forwarded answers are not
 //! filtered, cached or logged.
 //!
-//! Every query gets a random ID and a random source port (RFC 5452 §9.2) on
-//! a socket connected to the server, so the OS drops datagrams from any
+//! Every query gets a random ID and a fresh socket on a port the OS picks
+//! from its randomised ephemeral range (RFC 5452 §9.2), connected to the server, so the OS drops datagrams from any
 //! other address; a reply must also repeat our question. A truncated reply
 //! is retried over TCP. The forwarder holds no validated DNSSEC chain, so a
 //! forwarded answer never carries the AD bit.
@@ -48,12 +48,7 @@ const UDP_RESEND_AFTER: Duration = Duration::from_secs(1);
 const MAX_FORWARDS_IN_FLIGHT: usize = 64;
 /// Larger than the payload size we advertise ([`EDNS_UDP_PAYLOAD_SIZE`]).
 const UDP_RECV_BUFFER: usize = 4096;
-/// Random source ports tried before the OS picks one.
-const RANDOM_PORT_ATTEMPTS: usize = 8;
 const DNS_PORT: u16 = 53;
-/// The lowest port a random source port is drawn from (RFC 5452 §10:
-/// the whole range above the well-known ports).
-const LOWEST_SOURCE_PORT: u16 = 1024;
 
 /// Special-use names that stay answered here (RFC 6761, 7686), whatever the
 /// configuration says.
@@ -460,30 +455,18 @@ async fn tcp_exchange(
         .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
 }
 
-/// A UDP socket on a random source port (RFC 5452 §9.2), of the server's
-/// address family; on loopback for a loopback server. A port that is taken
-/// or excluded (Hyper-V/WinNAT reservations answer access denied) is skipped;
-/// after [`RANDOM_PORT_ATTEMPTS`] the OS picks one.
+/// A UDP socket of the server's address family (on loopback for a loopback
+/// server) on port 0: the OS picks a port from its randomised ephemeral range
+/// (Windows and Linux both randomise it), which is the source-port entropy
+/// RFC 5452 §9.2 asks for. Never an explicit port: on the VM, binding the
+/// unspecified address to a chosen port raised the Windows Defender Firewall
+/// "blocked some features" prompt; port 0 did not.
 fn bind_udp(server: SocketAddr) -> io::Result<UdpSocket> {
     let local_ip = match server.ip() {
         ip if ip.is_loopback() => ip,
         IpAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
         IpAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
     };
-    for _ in 0..RANDOM_PORT_ATTEMPTS {
-        let Some(port) = random_source_port() else {
-            break;
-        };
-        match std::net::UdpSocket::bind((local_ip, port)) {
-            Ok(socket) => return into_tokio(socket),
-            Err(err)
-                if matches!(
-                    err.kind(),
-                    io::ErrorKind::AddrInUse | io::ErrorKind::PermissionDenied
-                ) => {}
-            Err(err) => return Err(err),
-        }
-    }
     into_tokio(std::net::UdpSocket::bind((local_ip, 0))?)
 }
 
@@ -496,13 +479,6 @@ fn random_u16() -> Option<u16> {
     let mut bytes = [0u8; 2];
     getrandom::fill(&mut bytes).ok()?;
     Some(u16::from_le_bytes(bytes))
-}
-
-/// A port in `LOWEST_SOURCE_PORT..=u16::MAX`; the modulo bias (under 0.1%)
-/// doesn't matter here.
-fn random_source_port() -> Option<u16> {
-    let span = u16::MAX - LOWEST_SOURCE_PORT + 1;
-    random_u16().map(|n| LOWEST_SOURCE_PORT + n % span)
 }
 
 #[cfg(test)]
@@ -920,13 +896,18 @@ pub(crate) mod tests {
         ));
     }
 
-    #[test]
-    fn random_source_ports_stay_above_the_well_known_range() {
-        for _ in 0..1000 {
-            let Some(port) = random_source_port() else {
-                panic!("rng");
-            };
-            assert!(port >= LOWEST_SOURCE_PORT);
-        }
+    #[tokio::test]
+    async fn each_query_socket_gets_its_own_os_chosen_port() {
+        let server: SocketAddr = "10.0.0.1:53".parse().unwrap_or_else(|err| panic!("{err}"));
+        let first = bind_udp(server).unwrap_or_else(|err| panic!("{err}"));
+        let second = bind_udp(server).unwrap_or_else(|err| panic!("{err}"));
+        let port = |socket: &UdpSocket| {
+            socket
+                .local_addr()
+                .unwrap_or_else(|err| panic!("{err}"))
+                .port()
+        };
+        assert_ne!(port(&first), 0);
+        assert_ne!(port(&first), port(&second));
     }
 }

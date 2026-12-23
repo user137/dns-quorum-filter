@@ -128,7 +128,7 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   suffixes to a LAN DNS server in plain text, unfiltered. Bounded by validation, not trust: the
   server must be a non-public IP literal (no name to resolve through ourselves, no internet hop),
   never our own loopback :53; a suffix may not be a public suffix (bare IDN TLDs included) or
-  `localhost`/`invalid`/`onion`. Replies: random ID and source port on a connected socket, the
+  `localhost`/`invalid`/`onion`. Replies: random ID, an OS-chosen (randomised ephemeral) source port on a connected socket, the
   question must match, AD is cleared; 64 forwards in flight at most, 4 s each. Neither the suffixes nor the
   server appear in errors or logs.
 - **Browser silent DoH-fallback** — open, not fully closed: if `dnsqb-service` errors or times out,
