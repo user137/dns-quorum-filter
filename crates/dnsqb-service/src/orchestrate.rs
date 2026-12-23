@@ -112,6 +112,25 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(windows)]
 use std::time::SystemTime;
 
+/// The `DoH` listener's TLS acceptor from the certificate in `app_data`
+/// (generated on a first run). No app-data directory or no usable
+/// certificate ends startup with `CertificateUnavailable`.
+fn load_tls_acceptor(app_data: Option<&Path>) -> TlsAcceptor {
+    let Some(dir) = app_data else {
+        tracing::error!(
+            "failed to obtain a TLS certificate: no app-data directory (%LOCALAPPDATA% is not set)"
+        );
+        fail_startup(None, StartupFailure::CertificateUnavailable);
+    };
+    match load_or_generate_server_config(dir) {
+        Ok(config) => TlsAcceptor::from(Arc::new(config)),
+        Err(err) => {
+            tracing::error!("failed to obtain a TLS certificate: {err}");
+            fail_startup(Some(dir), StartupFailure::CertificateUnavailable);
+        }
+    }
+}
+
 /// `dnsqb-service`'s whole startup + serve-until-shutdown sequence. Called
 /// once from `dnsqb-service/src/main.rs`'s `#[tokio::main] async fn main`
 /// (T-210) — see the module doc's §7.1 #7 note for why `dnsqb-watcher` must
@@ -136,14 +155,7 @@ pub async fn run() {
     // whole process lifetime; the OS frees the handle on exit.
     let _instance_guard = acquire_service_guard(app_data.as_deref());
 
-    let server_config = match load_or_generate_server_config() {
-        Ok(config) => config,
-        Err(err) => {
-            tracing::error!("failed to obtain a TLS certificate: {err}");
-            fail_startup(app_data.as_deref(), StartupFailure::CertificateUnavailable);
-        }
-    };
-    let acceptor = TlsAcceptor::from(Arc::new(server_config));
+    let acceptor = load_tls_acceptor(app_data.as_deref());
 
     let resolver_config = load_resolver_config(app_data.as_deref());
 

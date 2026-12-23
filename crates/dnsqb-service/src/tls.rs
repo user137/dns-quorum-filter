@@ -42,7 +42,6 @@ use rustls::ServerConfig;
 
 use crate::cert::{self, CertError};
 use crate::key_store;
-use crate::paths;
 
 /// Errors producing a [`ServerConfig`] from the local certificate.
 #[derive(Debug, thiserror::Error)]
@@ -80,12 +79,6 @@ pub enum TlsError {
     /// `SubjectPublicKeyInfo` does not match the certificate's.
     #[error("TLS configuration rejected the certificate/key: {0}")]
     Rustls(#[from] rustls::Error),
-    /// `%LOCALAPPDATA%` is not set — can't resolve the app-data directory to
-    /// look for a persisted certificate. Not `#[from] paths::PathsError` —
-    /// that type is `pub(crate)` (same `private_interfaces` constraint
-    /// `cert::CertError` already documents for the same reason).
-    #[error("%LOCALAPPDATA% environment variable is not set")]
-    MissingLocalAppData,
 }
 
 /// Build a [`ServerConfig`] from an in-memory freshly generated cert/key —
@@ -197,34 +190,30 @@ fn cert_origin(existing_files_present: bool, load_succeeded: bool) -> CertOrigin
 /// listener-wiring caller" — this is that caller). See [`CertOrigin`] for
 /// the decision logging is based on.
 ///
-/// Not directly unit-tested against the real app-data path — same
-/// reasoning as `paths::app_data_dir` and
-/// `cert::write_cert_and_key_to_app_data` themselves, both already
-/// untested for the same "hardcoded real path" reason.
+/// `dir` is the service's data directory (`cert.pem` lives there; the key
+/// entry name is derived from it). Not directly unit-tested: its generate
+/// branch stores a key in the real OS secret store.
 /// [`server_config_from_certified_key`], [`load_server_config_from_dir`],
 /// and [`cert_origin`] carry the actual test coverage for the logic this
 /// function orchestrates.
 ///
 /// # Errors
 ///
-/// Returns [`TlsError`] if the app-data directory can't be resolved,
-/// generating/persisting a fresh certificate fails, or `rustls` rejects the
-/// resulting certificate/key pair.
-pub fn load_or_generate_server_config() -> Result<ServerConfig, TlsError> {
-    let dir = paths::app_data_dir().map_err(|_| TlsError::MissingLocalAppData)?;
-
+/// Returns [`TlsError`] if generating/persisting a fresh certificate fails,
+/// or `rustls` rejects the resulting certificate/key pair.
+pub fn load_or_generate_server_config(dir: &Path) -> Result<ServerConfig, TlsError> {
     // A pre-T-67 install has a plaintext `key.pem`; copy it into the OS
     // credential store once (this does not delete the file). A failure here is
     // not fatal — fall through and regenerate if the load below then can't
     // find a usable key.
-    if let Err(err) = cert::migrate_legacy_key_into_store(&dir) {
+    if let Err(err) = cert::migrate_legacy_key_into_store(dir) {
         tracing::warn!("legacy key.pem migration failed, will regenerate if needed: {err}");
     }
 
     let existing_files_present = dir.join("cert.pem").exists()
-        && key_store::load_secret(&key_store::tls_key_entry(&dir))
+        && key_store::load_secret(&key_store::tls_key_entry(dir))
             .is_ok_and(|stored| stored.is_some());
-    let load_result = load_server_config_from_dir(&dir);
+    let load_result = load_server_config_from_dir(dir);
 
     match cert_origin(existing_files_present, load_result.is_ok()) {
         CertOrigin::Loaded => tracing::info!("using existing TLS certificate"),
@@ -243,12 +232,12 @@ pub fn load_or_generate_server_config() -> Result<ServerConfig, TlsError> {
         // an aborted earlier run) is now provably redundant — erase it. On the
         // regenerate path below, `key.pem` is deliberately left as a recovery
         // artifact; the next successful start discards it.
-        cert::discard_legacy_key_file(&dir);
+        cert::discard_legacy_key_file(dir);
         Ok(config)
     } else {
         let certified_key = cert::generate_self_signed_cert()?;
         let config = server_config_from_certified_key(&certified_key)?;
-        cert::write_cert_and_key_to_app_data(certified_key)?;
+        cert::write_cert_and_key(dir, certified_key)?;
         Ok(config)
     }
 }

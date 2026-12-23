@@ -157,19 +157,33 @@ pub struct CertFiles {
 pub fn write_cert_and_key_to_app_data(
     certified_key: CertifiedKey<KeyPair>,
 ) -> Result<CertFiles, CertError> {
+    let dir = paths::app_data_dir().map_err(|_| CertError::MissingLocalAppData)?;
+    write_cert_and_key(&dir, certified_key)
+}
+
+/// [`write_cert_and_key_to_app_data`] for an explicit data directory (the
+/// service's own, which a supervised run takes from `--data-dir`).
+///
+/// # Errors
+///
+/// Returns [`CertError`] if `dir` can't be created, if writing `cert.pem`
+/// fails, or if the OS credential store rejects storing the key.
+pub(crate) fn write_cert_and_key(
+    dir: &Path,
+    certified_key: CertifiedKey<KeyPair>,
+) -> Result<CertFiles, CertError> {
     let CertifiedKey {
         cert,
         mut signing_key,
     } = certified_key;
 
-    let dir = paths::app_data_dir().map_err(|_| CertError::MissingLocalAppData)?;
-    fs::create_dir_all(&dir).map_err(CertError::Io)?;
+    fs::create_dir_all(dir).map_err(CertError::Io)?;
 
     let cert_path = dir.join("cert.pem");
     fs::write(&cert_path, cert.pem()).map_err(CertError::Io)?;
 
     let key_der = Zeroizing::new(signing_key.serialize_der());
-    key_store::store_secret(&key_store::tls_key_entry(&dir), &key_der)?;
+    key_store::store_secret(&key_store::tls_key_entry(dir), &key_der)?;
     signing_key.zeroize();
 
     Ok(CertFiles { cert_path })
