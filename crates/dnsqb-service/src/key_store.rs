@@ -44,6 +44,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::Path;
 
+#[cfg(windows)]
 use keyring::Entry;
 use zeroize::Zeroizing;
 
@@ -116,8 +117,14 @@ pub enum KeyStoreError {
     /// "harmonise" this into a payload-free variant by analogy with
     /// `overrides::InvalidReason` / `OverrideError::Parse`, which redact domain
     /// text that this type structurally cannot contain.
+    #[cfg(windows)]
     #[error("OS credential store error: {0}")]
     Backend(#[from] keyring::Error),
+    /// No OS secret store on this platform yet (T-305 batch 5: Linux keys
+    /// come from systemd credentials instead). Nothing is stored or read.
+    #[cfg(not(windows))]
+    #[error("no OS secret store on this platform")]
+    Unavailable,
     /// The OS RNG failed while generating a new persistence key
     /// ([`load_or_create_persistence_key`]). No key is written; the caller
     /// leaves persistence disabled for the run rather than fall back to a
@@ -274,9 +281,16 @@ fn load_or_create_symmetric_key(
 /// Windows Credential Manager, `CRED_MAX_CREDENTIAL_BLOB_SIZE` = 2560 bytes;
 /// this project's ECDSA P-256 key DER is ~121 bytes and its `MaxMind`
 /// credentials JSON blob is ~60).
+#[cfg(windows)]
 pub(crate) fn store_secret(entry: &str, bytes: &[u8]) -> Result<(), KeyStoreError> {
     Entry::new(KEY_STORE_SERVICE, entry)?.set_secret(bytes)?;
     Ok(())
+}
+
+/// No secret store here: nothing can be kept (see [`KeyStoreError::Unavailable`]).
+#[cfg(not(windows))]
+pub(crate) fn store_secret(_entry: &str, _bytes: &[u8]) -> Result<(), KeyStoreError> {
+    Err(KeyStoreError::Unavailable)
 }
 
 /// Load the secret stored under `entry`, or `Ok(None)` if the store holds no
@@ -289,6 +303,7 @@ pub(crate) fn store_secret(entry: &str, bytes: &[u8]) -> Result<(), KeyStoreErro
 ///
 /// Returns [`KeyStoreError::Backend`] for any store failure other than a
 /// missing entry.
+#[cfg(windows)]
 pub(crate) fn load_secret(entry: &str) -> Result<Option<Zeroizing<Vec<u8>>>, KeyStoreError> {
     match Entry::new(KEY_STORE_SERVICE, entry)?.get_secret() {
         Ok(bytes) => Ok(Some(Zeroizing::new(bytes))),
@@ -305,11 +320,25 @@ pub(crate) fn load_secret(entry: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Key
 ///
 /// Returns [`KeyStoreError::Backend`] for any store failure other than a
 /// missing entry.
+#[cfg(windows)]
 pub(crate) fn delete_secret(entry: &str) -> Result<(), KeyStoreError> {
     match Entry::new(KEY_STORE_SERVICE, entry)?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(err) => Err(err.into()),
     }
+}
+
+/// No secret store here, so there is nothing to read.
+#[cfg(not(windows))]
+pub(crate) fn load_secret(_entry: &str) -> Result<Option<Zeroizing<Vec<u8>>>, KeyStoreError> {
+    Err(KeyStoreError::Unavailable)
+}
+
+/// No secret store here, so there is nothing to delete.
+#[cfg(not(windows))]
+#[allow(clippy::unnecessary_wraps)] // same signature as the Windows version
+pub(crate) fn delete_secret(_entry: &str) -> Result<(), KeyStoreError> {
+    Ok(())
 }
 
 /// Truncate `path` in place and overwrite it with zeros, flushing to disk

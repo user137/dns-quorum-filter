@@ -57,10 +57,6 @@ pub enum GuardError {
     /// violation.
     #[error("failed to open the instance lockfile: {0}")]
     Io(#[source] io::Error),
-    /// This platform has no guard implementation yet — non-Windows, where the
-    /// Фаза 6 port replaces this with `flock(LOCK_EX | LOCK_NB)`.
-    #[error("single-instance guard is not implemented on this platform")]
-    UnsupportedPlatform,
 }
 
 /// A held single-instance lock. Dropping it — or the process exiting, cleanly
@@ -95,8 +91,7 @@ const ERROR_SHARING_VIOLATION: i32 = 32;
 /// # Errors
 ///
 /// [`GuardError::AlreadyRunning`] if another same-role process holds it,
-/// [`GuardError::Io`] for a directory-creation or other open failure, and — on
-/// a non-Windows target — [`GuardError::UnsupportedPlatform`].
+/// [`GuardError::Io`] for a directory-creation or other open failure.
 #[cfg(windows)]
 pub fn acquire(app_data_dir: &Path, role: Role) -> Result<InstanceGuard, GuardError> {
     use std::os::windows::fs::OpenOptionsExt;
@@ -119,15 +114,29 @@ pub fn acquire(app_data_dir: &Path, role: Role) -> Result<InstanceGuard, GuardEr
     Ok(InstanceGuard { _file: file, path })
 }
 
-/// Non-Windows stub — see the Windows implementation. The Фаза 6 port replaces
-/// this with an `flock`-based guard behind the same signature.
+/// Non-Windows guard (T-305 batch 5): an exclusive advisory lock on the same
+/// `<role>.lock` file (`flock` on Linux through std's `File::try_lock`),
+/// released when the file closes — on drop or process exit.
 ///
 /// # Errors
 ///
-/// Always [`GuardError::UnsupportedPlatform`].
+/// [`GuardError::AlreadyRunning`] if another same-role process holds the
+/// lock, [`GuardError::Io`] for a directory-creation, open or lock failure.
 #[cfg(not(windows))]
-pub fn acquire(_app_data_dir: &Path, _role: Role) -> Result<InstanceGuard, GuardError> {
-    Err(GuardError::UnsupportedPlatform)
+pub fn acquire(app_data_dir: &Path, role: Role) -> Result<InstanceGuard, GuardError> {
+    std::fs::create_dir_all(app_data_dir).map_err(GuardError::Io)?;
+    let path = app_data_dir.join(format!("{}.lock", role.as_str()));
+    let file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&path)
+        .map_err(GuardError::Io)?;
+    match file.try_lock() {
+        Ok(()) => Ok(InstanceGuard { _file: file, path }),
+        Err(std::fs::TryLockError::WouldBlock) => Err(GuardError::AlreadyRunning(role.as_str())),
+        Err(std::fs::TryLockError::Error(err)) => Err(GuardError::Io(err)),
+    }
 }
 
 /// The on-disk contents of a `<role>.pid` file (§7.1 #3).

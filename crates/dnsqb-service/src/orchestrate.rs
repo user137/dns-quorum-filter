@@ -728,13 +728,6 @@ fn acquire_service_guard(app_data: Option<&Path>) -> Option<InstanceGuard> {
             tracing::error!("could not acquire the single-instance lock: {err}");
             fail_startup(Some(dir), StartupFailure::InstanceLockFailed);
         }
-        // Unreachable on the only build target (deny.toml `targets` =
-        // windows-msvc); named for exhaustiveness, never `unreachable!()`
-        // (rust.md "Panic-Free Production Code").
-        Err(GuardError::UnsupportedPlatform) => {
-            tracing::error!("single-instance guard is unavailable on this platform");
-            fail_startup(Some(dir), StartupFailure::InstanceLockFailed);
-        }
     }
 }
 

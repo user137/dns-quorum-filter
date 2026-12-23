@@ -24,7 +24,6 @@ http = "1"
 http-body-util = "0.1.5"
 hyper = { version = "1.11.0", features = ["client", "http1", "http2", "server"] }
 hyper-util = { version = "0.1.20", default-features = false, features = ["http1", "http2", "server", "server-auto", "server-graceful", "tokio"] }
-keyring = { version = "4.2", default-features = false, features = ["v1"] }
 maxminddb = { version = "0.31.0", default-features = false }
 moka = { version = "0.12", default-features = false, features = ["future"] }
 parking_lot = "0.12"
@@ -54,6 +53,9 @@ url = "2.5.8"
 zeroize = "1.9.0"
 
 [target.'cfg(windows)'.dependencies]
+# The OS secret store is Windows Credential Manager only for now (T-305 batch 5):
+# elsewhere `key_store` reports `Unavailable` and persistence stays off.
+keyring = { version = "4.2", default-features = false, features = ["v1"] }
 winreg = "0.55.0"
 
 [dev-dependencies]

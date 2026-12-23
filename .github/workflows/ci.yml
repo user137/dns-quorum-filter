@@ -97,6 +97,17 @@ jobs:
       - run: cargo audit
       - run: cargo deny check
 
+  # T-305 batch 5: the service lib must build and pass its tests on Linux (the
+  # server edition). Only `dnsqb-service`; the tray and watcher stay Windows-only.
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy -p dnsqb-service --all-targets --locked -- -D warnings
+      - run: cargo test -p dnsqb-service --lib --bins --locked
+      - run: cargo test -p dnsqb-service --test conformance --locked
+
   conformance:
     runs-on: windows-latest
     steps:
