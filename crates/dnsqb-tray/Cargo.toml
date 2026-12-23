@@ -30,7 +30,7 @@ softbuffer = { version = "0.4.8", default-features = false }
 # signal there - UI display language, not region); here UI display language
 # is exactly the signal needed, so the earlier rejection doesn't apply.
 sys-locale = "0.3"
-tao = "0.31.1"
+tao = "0.37.3"
 tokio = { version = "1.53.1", default-features = false, features = ["rt", "net", "time"] }
 tracing = "0.1.41"
 tracing-subscriber = "0.3"
