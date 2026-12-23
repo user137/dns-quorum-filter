@@ -998,7 +998,7 @@ impl ResolverConfig {
                 blocked_codes: cctld_block_codes,
             },
             plain_dns: PlainDnsConfig {
-                enabled: file.plain_dns.enabled,
+                enabled: file.plain_dns.is_some_and(|table| table.enabled),
             },
             local_forwarder,
         })
@@ -1066,9 +1066,10 @@ impl ResolverConfig {
             cctld_block: CctldBlockConfigFile {
                 blocked_codes: self.cctld_block.blocked_codes.clone(),
             },
-            plain_dns: PlainDnsConfigFile {
-                enabled: self.plain_dns.enabled,
-            },
+            plain_dns: self
+                .plain_dns
+                .enabled
+                .then_some(PlainDnsConfigFile { enabled: true }),
             local_forwarder: LocalForwarderConfigFile {
                 server: self.local_forwarder.server.map(|addr| addr.to_string()),
                 suffixes: self.local_forwarder.suffixes.clone(),
@@ -1254,8 +1255,10 @@ struct ResolverConfigFile {
     blocklist_bundles: BlocklistBundlesConfigFile,
     /// Фаза 5, T-115 — see [`ResolverConfig::cctld_block`].
     cctld_block: CctldBlockConfigFile,
-    /// T-305 batch 3b — see [`ResolverConfig::plain_dns`].
-    plain_dns: PlainDnsConfigFile,
+    /// T-305 batch 3b — see [`ResolverConfig::plain_dns`]. Left out of the
+    /// file while off, like `local_forwarder` below.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plain_dns: Option<PlainDnsConfigFile>,
     /// T-305 batch 4 — see [`ResolverConfig::local_forwarder`]. Left out of
     /// the file while inert, so an unused table never reaches an older build
     /// (whose `deny_unknown_fields` would refuse it).
@@ -1359,7 +1362,7 @@ impl Default for ResolverConfigFile {
             cctld_block: CctldBlockConfigFile {
                 blocked_codes: defaults.cctld_block.blocked_codes,
             },
-            plain_dns: PlainDnsConfigFile::default(),
+            plain_dns: None,
             local_forwarder: LocalForwarderConfigFile::default(),
             limits: LimitsConfigFile::default(),
         }
@@ -2542,6 +2545,28 @@ mod tests {
         }
         let text = fs::read_to_string(&path).unwrap_or_default();
         assert!(!text.contains("local_forwarder"), "{text}");
+    }
+
+    #[test]
+    fn plain_dns_is_written_only_while_on() {
+        let (_dir, path) = temp_config_path();
+        if let Err(err) = ResolverConfig::default().save(&path) {
+            panic!("must be able to save: {err}");
+        }
+        let text = fs::read_to_string(&path).unwrap_or_default();
+        assert!(!text.contains("plain_dns"), "{text}");
+
+        let mut config = ResolverConfig::default();
+        config.plain_dns.enabled = true;
+        if let Err(err) = config.save(&path) {
+            panic!("must be able to save: {err}");
+        }
+        let text = fs::read_to_string(&path).unwrap_or_default();
+        assert!(text.contains("[plain_dns]"), "{text}");
+        match ResolverConfig::load(&path) {
+            Ok(loaded) => assert!(loaded.plain_dns.enabled),
+            Err(err) => panic!("must reload what was saved: {err}"),
+        }
     }
 
     #[test]
