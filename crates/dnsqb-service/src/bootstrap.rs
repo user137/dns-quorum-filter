@@ -19,6 +19,7 @@
 //! a reachability marker to an internal proxy must not read as offline.
 
 use crate::baseline_selector::BASELINE_CHAIN;
+use crate::local_forward::LocalForwarder;
 use crate::upstream::{
     is_builtin_host, public_addrs, DohClient, NoPublicAddress, ReqwestDohClient,
 };
@@ -78,22 +79,38 @@ pub(crate) fn pinned_addrs(host: &str) -> Option<Vec<SocketAddr>> {
         .map(|(_, ips)| ips.iter().map(|ip| SocketAddr::new(*ip, 0)).collect())
 }
 
-/// Whether the outbound clients must avoid the OS resolver — `true` while the
-/// plain-DNS listener is on. One shared handle: the admin route flips it, every
-/// client built from it reads it at each lookup.
+/// How this service resolves names, shared by every outbound client and the
+/// query path: whether to avoid the OS resolver (`true` while the plain-DNS
+/// listener is on) and the live `[local_forwarder]` (T-305 batch 4). The
+/// admin route and `/admin/reset` change it; every reader sees it at its
+/// next lookup.
 #[derive(Debug, Clone, Default)]
-pub struct ResolverMode(Arc<AtomicBool>);
+pub struct ResolverMode {
+    bootstrap: Arc<AtomicBool>,
+    local_forwarder: Arc<parking_lot::RwLock<Arc<LocalForwarder>>>,
+}
 
 impl ResolverMode {
     /// Switch between the OS resolver (`false`) and the bootstrap path (`true`).
     pub fn set_bootstrap(&self, on: bool) {
-        self.0.store(on, Ordering::Relaxed);
+        self.bootstrap.store(on, Ordering::Relaxed);
     }
 
     /// Whether lookups currently take the bootstrap path.
     #[must_use]
     pub fn is_bootstrap(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
+        self.bootstrap.load(Ordering::Relaxed)
+    }
+
+    /// The forwarder in effect now; never held across an `.await` by the
+    /// lock, only by the returned `Arc`.
+    pub(crate) fn local_forwarder(&self) -> Arc<LocalForwarder> {
+        Arc::clone(&self.local_forwarder.read())
+    }
+
+    /// Swap in the forwarder built from a (re)loaded `[local_forwarder]`.
+    pub(crate) fn set_local_forwarder(&self, forwarder: LocalForwarder) {
+        *self.local_forwarder.write() = Arc::new(forwarder);
     }
 }
 
@@ -272,6 +289,44 @@ async fn lookup_via_baseline<C: DohClient>(
     }
     Err(Box::new(BootstrapUnavailable))
 }
+
+/// A and AAAA for `host` from the LAN server of `[local_forwarder]`. Not
+/// cached: the server is on the LAN, and its own TTLs belong to it.
+async fn lookup_via_forwarder(
+    forwarder: &LocalForwarder,
+    host: &str,
+) -> Result<Vec<SocketAddr>, BoxError> {
+    let mut name = Name::from_ascii(host).map_err(|_| Box::new(InvalidHostName) as BoxError)?;
+    // The reply's question is absolute; ours must be too to match it.
+    name.set_fqdn(true);
+    let (v4, v6) = tokio::join!(
+        forwarder.exchange(Query::query(name.clone(), RecordType::A), false, false),
+        forwarder.exchange(Query::query(name, RecordType::AAAA), false, false)
+    );
+    let v4 = v4.as_ref().and_then(answer_ips);
+    let v6 = v6.as_ref().and_then(answer_ips);
+    if v4.is_none() && v6.is_none() {
+        return Err(Box::new(LocalForwarderUnavailable));
+    }
+    Ok(v4
+        .into_iter()
+        .chain(v6)
+        .flatten()
+        .map(|ip| SocketAddr::new(ip, 0))
+        .collect())
+}
+
+/// The `[local_forwarder]` server gave no usable answer. Names no host.
+#[derive(Debug)]
+struct LocalForwarderUnavailable;
+
+impl std::fmt::Display for LocalForwarderUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the local forwarder's LAN server gave no answer")
+    }
+}
+
+impl std::error::Error for LocalForwarderUnavailable {}
 
 /// Which resolved addresses a client may connect to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -497,9 +552,15 @@ impl<C: DohClient + Send + Sync + 'static> reqwest::dns::Resolve for OutboundRes
         let trusted = self.destinations == Destinations::Any || self.is_trusted(&host);
         let bootstrap = Arc::clone(&self.bootstrap);
         let cache = Arc::clone(&self.cache);
+        let forwarder = self.mode.local_forwarder();
         Box::pin(async move {
             let found: Vec<SocketAddr> = match (bootstrap_mode, pinned_addrs(&host)) {
                 (true, Some(addrs)) => addrs,
+                // T-305 batch 4: a proxy or provider host under a local
+                // suffix is the LAN server's to answer, like any such name.
+                (true, None) if forwarder.covers_host(&host) => {
+                    lookup_via_forwarder(&forwarder, &host).await?
+                }
                 (true, None) => bootstrap_lookup(bootstrap, cache, host).await?,
                 (false, _) => tokio::net::lookup_host((host.as_str(), 0)).await?.collect(),
             };
@@ -874,6 +935,39 @@ mod tests {
             assert!(resolver.resolve(name(host)).await.is_err(), "{host}");
         }
         assert!(baselines.asked().is_empty());
+    }
+
+    // T-305 batch 4: in bootstrap mode a host under a `[local_forwarder]`
+    // suffix (a corporate proxy) is asked of the LAN server, not a baseline.
+    #[tokio::test]
+    async fn on_a_forwarded_host_is_asked_of_the_lan_server() {
+        use crate::local_forward::tests::{fake_server, Script};
+        let mode = ResolverMode::default();
+        mode.set_bootstrap(true);
+        let server = fake_server(vec![Script::Answer, Script::Answer]).await;
+        mode.set_local_forwarder(crate::local_forward::LocalForwarder::from_config(
+            &crate::config::LocalForwarderConfig {
+                server: Some(server),
+                suffixes: vec!["corp.local".to_owned()],
+            },
+        ));
+        let baselines = Arc::new(ScriptedBaselines::answering(PUBLIC));
+        let resolver = OutboundResolver::with_bootstrap(
+            mode,
+            Destinations::Any,
+            Arc::clone(&baselines),
+            Vec::new(),
+        );
+        let addrs: Vec<_> = match resolver.resolve(name("proxy.corp.local")).await {
+            Ok(addrs) => addrs.collect(),
+            Err(err) => panic!("forwarded host: {err}"),
+        };
+        assert!(addrs
+            .iter()
+            .any(|addr| addr.ip() == IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5))));
+        assert!(baselines.asked().is_empty());
+        // A local name outside the suffixes is still refused.
+        assert!(resolver.resolve(name("printer.local")).await.is_err());
     }
 
     // reqwest's connect timeout (500 ms) also covers resolution: a caller cut

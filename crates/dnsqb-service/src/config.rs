@@ -288,6 +288,30 @@ pub enum ConfigError {
     /// echo.
     #[error("[cctld_block] code {0:?} is not a valid two-letter TLD code")]
     InvalidCctldCode(String),
+    /// `[local_forwarder] server` refused (T-305 batch 4). The reason only,
+    /// never the value.
+    #[error("[local_forwarder] server: {0}")]
+    InvalidLocalForwarderServer(&'static str),
+    /// A `[local_forwarder] suffixes` entry refused (T-305 batch 4). Its
+    /// position and the reason, never the entry: it is a domain name.
+    #[error("[local_forwarder] suffixes entry {index}: {reason}")]
+    InvalidLocalForwarderSuffix {
+        /// Zero-based position in the list.
+        index: usize,
+        /// Why it was refused.
+        reason: &'static str,
+    },
+    /// More `[local_forwarder] suffixes` than
+    /// `local_forward::MAX_LOCAL_SUFFIXES` (T-305 batch 4).
+    #[error("[local_forwarder] has more than {max} suffixes")]
+    TooManyLocalForwarderSuffixes {
+        /// The limit.
+        max: usize,
+    },
+    /// `[local_forwarder] suffixes` given without a `server` (T-305 batch 4):
+    /// those names would silently stay unanswerable.
+    #[error("[local_forwarder] suffixes are set but server is not")]
+    LocalForwarderWithoutServer,
     /// A `[personal_zone]` `*_window_days` field was `0` or exceeded
     /// [`MAX_PERSONAL_ZONE_WINDOW_DAYS`] (T-138, Батч 4.5) — `0` would make
     /// every inclusion check vacuously empty, and an unbounded value would
@@ -573,6 +597,57 @@ pub struct PlainDnsConfig {
     pub enabled: bool,
 }
 
+/// The `[local_forwarder]` table (T-305 batch 4, `local_forward`): names at
+/// or below `suffixes` go to the LAN DNS `server`, on `DoH` and port 53
+/// alike, unfiltered. Validated at load: `server` a non-public IP (port 53
+/// by default, never our own loopback port 53), `suffixes` lowercase, no
+/// root dot, no public suffix, deduplicated. Inert without either; a
+/// `server` alone is kept so a later save doesn't drop it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LocalForwarderConfig {
+    /// The LAN DNS server.
+    pub server: Option<std::net::SocketAddr>,
+    /// Suffixes whose names go to `server`.
+    pub suffixes: Vec<String>,
+}
+
+/// Validates `[local_forwarder]` (T-305 batch 4).
+fn validate_local_forwarder(
+    file: &LocalForwarderConfigFile,
+) -> Result<LocalForwarderConfig, ConfigError> {
+    use crate::local_forward::{normalize_suffix, parse_server, MAX_LOCAL_SUFFIXES};
+    let server = file
+        .server
+        .as_deref()
+        .map(parse_server)
+        .transpose()
+        .map_err(|rejection| ConfigError::InvalidLocalForwarderServer(rejection.reason()))?;
+    if file.suffixes.len() > MAX_LOCAL_SUFFIXES {
+        return Err(ConfigError::TooManyLocalForwarderSuffixes {
+            max: MAX_LOCAL_SUFFIXES,
+        });
+    }
+    if server.is_none() && !file.suffixes.is_empty() {
+        return Err(ConfigError::LocalForwarderWithoutServer);
+    }
+    let mut suffixes: Vec<String> = Vec::with_capacity(file.suffixes.len());
+    if !file.suffixes.is_empty() {
+        let psl = crate::public_suffix::Psl::parse(crate::public_suffix::PSL_DAT);
+        for (index, raw) in file.suffixes.iter().enumerate() {
+            let suffix = normalize_suffix(raw, &psl).map_err(|rejection| {
+                ConfigError::InvalidLocalForwarderSuffix {
+                    index,
+                    reason: rejection.reason(),
+                }
+            })?;
+            if !suffixes.contains(&suffix) {
+                suffixes.push(suffix);
+            }
+        }
+    }
+    Ok(LocalForwarderConfig { server, suffixes })
+}
+
 /// The `[cctld_block]` table (T-115, SPEC.md §5.2) — pipeline step 3, block
 /// by the query domain's own ccTLD suffix. No `enabled` flag, unlike
 /// [`RatingFilterConfig`]/[`BlocklistBundlesConfig`] — an empty
@@ -753,6 +828,10 @@ pub struct ResolverConfig {
     /// `POST /admin/plain-dns`; persisted live via
     /// `AppState::live_resolver_config` (ARCH-09), never `PersistTarget`.
     pub plain_dns: PlainDnsConfig,
+    /// T-305 batch 4 — `[local_forwarder]`. Default inert; no admin route
+    /// (hand-edited, picked up by `/admin/reset`); persisted live via
+    /// `AppState::live_resolver_config`.
+    pub local_forwarder: LocalForwarderConfig,
 }
 
 impl Default for ResolverConfig {
@@ -776,6 +855,7 @@ impl Default for ResolverConfig {
             blocklist_bundles: BlocklistBundlesConfig::default(),
             cctld_block: CctldBlockConfig::default(),
             plain_dns: PlainDnsConfig::default(),
+            local_forwarder: LocalForwarderConfig::default(),
         }
     }
 }
@@ -863,6 +943,7 @@ impl ResolverConfig {
         let cctld_block_codes = validate_cctld_codes(&file.cctld_block.blocked_codes)?;
         let rating_filter_lists = validate_rating_filter_lists(&file.rating_filter.lists)?;
         let personal_zone = validate_personal_zone(&file.personal_zone)?;
+        let local_forwarder = validate_local_forwarder(&file.local_forwarder)?;
         // `None` (no `sources` key) skips validation entirely — it means
         // "every current source", not an empty explicit list (struct doc on
         // `BlocklistBundlesConfig`); only an explicit `Some(_)` gets the
@@ -919,6 +1000,7 @@ impl ResolverConfig {
             plain_dns: PlainDnsConfig {
                 enabled: file.plain_dns.enabled,
             },
+            local_forwarder,
         })
     }
 
@@ -986,6 +1068,10 @@ impl ResolverConfig {
             },
             plain_dns: PlainDnsConfigFile {
                 enabled: self.plain_dns.enabled,
+            },
+            local_forwarder: LocalForwarderConfigFile {
+                server: self.local_forwarder.server.map(|addr| addr.to_string()),
+                suffixes: self.local_forwarder.suffixes.clone(),
             },
             limits: LimitsConfigFile {
                 max_concurrent_connections: self.limits.max_concurrent_connections,
@@ -1170,6 +1256,11 @@ struct ResolverConfigFile {
     cctld_block: CctldBlockConfigFile,
     /// T-305 batch 3b — see [`ResolverConfig::plain_dns`].
     plain_dns: PlainDnsConfigFile,
+    /// T-305 batch 4 — see [`ResolverConfig::local_forwarder`]. Left out of
+    /// the file while inert, so an unused table never reaches an older build
+    /// (whose `deny_unknown_fields` would refuse it).
+    #[serde(skip_serializing_if = "LocalForwarderConfigFile::is_inert")]
+    local_forwarder: LocalForwarderConfigFile,
     /// T-169 — see [`ResolverConfig::limits`].
     limits: LimitsConfigFile,
 }
@@ -1269,6 +1360,7 @@ impl Default for ResolverConfigFile {
                 blocked_codes: defaults.cctld_block.blocked_codes,
             },
             plain_dns: PlainDnsConfigFile::default(),
+            local_forwarder: LocalForwarderConfigFile::default(),
             limits: LimitsConfigFile::default(),
         }
     }
@@ -1345,6 +1437,21 @@ struct BlocklistBundlesConfigFile {
 #[serde(default, deny_unknown_fields)]
 struct PlainDnsConfigFile {
     enabled: bool,
+}
+
+/// TOML-facing shape for [`LocalForwarderConfig`] (T-305 batch 4).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+struct LocalForwarderConfigFile {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    server: Option<String>,
+    suffixes: Vec<String>,
+}
+
+impl LocalForwarderConfigFile {
+    fn is_inert(&self) -> bool {
+        self.server.is_none() && self.suffixes.is_empty()
+    }
 }
 
 /// TOML-facing shape for [`CctldBlockConfig`] (T-115) — same "graceful
@@ -1486,6 +1593,7 @@ mod tests {
                 blocklist_bundles: BlocklistBundlesConfig::default(),
                 cctld_block: CctldBlockConfig::default(),
                 plain_dns: crate::config::PlainDnsConfig::default(),
+                local_forwarder: crate::config::LocalForwarderConfig::default(),
             }
         );
     }
@@ -1776,6 +1884,7 @@ mod tests {
                 blocked_codes: vec!["ru".to_string(), "cn".to_string()],
             },
             plain_dns: crate::config::PlainDnsConfig { enabled: true },
+            local_forwarder: crate::config::LocalForwarderConfig::default(),
         };
         if let Err(err) = config.save(&path) {
             panic!("must be able to save: {err}");
@@ -2390,6 +2499,98 @@ mod tests {
             loaded.blocklist_bundles.sources, None,
             "an unrelated save must never freeze today's BLOCKLIST_SOURCES into the file"
         );
+    }
+
+    // T-305 batch 4: [local_forwarder].
+
+    fn load_text(text: &str) -> Result<ResolverConfig, ConfigError> {
+        let (_dir, path) = temp_config_path();
+        if let Err(err) = fs::write(&path, text) {
+            panic!("must be able to write the fixture file: {err}");
+        }
+        ResolverConfig::load(&path)
+    }
+
+    #[test]
+    fn a_local_forwarder_table_loads_normalized_and_round_trips() {
+        let config = match load_text(
+            "[local_forwarder]\nserver = \"192.168.1.1\"\nsuffixes = [\"Corp.Local.\", \"corp.local\", \"home.arpa\"]\n",
+        ) {
+            Ok(config) => config,
+            Err(err) => panic!("a valid table must load: {err}"),
+        };
+        assert_eq!(
+            config.local_forwarder.server,
+            Some(std::net::SocketAddr::from(([192, 168, 1, 1], 53)))
+        );
+        assert_eq!(config.local_forwarder.suffixes, ["corp.local", "home.arpa"]);
+        let (_dir, path) = temp_config_path();
+        if let Err(err) = config.save(&path) {
+            panic!("must be able to save: {err}");
+        }
+        match ResolverConfig::load(&path) {
+            Ok(loaded) => assert_eq!(loaded.local_forwarder, config.local_forwarder),
+            Err(err) => panic!("must reload what was saved: {err}"),
+        }
+    }
+
+    #[test]
+    fn an_inert_local_forwarder_table_is_not_written() {
+        let (_dir, path) = temp_config_path();
+        if let Err(err) = ResolverConfig::default().save(&path) {
+            panic!("must be able to save: {err}");
+        }
+        let text = fs::read_to_string(&path).unwrap_or_default();
+        assert!(!text.contains("local_forwarder"), "{text}");
+    }
+
+    #[test]
+    fn a_server_without_suffixes_is_kept_and_suffixes_without_a_server_refused() {
+        match load_text("[local_forwarder]\nserver = \"10.0.0.1:5353\"\n") {
+            Ok(config) => assert!(config.local_forwarder.server.is_some()),
+            Err(err) => panic!("a server alone is inert, not an error: {err}"),
+        }
+        assert!(matches!(
+            load_text("[local_forwarder]\nsuffixes = [\"corp.local\"]\n"),
+            Err(ConfigError::LocalForwarderWithoutServer)
+        ));
+    }
+
+    #[test]
+    fn a_bad_local_forwarder_table_is_refused_without_echoing_it() {
+        for (text, server_error) in [
+            ("server = \"8.8.8.8\"", true),
+            ("server = \"dc1.corp.local\"", true),
+            ("server = \"127.0.0.1\"", true),
+            ("server = \"10.0.0.1\"\nsuffixes = [\"com\"]", false),
+            (
+                "server = \"10.0.0.1\"\nsuffixes = [\"ok.lan\", \"secret..lan\"]",
+                false,
+            ),
+        ] {
+            let Err(err) = load_text(&format!("[local_forwarder]\n{text}\n")) else {
+                panic!("must be refused: {text}");
+            };
+            match (&err, server_error) {
+                (ConfigError::InvalidLocalForwarderServer(_), true)
+                | (ConfigError::InvalidLocalForwarderSuffix { .. }, false) => {}
+                _ => panic!("{text}: unexpected {err:?}"),
+            }
+            let shown = err.to_string();
+            for secret in ["8.8.8.8", "dc1", "secret", "\"com\""] {
+                assert!(!shown.contains(secret), "{shown}");
+            }
+        }
+        let many: Vec<String> = (0..=crate::local_forward::MAX_LOCAL_SUFFIXES)
+            .map(|i| format!("\"z{i}.lan\""))
+            .collect();
+        assert!(matches!(
+            load_text(&format!(
+                "[local_forwarder]\nserver = \"10.0.0.1\"\nsuffixes = [{}]\n",
+                many.join(", ")
+            )),
+            Err(ConfigError::TooManyLocalForwarderSuffixes { .. })
+        ));
     }
 
     // Фаза 5, T-115: [cctld_block] - default empty (same "opt-in list, not a

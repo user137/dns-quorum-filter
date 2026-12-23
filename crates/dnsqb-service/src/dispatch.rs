@@ -78,8 +78,7 @@ use crate::watchdog::state::{
     read as read_watchdog_state, WatchdogState, STATE_FILE_NAME, WATCHDOG_STATE_STALE_AFTER,
 };
 use crate::wire::{
-    build_servfail_response, decode_wire_message, encode_wire_message, precheck_query,
-    QueryPrecheck,
+    build_servfail_response, decode_wire_message, encode_wire_message, QueryPrecheck,
 };
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -661,9 +660,14 @@ pub(crate) async fn resolve_message<C: DohClient + Sync>(
     state: &AppState<C>,
     transport: Transport,
 ) -> Option<Message> {
-    match precheck_query(query) {
+    // T-305 batch 4: a name under a `[local_forwarder]` suffix goes to the
+    // LAN server — before consent (no third party sees it) and unlogged,
+    // like the names answered locally.
+    let forwarder = state.resolver_mode.local_forwarder();
+    match crate::wire::precheck_query_with(query, Some(&forwarder)) {
         QueryPrecheck::Drop => return None,
         QueryPrecheck::Reply(response) => return Some(response),
+        QueryPrecheck::Forward => return Some(forwarder.answer(query).await),
         QueryPrecheck::Resolve => {}
     }
     // Counted only once the request is a real DNS query - a malformed
@@ -1793,6 +1797,7 @@ impl<C: DohClient + Sync> AppState<C> {
             plain_dns: crate::config::PlainDnsConfig {
                 enabled: self.plain_dns_enabled(),
             },
+            local_forwarder: self.resolver_mode.local_forwarder().config().clone(),
         }
     }
 
@@ -2683,6 +2688,12 @@ fn apply_admin_reset<C: DohClient + Sync>(
     // T-305 batch 3b: a hand-edited `[plain_dns]` takes effect too. A
     // stopped listener's sockets close as the runtime drops its tasks.
     drop(state.apply_plain_dns(config.plain_dns.enabled));
+    // T-305 batch 4: a hand-edited `[local_forwarder]` too.
+    state
+        .resolver_mode
+        .set_local_forwarder(crate::local_forward::LocalForwarder::from_config(
+            &config.local_forwarder,
+        ));
     *state.overrides.write() = Arc::new(OverridesState {
         lists: overrides,
         invalid,
@@ -5400,6 +5411,60 @@ pub(crate) mod tests {
             .is_empty());
     }
 
+    // T-305 batch 4: a name under a `[local_forwarder]` suffix is answered by
+    // the LAN server — no provider, no log entry, consent or not; other
+    // local names keep their local answer.
+    #[tokio::test]
+    async fn forwarded_names_reach_the_lan_server_only() {
+        use crate::local_forward::tests::{fake_server, Script};
+        let client = MockClient {
+            baseline: MockResponse::Panic,
+            quorum: MockResponse::Panic,
+            calls: AtomicU32::new(0),
+        };
+        let state = state_with(client);
+        state.runtime.write().domain_sharing_consent =
+            crate::config::DomainSharingConsent::NotGiven;
+        let server = fake_server(vec![Script::Answer]).await;
+        state
+            .resolver_mode
+            .set_local_forwarder(crate::local_forward::LocalForwarder::from_config(
+                &crate::config::LocalForwarderConfig {
+                    server: Some(server),
+                    suffixes: vec!["corp.local".to_owned()],
+                },
+            ));
+        let wire = query_bytes("dc1.corp.local.", RecordType::A);
+        let response_bytes = match resolve_doh_request(&wire, &state).await {
+            Ok(bytes) => bytes,
+            Err(err) => panic!("forwarded: {err}"),
+        };
+        let Ok(decoded) = crate::wire::decode_wire_message(&response_bytes) else {
+            panic!("response must decode");
+        };
+        assert_eq!(decoded.metadata.response_code, ResponseCode::NoError);
+        assert_eq!(decoded.answers.len(), 1);
+        let wire = query_bytes("printer.local.", RecordType::A);
+        let response_bytes = match resolve_doh_request(&wire, &state).await {
+            Ok(bytes) => bytes,
+            Err(err) => panic!("local: {err}"),
+        };
+        let Ok(decoded) = crate::wire::decode_wire_message(&response_bytes) else {
+            panic!("response must decode");
+        };
+        assert_eq!(decoded.metadata.response_code, ResponseCode::NXDomain);
+        assert_eq!(state.client.calls.load(Ordering::SeqCst), 0);
+        assert!(state
+            .query_log
+            .snapshot(std::time::SystemTime::now())
+            .is_empty());
+        // The table survives the config writer.
+        assert_eq!(
+            state.live_resolver_config().local_forwarder.suffixes,
+            ["corp.local"]
+        );
+    }
+
     #[tokio::test]
     async fn a_doh_header_claiming_many_questions_is_formerr_before_decoding() {
         let client = MockClient {
@@ -6958,6 +7023,7 @@ pub(crate) mod tests {
                 blocked_codes: vec!["ru".to_string()],
             },
             plain_dns: crate::config::PlainDnsConfig { enabled: true },
+            local_forwarder: crate::config::LocalForwarderConfig::default(),
         };
         if let Err(err) = on_disk.save(&path) {
             panic!("must be able to save the fixture config: {err}");

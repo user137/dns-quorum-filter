@@ -18,6 +18,7 @@ pub(crate) fn local_reply(name: &str, qtype: RecordType) -> Option<Message> {
         QueryPrecheck::Reply(reply) => Some(reply),
         QueryPrecheck::Resolve => None,
         QueryPrecheck::Drop => panic!("a query is never dropped"),
+        QueryPrecheck::Forward => panic!("precheck_query knows no forwarder"),
     }
 }
 

@@ -3,6 +3,7 @@
 //! response format, SPEC.md §3.2, T-26; query prechecks and the OPT echo,
 //! T-305).
 
+use crate::local_forward::LocalForwarder;
 use crate::local_names::{local_answer, LocalAnswer, LocalReply};
 use hickory_proto::op::{Edns, Message, MessageType, Metadata, OpCode, Query, ResponseCode};
 use hickory_proto::rr::rdata::{A, AAAA, HINFO, SOA};
@@ -141,6 +142,10 @@ pub enum QueryPrecheck {
     Drop,
     /// Answered locally; nothing leaves the machine and nothing is logged.
     Reply(Message),
+    /// A name under a `[local_forwarder]` suffix (T-305 batch 4): the LAN
+    /// server answers it, before consent and the pipeline, unlogged. Never
+    /// returned by [`precheck_query`] itself, which knows no forwarder.
+    Forward,
     /// An ordinary query: on to consent and the pipeline.
     Resolve,
 }
@@ -154,6 +159,18 @@ pub enum QueryPrecheck {
 /// consent gate.
 #[must_use]
 pub fn precheck_query(query: &Message) -> QueryPrecheck {
+    precheck_query_with(query, None)
+}
+
+/// [`precheck_query`] with the live forwarder: after the protocol checks
+/// and before the local names, a name it covers is
+/// [`QueryPrecheck::Forward`] — so `home.arpa` or a private reverse zone the
+/// operator listed reaches the LAN server instead of a local NXDOMAIN.
+/// `localhost`, `invalid` and `onion` can't be listed, so they stay local.
+pub(crate) fn precheck_query_with(
+    query: &Message,
+    forwarder: Option<&LocalForwarder>,
+) -> QueryPrecheck {
     if query.metadata.message_type == MessageType::Response {
         return QueryPrecheck::Drop;
     }
@@ -185,6 +202,9 @@ pub fn precheck_query(query: &Message) -> QueryPrecheck {
                 RData::HINFO(HINFO::new("RFC8482".to_owned(), String::new())),
             ));
             QueryPrecheck::Reply(response)
+        }
+        _ if forwarder.is_some_and(|forwarder| forwarder.covers(question.name())) => {
+            QueryPrecheck::Forward
         }
         qtype => local_answer(&question.name().to_ascii(), qtype)
             .map_or(QueryPrecheck::Resolve, |local| {

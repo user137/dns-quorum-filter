@@ -164,12 +164,7 @@ pub async fn run() {
         }
     };
 
-    // T-305 batch 3a: one lookup-mode handle for the DoH client and every
-    // other outbound client, so the plain-DNS route flips them together.
-    // Set from the config before any client exists: with `[plain_dns]` on,
-    // the OS may already point at our port 53 (T-305 batch 3b).
-    let resolver_mode = ResolverMode::default();
-    resolver_mode.set_bootstrap(resolver_config.plain_dns.enabled);
+    let resolver_mode = initial_resolver_mode(&resolver_config);
     let client = build_doh_client(app_data.as_deref(), &resolver_mode);
 
     let (overrides, invalid_overrides) = load_overrides(app_data.as_deref());
@@ -749,6 +744,27 @@ fn acquire_service_guard(app_data: Option<&Path>) -> Option<InstanceGuard> {
 /// action. A failed write is only logged - the watchdog then falls back to
 /// its pre-13b behaviour (restarts until `GaveUp`).
 /// The upstream `DoH` client; a failure ends startup.
+/// T-305 batch 3a: one lookup-mode handle for the `DoH` client and every
+/// other outbound client, so the plain-DNS route flips them together. Set
+/// from the config before any client exists: with `[plain_dns]` on, the OS
+/// may already point at our port 53 (batch 3b). Batch 4: the
+/// `[local_forwarder]` travels with it.
+fn initial_resolver_mode(config: &ResolverConfig) -> ResolverMode {
+    let resolver_mode = ResolverMode::default();
+    resolver_mode.set_bootstrap(config.plain_dns.enabled);
+    let local_forwarder =
+        crate::local_forward::LocalForwarder::from_config(&config.local_forwarder);
+    if local_forwarder.active_suffixes() > 0 {
+        // The count only: the suffixes are domain names.
+        tracing::info!(
+            "local forwarder active for {} suffixes",
+            local_forwarder.active_suffixes()
+        );
+    }
+    resolver_mode.set_local_forwarder(local_forwarder);
+    resolver_mode
+}
+
 fn build_doh_client(app_data: Option<&Path>, mode: &ResolverMode) -> ReqwestDohClient {
     match ReqwestDohClient::with_mode(mode) {
         Ok(client) => client,

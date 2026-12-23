@@ -148,6 +148,7 @@ mod install_region;
 mod key_store;
 mod lifecycle;
 mod listener;
+mod local_forward;
 mod local_names;
 mod local_state;
 mod log_persist;
@@ -197,7 +198,8 @@ pub use cert::generate_self_signed_cert;
 pub use cert_rotation::rotate_certificate;
 pub use cli_help::{print_help_if_requested, Binary as CliHelpBinary};
 pub use config::{
-    DomainSharingConsent, LimitsConfig, PlainDnsConfig, RatingFilterConfig, ResolverConfig,
+    DomainSharingConsent, LimitsConfig, LocalForwarderConfig, PlainDnsConfig, RatingFilterConfig,
+    ResolverConfig,
 };
 pub use dispatch::{
     serve, AppState, CacheState, GeoipInit, GeoipState, OverridesState, PersistTarget, RuntimeInit,
