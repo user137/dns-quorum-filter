@@ -22,6 +22,9 @@ hardening — watchdog, MSIX packaging) closed 2026-09-06 (`v0.3.0`, no longer `
 **Not started:** Фаза 6 (macOS/Linux port — see "Current phase boundaries" below for the
 architectural seam it needs).
 
+**In progress:** T-305 (opt-in port-53 listener + server edition) — batches 0–3a on `main`,
+3b–3c on branch `t305-port53` (merges after the 1.0.0 build); remaining batches in TASKS.md.
+
 Full batch-by-batch history (rationale, advisor catches, commit hashes, verification notes) lives
 in `TASKS-DONE.md`; reversed/corrected decisions live in `DECISIONS.md`, git, and this file's
 "Documentation map". This section is a current-state snapshot only — it does not repeat that
@@ -31,9 +34,7 @@ history.
 the module table, and the workstream status, and adds a bullet to `KNOWN-LIMITATIONS.md`'s "Known
 limitations in shipped code" *only* if it leaves a live limitation there. The task's own narrative
 — rationale, advisor catches, verification notes — goes to `TASKS-DONE.md`, never here or there.
-**This rule already failed once as prose alone** (file compressed 198k→62k chars on 2026-08-30
-with this exact rule already written, regrew to 174k by 2026-09-11 anyway) —
-`.github/workflows/claude-md-size.yml` now enforces a hard byte-size ceiling in CI on every push
+`.github/workflows/claude-md-size.yml` enforces a hard byte-size ceiling in CI on every push
 that touches this file; if that check fails, move the new prose to its owner file, never raise the
 number. **The two fastest-growing sections (`Known limitations` and the old `Rust/tooling
 gotchas`) are now split into their own files** (`KNOWN-LIMITATIONS.md`, `RUST-GOTCHAS.md`,
@@ -538,12 +539,11 @@ need more detail than fits here.)
   unstages that file — everything else you `git add`ed stays staged.** Run `git diff --cached
   --stat` immediately before each `git commit` to confirm the file list actually matches that
   commit's intent.
-- **Diagram ground-truth ritual** (`~/.claude/diagram-ground-truth-ritual.md`) — now in effect,
-  copied into `diagrams/README.md` once the first diagrams (`ui-*.md`) landed. Check the SOURCES
+- **Diagram ground-truth ritual** (`diagrams/README.md`, adapted from
+  `~/.claude/diagram-ground-truth-ritual.md`). Check the SOURCES
   block of any diagram you touch, and run the sync checklist before calling doc changes done.
 - **Security-ops practices** (`~/.claude/security-ops-practices.md`, alert triage / log
-  investigation) apply once `dnsqb-service` is a running system with logs/telemetry to investigate —
-  not relevant pre-implementation.
+  investigation) apply when investigating the service's logs or a suspected incident.
 
 ## What this project is
 
@@ -556,10 +556,12 @@ is deliberately limited to malware/phishing/ads/adult filtering at domain-resolu
 Two rejected alternative designs, and why (see SPEC.md §"Чому саме такий дизайн"):
 - Browser extension with live blocking: Manifest V3 `declarativeNetRequest` can't synchronously
   block a request on an async DoH lookup result; only Firefox still allows blocking `webRequest`.
-- System-wide DNS override (`127.0.0.1:53`): no reliable cross-platform crash-recovery guarantee,
+- The app changing the OS's DNS settings: no reliable cross-platform crash-recovery guarantee,
   especially on Windows (no OS-level rollback primitive equivalent to macOS's Network Extension).
+  The opt-in port-53 listener (T-305) only listens; the user points the OS at it (DECISIONS.md
+  2026-11-28).
 
-## Planned stack
+## Stack
 
 Rust workspace, `#![forbid(unsafe_code)]` everywhere it's possible. Explicit reasons for each
 crate are in SPEC.md §"Технічний стек" — don't substitute an alternative without checking that
@@ -661,12 +663,8 @@ Pi-hole/AdGuard Home behavior (this is a stated cross-cutting principle, SPEC.md
 
 ## Current phase boundaries
 
-Phase 1 (PoC) scope is explicitly minimal: 1 platform, 2 upstreams (Quad9 + AdGuard), manually
-installed cert, override lists + in-memory log — but **no watchdog** (manual restart is acceptable
-at PoC stage; §"Фазований план" explicitly defers `dnsqb-watcher` to Phase 3). Don't build ahead of
-the current phase's scope without checking whether SPEC.md has already placed that feature in a
-later phase for a stated reason (e.g. GeoIP and the rating-filter «bubble» are deliberately deferred
-past Phase 1 because they're independent of the core quorum hypothesis being validated first).
+Don't build ahead of the current phase's scope without checking whether SPEC.md §"Фазований план"
+already places that feature in a later phase for a stated reason.
 
 **Second/third desktop platform (macOS, Linux) is its own final phase — `## Фаза 6`** (moved
 there 2026-08-31: no macOS build/test access in this environment). It is a *planned* target, not
