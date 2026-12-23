@@ -23,23 +23,41 @@ fn free_port() -> u16 {
     }
 }
 
-fn write_config(dir: &Path, port: u16) {
-    if let Err(err) = fs::write(dir.join("resolver_config.toml"), format!("port = {port}\n")) {
+fn write_config(dir: &Path, port: u16, extra: &str) {
+    let config = format!("port = {port}\n{extra}");
+    if let Err(err) = fs::write(dir.join("resolver_config.toml"), config) {
         panic!("config: {err}");
     }
 }
 
-fn start(dir: &Path) -> Child {
-    match Command::new(BIN)
+/// The service with its stderr (the whole log in this mode) captured; the
+/// logs these tests produce stay far below a pipe buffer.
+fn start(dir: &Path, credentials: Option<&Path>) -> Child {
+    let mut command = Command::new(BIN);
+    command
         .args(["--supervised", "--data-dir"])
         .arg(dir)
+        .env_remove("CREDENTIALS_DIRECTORY")
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    {
+        .stderr(Stdio::piped());
+    if let Some(credentials) = credentials {
+        command.env("CREDENTIALS_DIRECTORY", credentials);
+    }
+    match command.spawn() {
         Ok(child) => child,
         Err(err) => panic!("spawn: {err}"),
     }
+}
+
+fn stderr_of(child: &mut Child) -> String {
+    use std::io::Read;
+    let mut text = String::new();
+    if let Some(mut stderr) = child.stderr.take() {
+        if let Err(err) = stderr.read_to_string(&mut text) {
+            panic!("stderr: {err}");
+        }
+    }
+    text
 }
 
 fn wait_exit(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
@@ -68,12 +86,17 @@ fn tempdir() -> tempfile::TempDir {
 async fn starts_answers_health_and_stops_cleanly_on_sigterm() {
     let dir = tempdir();
     let port = free_port();
-    write_config(dir.path(), port);
+    // The query-log key comes from a systemd credential.
+    write_config(dir.path(), port, "persist_query_log = true\n");
+    let credentials = tempdir();
+    if let Err(err) = fs::write(credentials.path().join("dnsqb-persistence-key"), [9u8; 32]) {
+        panic!("credential: {err}");
+    }
     // The tray's flag files mean nothing to a supervised service.
     if let Err(err) = fs::write(dir.path().join("quit.flag"), b"") {
         panic!("quit.flag: {err}");
     }
-    let mut child = start(dir.path());
+    let mut child = start(dir.path(), Some(credentials.path()));
 
     let deadline = Instant::now() + Duration::from_secs(30);
     let healthy = loop {
@@ -100,6 +123,9 @@ async fn starts_answers_health_and_stops_cleanly_on_sigterm() {
         !dir.path().join("logs").exists(),
         "supervised logs go to stderr"
     );
+    let log = stderr_of(&mut child);
+    assert!(log.contains("restored 0 query-log entries"), "{log}");
+    assert!(log.contains("SIGTERM received"), "{log}");
 }
 
 #[test]
@@ -113,16 +139,18 @@ fn a_taken_port_fails_startup() {
         Ok(addr) => addr.port(),
         Err(err) => panic!("addr: {err}"),
     };
-    write_config(dir.path(), port);
-    let mut child = start(dir.path());
+    write_config(dir.path(), port, "");
+    let mut child = start(dir.path(), None);
     let status = wait_exit(&mut child, Duration::from_secs(20));
     assert!(status.is_some_and(|status| !status.success()), "{status:?}");
+    let log = stderr_of(&mut child);
+    assert!(log.contains("already in use"), "{log}");
 }
 
 #[test]
 fn a_second_instance_on_the_same_data_dir_fails() {
     let dir = tempdir();
-    write_config(dir.path(), free_port());
+    write_config(dir.path(), free_port(), "");
     // The same exclusive lock the running instance would hold.
     let lock = match fs::OpenOptions::new()
         .create(true)
@@ -136,9 +164,11 @@ fn a_second_instance_on_the_same_data_dir_fails() {
     if let Err(err) = lock.try_lock() {
         panic!("lock: {err:?}");
     }
-    let mut child = start(dir.path());
+    let mut child = start(dir.path(), None);
     let status = wait_exit(&mut child, Duration::from_secs(20));
     assert!(status.is_some_and(|status| !status.success()), "{status:?}");
+    let log = stderr_of(&mut child);
+    assert!(log.contains("already running"), "{log}");
 }
 
 #[test]

@@ -121,11 +121,22 @@ pub enum KeyStoreError {
     #[cfg(windows)]
     #[error("OS credential store error: {0}")]
     Backend(#[from] keyring::Error),
-    /// No OS secret store on this platform yet (T-305 batch 5: Linux keys
-    /// come from systemd credentials instead). Nothing is stored or read.
+    /// No OS secret store on this platform (T-305 batch 5): a key can only
+    /// be read from a systemd credential ([`load_secret`]), never stored.
     #[cfg(not(windows))]
-    #[error("no OS secret store on this platform")]
+    #[error(
+        "no OS secret store on this platform; supply the key as a systemd credential \
+         (LoadCredential=, see SERVICES.md)"
+    )]
     Unavailable,
+    /// A systemd credential file exists but can't be read.
+    #[cfg(any(not(windows), test))]
+    #[error("cannot read the systemd credential: {0}")]
+    Credential(#[source] std::io::Error),
+    /// A systemd credential larger than any secret this crate keeps.
+    #[cfg(any(not(windows), test))]
+    #[error("the systemd credential is larger than {MAX_CREDENTIAL_BYTES} bytes")]
+    CredentialTooLarge,
     /// The OS RNG failed while generating a new persistence key
     /// ([`load_or_create_persistence_key`]). No key is written; the caller
     /// leaves persistence disabled for the run rather than fall back to a
@@ -329,10 +340,73 @@ pub(crate) fn delete_secret(entry: &str) -> Result<(), KeyStoreError> {
     }
 }
 
-/// No secret store here, so there is nothing to read.
+/// Off Windows (T-305 batch 5, the server edition): the secret comes from a
+/// systemd credential — `$CREDENTIALS_DIRECTORY/<name>`, see
+/// [`credential_name`]. No variable, no credential of that name, or an entry
+/// with no credential name (the TLS key) is `Ok(None)`; the caller then
+/// tries to store a fresh secret, gets [`KeyStoreError::Unavailable`], and
+/// keeps that feature off for the run.
+///
+/// # Errors
+///
+/// [`KeyStoreError::Credential`] for a relative `$CREDENTIALS_DIRECTORY` or
+/// an unreadable file; [`KeyStoreError::CredentialTooLarge`].
 #[cfg(not(windows))]
-pub(crate) fn load_secret(_entry: &str) -> Result<Option<Zeroizing<Vec<u8>>>, KeyStoreError> {
-    Err(KeyStoreError::Unavailable)
+pub(crate) fn load_secret(entry: &str) -> Result<Option<Zeroizing<Vec<u8>>>, KeyStoreError> {
+    let Some(name) = credential_name(entry) else {
+        return Ok(None);
+    };
+    let Some(dir) = std::env::var_os("CREDENTIALS_DIRECTORY") else {
+        return Ok(None);
+    };
+    read_credential(Path::new(&dir), name)
+}
+
+/// The largest credential read: the 32-byte keys and the `MaxMind` JSON blob
+/// (~60 bytes) fit many times over.
+#[cfg(any(not(windows), test))]
+const MAX_CREDENTIAL_BYTES: u64 = 4096;
+
+/// The systemd credential name for a key-store entry, by its kind (the part
+/// of [`entry_name`] before `:`). The TLS key has none: it is per-run until
+/// the server's admin certificate (T-305 batch 5b).
+#[cfg(any(not(windows), test))]
+fn credential_name(entry: &str) -> Option<&'static str> {
+    match entry.split_once(':')?.0 {
+        "persistence-key" => Some("dnsqb-persistence-key"),
+        "personal-zone-key" => Some("dnsqb-personal-zone-key"),
+        "maxmind-credentials" => Some("dnsqb-maxmind-credentials"),
+        _ => None,
+    }
+}
+
+/// Reads `dir/name`, at most [`MAX_CREDENTIAL_BYTES`]. A missing file is
+/// `Ok(None)`.
+#[cfg(any(not(windows), test))]
+fn read_credential(dir: &Path, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, KeyStoreError> {
+    use std::io::Read;
+    if !dir.is_absolute() {
+        return Err(KeyStoreError::Credential(std::io::Error::other(
+            "CREDENTIALS_DIRECTORY is not an absolute path",
+        )));
+    }
+    let file = match std::fs::File::open(dir.join(name)) {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(KeyStoreError::Credential(err)),
+    };
+    // Room for the cap plus one probe byte, so the buffer never reallocates
+    // and leaves an unwiped copy behind.
+    let mut bytes = Zeroizing::new(Vec::with_capacity(
+        usize::try_from(MAX_CREDENTIAL_BYTES + 64).unwrap_or_default(),
+    ));
+    file.take(MAX_CREDENTIAL_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(KeyStoreError::Credential)?;
+    if u64::try_from(bytes.len()).map_or(true, |len| len > MAX_CREDENTIAL_BYTES) {
+        return Err(KeyStoreError::CredentialTooLarge);
+    }
+    Ok(Some(bytes))
 }
 
 /// No secret store here, so there is nothing to delete.
@@ -384,13 +458,68 @@ mod tests {
     #[cfg(windows)]
     use super::load_or_create_personal_zone_key;
     use super::{
-        delete_secret, erase_and_remove, load_or_create_persistence_key, load_secret,
-        maxmind_credentials_entry, overwrite_with_zeros, persistence_key_entry,
-        personal_zone_key_entry, store_secret, tls_key_entry, KeyStoreError,
+        credential_name, delete_secret, erase_and_remove, load_or_create_persistence_key,
+        load_secret, maxmind_credentials_entry, overwrite_with_zeros, persistence_key_entry,
+        personal_zone_key_entry, read_credential, store_secret, tls_key_entry, KeyStoreError,
+        MAX_CREDENTIAL_BYTES,
     };
     use std::path::Path;
     #[cfg(windows)]
     use std::path::PathBuf;
+
+    #[test]
+    fn each_kept_secret_has_its_own_credential_name_and_the_tls_key_none() {
+        let dir = Path::new("/var/lib/dnsqb");
+        assert_eq!(
+            credential_name(&persistence_key_entry(dir)),
+            Some("dnsqb-persistence-key")
+        );
+        assert_eq!(
+            credential_name(&personal_zone_key_entry(dir)),
+            Some("dnsqb-personal-zone-key")
+        );
+        assert_eq!(
+            credential_name(&maxmind_credentials_entry(dir)),
+            Some("dnsqb-maxmind-credentials")
+        );
+        assert_eq!(credential_name(&tls_key_entry(dir)), None);
+        assert_eq!(credential_name("persistence-key"), None);
+    }
+
+    #[test]
+    fn a_credential_is_read_whole_missing_is_none_and_oversized_is_refused() {
+        let Ok(dir) = tempfile::tempdir() else {
+            panic!("tempdir");
+        };
+        let key = [7u8; 32];
+        let max = usize::try_from(MAX_CREDENTIAL_BYTES).unwrap_or(usize::MAX);
+        for (name, bytes) in [
+            ("key", key.to_vec()),
+            ("max", vec![1u8; max]),
+            ("big", vec![1u8; max + 1]),
+        ] {
+            if let Err(err) = std::fs::write(dir.path().join(name), bytes) {
+                panic!("{err}");
+            }
+        }
+        assert!(matches!(
+            read_credential(dir.path(), "key"),
+            Ok(Some(bytes)) if bytes.as_slice() == key
+        ));
+        assert!(matches!(
+            read_credential(dir.path(), "max"),
+            Ok(Some(bytes)) if bytes.len() == max
+        ));
+        assert!(matches!(
+            read_credential(dir.path(), "big"),
+            Err(KeyStoreError::CredentialTooLarge)
+        ));
+        assert!(matches!(read_credential(dir.path(), "absent"), Ok(None)));
+        assert!(matches!(
+            read_credential(Path::new("relative"), "key"),
+            Err(KeyStoreError::Credential(_))
+        ));
+    }
 
     #[cfg(not(windows))]
     #[test]
@@ -403,10 +532,11 @@ mod tests {
             store_secret(&entry, b"k"),
             Err(KeyStoreError::Unavailable)
         ));
-        assert!(matches!(
-            load_secret(&entry),
-            Err(KeyStoreError::Unavailable)
-        ));
+        // No systemd credential in a test run: nothing to read, and the
+        // fresh key below can't be kept.
+        if std::env::var_os("CREDENTIALS_DIRECTORY").is_none() {
+            assert!(matches!(load_secret(&entry), Ok(None)));
+        }
         assert!(delete_secret(&entry).is_ok());
         assert!(matches!(
             load_or_create_persistence_key(dir.path(), false),
