@@ -140,7 +140,8 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   error), the TLS key stays in memory, and `trust_store` returns `Unsupported` without spawning anything. The
   CLI (`status`, `consent`) only talks to the running service over the cert-pinned admin channel with a 10 s
   limit; it creates no file and takes no lock in the data directory, so running it as root leaves nothing the
-  service account can't open.
+  service account can't open. A new data directory is 0700 and the instance lock 0600 (a readable lock lets
+  any account `flock` it and keep the service from starting); a pre-existing shared directory is warned about.
 - **Browser silent DoH-fallback** — open, not fully closed: if `dnsqb-service` errors or times out,
   the browser may silently fall back to system DNS, bypassing quorum entirely with no built-in
   mitigation in the current design (SPEC.md, Відкриті питання, п.10).

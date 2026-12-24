@@ -288,7 +288,13 @@ async fn consent_then_filtering_then_restart_keeps_the_log() {
     let home = tempdir();
     let cwd = tempdir();
     let port = free_port();
-    write_config(dir.path(), port, "persist_query_log = true\n");
+    // The cache persister too: every persister must end on SIGTERM well
+    // inside the 15 s wait below.
+    write_config(
+        dir.path(),
+        port,
+        "persist_query_log = true\npersist_cache = true\n",
+    );
     if let Err(err) = fs::write(
         dir.path().join("overrides.toml"),
         "blocklist = [\"blocked.example\"]\n",

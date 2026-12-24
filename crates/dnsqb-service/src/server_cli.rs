@@ -19,7 +19,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use crate::admin::{AdminClient, AdminClientError, AdminStatusResponse, HeroStateView};
-use crate::config::{DomainSharingConsent, ResolverConfig};
+use crate::config::{ConfigError, DomainSharingConsent, ResolverConfig};
 use crate::overrides::OverrideLists;
 
 /// Where the privacy policy lives (same page the tray's consent dialog names).
@@ -147,9 +147,24 @@ fn config_check(dir: &Path) -> ExitCode {
 
 /// The running service's admin client, or the exit code saying why not.
 fn client(dir: &Path) -> Result<AdminClient, ExitCode> {
+    // No port, no answer: exit 2 whatever the reason (1 means "running but
+    // not protected"). The data dir is 0700, so another account lands here.
     let port = match ResolverConfig::load(&dir.join("resolver_config.toml")) {
         Ok(config) => config.port,
-        Err(err) => return Err(fail(EXIT_NEGATIVE, &format!("resolver_config.toml: {err}"))),
+        Err(ConfigError::Io(io)) if io.kind() == std::io::ErrorKind::PermissionDenied => {
+            return Err(fail(
+                EXIT_UNREACHABLE,
+                &format!(
+                    "cannot read resolver_config.toml ({io}); run as the service's account or root"
+                ),
+            ))
+        }
+        Err(err) => {
+            return Err(fail(
+                EXIT_UNREACHABLE,
+                &format!("resolver_config.toml: {err}; the service's port is unknown"),
+            ))
+        }
     };
     AdminClient::new(dir, port).map_err(|err| {
         let why = match &err {
@@ -382,6 +397,42 @@ mod tests {
     #[test]
     fn wire_names_are_the_dto_spelling() {
         assert_eq!(wire_name(&HeroStateView::Protected), "PROTECTED");
+    }
+
+    // The data dir is owner-only: another account can't learn the port, so
+    // `status` is "no answer" (2), never "not protected" (1); `config check`
+    // still says the config could not be checked (1).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_unreadable_data_dir_is_no_answer_for_status() {
+        use super::{run_cli, CliAction, CliCommand};
+        use std::os::unix::fs::PermissionsExt;
+        let Ok(dir) = tempfile::tempdir() else {
+            panic!("tempdir");
+        };
+        if let Err(err) = std::fs::write(dir.path().join("resolver_config.toml"), "port = 8443\n") {
+            panic!("{err}");
+        }
+        let set =
+            |mode| std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode));
+        if let Err(err) = set(0o000) {
+            panic!("{err}");
+        }
+        // root ignores the mode; nothing to check then.
+        let readable = std::fs::read_dir(dir.path()).is_ok();
+        let status = run_cli(&CliCommand::new(
+            dir.path().to_path_buf(),
+            CliAction::Status { json: false },
+        ))
+        .await;
+        let check = config_check(dir.path());
+        if let Err(err) = set(0o700) {
+            panic!("{err}");
+        }
+        if !readable {
+            assert_eq!(status, ExitCode::from(2));
+            assert_eq!(check, ExitCode::from(1));
+        }
     }
 
     #[test]

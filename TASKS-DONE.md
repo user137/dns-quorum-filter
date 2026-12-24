@@ -9237,7 +9237,11 @@ TASKS.md); переклади 35 локалей — машинні, без на�
   `startup-error.json` у supervised, `delete_secret` мовчки «видаляв» credential — виправлено (`d92212c`); CLI не бере
   замок і не пише в теку. Ubuntu CI (`20d717f`): SERVFAIL до згоди → `consent grant --yes` → `0.0.0.0` → SIGTERM →
   рестарт відновлює запис журналу; `HOME`/робоча тека порожні. Не зроблено: згода при зупиненій службі, `selftest`
-  (T-310), opus-рев'ю секретів/credentials (нічна автономна робота — пропуск). На `main` того ж дня `7a8736a`
+  (T-310). Opus-рев'ю батчів 4 і 5 (того ж дня, на прохання користувача) — виправлено: суфікси PRIVATE-розділу PSL
+  у форвардері (`003fab5`); очікування останнього запису персистерів після drain, SIGTERM після збою Ctrl+C, тека
+  0700 і замок 0600 поза Windows (`2916ae4`); пауза на помилці accept, точні помилки CLI, `--data-dir=` у desktop,
+  три рядки тестів у CI (`9892fd9`); ICMP не обриває форвард, завеликий UDP — TCP (`dcbc3dc`); `status` при
+  нечитабельному конфігу — 2, не 1 (advisor). На `main` того ж дня `7a8736a`
   (serde_json, maxminddb, tao 0.37.3), VM: трей і watcher стартують, а служба — ні: `resolver_config.toml`, записаний
   збіркою з гілки, мав `[plain_dns] enabled = false`, який `deny_unknown_fields` збірки з `main` відкидав
   (`ConfigInvalid`). Виправлено в гілці `eb03c74` (таблиця пишеться лише коли ввімкнена, як `[local_forwarder]`).
