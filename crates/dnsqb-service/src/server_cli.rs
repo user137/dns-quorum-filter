@@ -1,0 +1,336 @@
+//! T-305 batch 5 — the server edition's commands next to `--supervised`:
+//! `config check`, `status [--json]`, `consent show|grant [--yes]|withdraw`.
+//! Only in a `server` build.
+//!
+//! Nothing here writes into the data directory itself: `status` and
+//! `consent` talk to the running service over its admin channel (pinned to
+//! the service's own `cert.pem`), and `config check` only reads. A command
+//! run as another user (root) therefore can't leave files the service
+//! account can't open. Consent while the service is stopped is not offered
+//! yet — start the service first.
+//!
+//! Exit codes: 0 done / protected; 1 a negative answer (invalid config, not
+//! protected, consent not given or not saved); 2 the service doesn't answer
+//! or the data directory is missing; 64 a refused command line (`main`).
+
+use std::io::{BufRead, IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use crate::admin::{AdminClient, AdminStatusResponse, HeroStateView};
+use crate::config::{DomainSharingConsent, ResolverConfig};
+use crate::overrides::OverrideLists;
+
+/// Where the privacy policy lives (same page the tray's consent dialog names).
+const PRIVACY_POLICY_URL: &str = "https://user137.github.io/dns-quorum-filter/privacy.html";
+
+const EXIT_NEGATIVE: u8 = 1;
+const EXIT_UNREACHABLE: u8 = 2;
+
+/// One command and the data directory it works on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CliCommand {
+    data_dir: PathBuf,
+    action: CliAction,
+}
+
+impl CliCommand {
+    pub(crate) fn new(data_dir: PathBuf, action: CliAction) -> Self {
+        Self { data_dir, action }
+    }
+}
+
+/// What to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CliAction {
+    /// Validate `resolver_config.toml` and `overrides.toml`.
+    ConfigCheck,
+    /// The running service's state; the admin status DTO with `json`.
+    Status {
+        /// Print the DTO as JSON.
+        json: bool,
+    },
+    /// The consent text and the current answer.
+    ConsentShow,
+    /// Give consent; without `yes`, only after a typed `yes` on a terminal.
+    ConsentGrant {
+        /// Skip the question (scripts).
+        yes: bool,
+    },
+    /// Withdraw consent.
+    ConsentWithdraw,
+}
+
+/// Runs `command`; the process exit code.
+pub async fn run_cli(command: &CliCommand) -> ExitCode {
+    let dir = command.data_dir.as_path();
+    if !dir.is_dir() {
+        return fail(
+            EXIT_UNREACHABLE,
+            &format!("no data directory at {}", dir.display()),
+        );
+    }
+    match command.action {
+        CliAction::ConfigCheck => config_check(dir),
+        CliAction::Status { json } => status(dir, json).await,
+        CliAction::ConsentShow => consent_show(dir).await,
+        CliAction::ConsentGrant { yes } => consent_set(dir, true, yes).await,
+        CliAction::ConsentWithdraw => consent_set(dir, false, true).await,
+    }
+}
+
+fn config_check(dir: &Path) -> ExitCode {
+    let config_path = dir.join("resolver_config.toml");
+    let mut code = ExitCode::SUCCESS;
+    if config_path.exists() {
+        match ResolverConfig::load(&config_path) {
+            Ok(_) => say("resolver_config.toml: ok"),
+            Err(err) => {
+                say(&format!("resolver_config.toml: {err}"));
+                code = ExitCode::from(EXIT_NEGATIVE);
+            }
+        }
+    } else {
+        say("resolver_config.toml: none, defaults apply");
+    }
+    let overrides_path = dir.join("overrides.toml");
+    if overrides_path.exists() {
+        match OverrideLists::load(&overrides_path) {
+            Ok((_, invalid)) if invalid.is_empty() => say("overrides.toml: ok"),
+            // The service skips these lines too; the count only, no domains.
+            Ok((_, invalid)) => say(&format!(
+                "overrides.toml: ok, {} invalid line(s) skipped",
+                invalid.len()
+            )),
+            Err(err) => {
+                say(&format!("overrides.toml: {err}"));
+                code = ExitCode::from(EXIT_NEGATIVE);
+            }
+        }
+    } else {
+        say("overrides.toml: none");
+    }
+    code
+}
+
+/// The running service's admin client, or the exit code saying why not.
+fn client(dir: &Path) -> Result<AdminClient, ExitCode> {
+    let port = match ResolverConfig::load(&dir.join("resolver_config.toml")) {
+        Ok(config) => config.port,
+        Err(err) => return Err(fail(EXIT_NEGATIVE, &format!("resolver_config.toml: {err}"))),
+    };
+    AdminClient::new(dir, port).map_err(|err| {
+        fail(
+            EXIT_UNREACHABLE,
+            &format!("the service is not running here (no usable cert.pem: {err})"),
+        )
+    })
+}
+
+async fn fetch_status(client: &AdminClient) -> Result<AdminStatusResponse, ExitCode> {
+    client.status().await.map_err(|err| {
+        fail(
+            EXIT_UNREACHABLE,
+            &format!("the service does not answer: {err}"),
+        )
+    })
+}
+
+async fn status(dir: &Path, json: bool) -> ExitCode {
+    let status = match client(dir) {
+        Ok(client) => match fetch_status(&client).await {
+            Ok(status) => status,
+            Err(code) => return code,
+        },
+        Err(code) => return code,
+    };
+    if json {
+        match serde_json::to_string_pretty(&status) {
+            Ok(text) => say(&text),
+            Err(err) => return fail(EXIT_NEGATIVE, &format!("cannot encode the status: {err}")),
+        }
+    } else {
+        say(&format!("state: {}", wire_name(&status.hero_state)));
+        say(&format!(
+            "consent: {}",
+            wire_name(&status.domain_sharing_consent)
+        ));
+        say(&format!("DoH: https://127.0.0.1:{}/dns-query", status.port));
+        say(&format!("port 53: {}", wire_name(&status.plain_dns.state)));
+    }
+    if is_protected(status.hero_state) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(EXIT_NEGATIVE)
+    }
+}
+
+/// Exhaustive on purpose: a new hero state has to be placed here.
+fn is_protected(state: HeroStateView) -> bool {
+    match state {
+        HeroStateView::Protected => true,
+        HeroStateView::WatchdogGaveUp
+        | HeroStateView::WatchdogRestarting
+        | HeroStateView::ConsentRequired
+        | HeroStateView::Offline
+        | HeroStateView::Paused
+        | HeroStateView::NoProviders
+        | HeroStateView::PlainDnsBindFailed
+        | HeroStateView::CertNotTrusted
+        | HeroStateView::FiltersDegraded
+        | HeroStateView::CertUnknown => false,
+    }
+}
+
+async fn consent_show(dir: &Path) -> ExitCode {
+    say(&consent_text());
+    match client(dir) {
+        Ok(client) => match fetch_status(&client).await {
+            Ok(status) => {
+                say(&format!(
+                    "consent: {}",
+                    wire_name(&status.domain_sharing_consent)
+                ));
+                ExitCode::SUCCESS
+            }
+            Err(code) => code,
+        },
+        Err(code) => code,
+    }
+}
+
+async fn consent_set(dir: &Path, grant: bool, confirmed: bool) -> ExitCode {
+    let client = match client(dir) {
+        Ok(client) => client,
+        Err(code) => return code,
+    };
+    if !confirmed && !ask_yes(&consent_text()) {
+        return fail(EXIT_NEGATIVE, "consent not given");
+    }
+    let status = match client.set_consent(grant).await {
+        Ok(status) => status,
+        Err(err) => {
+            return fail(
+                EXIT_UNREACHABLE,
+                &format!("the service does not answer: {err}"),
+            )
+        }
+    };
+    let wanted = if grant {
+        DomainSharingConsent::Given
+    } else {
+        DomainSharingConsent::NotGiven
+    };
+    if status.domain_sharing_consent != wanted {
+        return fail(EXIT_NEGATIVE, "the service did not take the change");
+    }
+    if !status.persisted {
+        return fail(
+            EXIT_NEGATIVE,
+            "applied, but not saved: the service could not write resolver_config.toml, \
+             so a restart undoes it",
+        );
+    }
+    say(if grant {
+        "consent given; filtering is on"
+    } else {
+        "consent withdrawn; nothing is sent any more"
+    });
+    ExitCode::SUCCESS
+}
+
+/// The same words the settings page shows (English), and the policy link.
+fn consent_text() -> String {
+    let detail = crate::admin_ui::i18n_dict("en")
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())
+        .and_then(|dict| {
+            dict.get("hero.CONSENT_REQUIRED.detail")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        })
+        .unwrap_or_default();
+    format!("{detail}\n\nPrivacy policy: {PRIVACY_POLICY_URL}")
+}
+
+/// `yes` typed on a terminal. Anything else — no terminal, end of input, a
+/// read error, another answer — is a no.
+fn ask_yes(text: &str) -> bool {
+    let stdin = std::io::stdin();
+    if !stdin.is_terminal() {
+        let _ = writeln!(
+            std::io::stderr(),
+            "dnsqb-service: not a terminal; pass --yes to give consent from a script"
+        );
+        return false;
+    }
+    say(text);
+    let mut out = std::io::stdout();
+    // A closed stdout can't show the question; the answer below still decides.
+    let _ = write!(out, "\nType yes to allow: ");
+    let _ = out.flush();
+    let mut answer = String::new();
+    match stdin.lock().read_line(&mut answer) {
+        Ok(read) if read > 0 => answer.trim() == "yes",
+        _ => false,
+    }
+}
+
+/// A DTO enum's wire spelling (`PROTECTED`, `GIVEN`, ...).
+fn wire_name<T: serde::Serialize>(value: &T) -> String {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::String(name)) => name,
+        _ => String::from("?"),
+    }
+}
+
+fn say(text: &str) {
+    // A closed stdout (`| head`) is not worth a panic (T-246).
+    let _ = writeln!(std::io::stdout(), "{text}");
+}
+
+fn fail(code: u8, text: &str) -> ExitCode {
+    let _ = writeln!(std::io::stderr(), "dnsqb-service: {text}");
+    ExitCode::from(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{config_check, consent_text, is_protected, wire_name};
+    use crate::admin::HeroStateView;
+    use std::process::ExitCode;
+
+    #[test]
+    fn only_protected_is_success() {
+        assert!(is_protected(HeroStateView::Protected));
+        assert!(!is_protected(HeroStateView::ConsentRequired));
+        assert!(!is_protected(HeroStateView::PlainDnsBindFailed));
+    }
+
+    #[test]
+    fn the_consent_text_is_the_settings_page_text_with_the_policy_link() {
+        let text = consent_text();
+        assert!(text.contains("unfiltered reference DNS"), "{text}");
+        assert!(text.contains("/privacy.html"), "{text}");
+    }
+
+    #[test]
+    fn wire_names_are_the_dto_spelling() {
+        assert_eq!(wire_name(&HeroStateView::Protected), "PROTECTED");
+    }
+
+    #[test]
+    fn config_check_accepts_defaults_and_rejects_a_bad_file() {
+        let Ok(dir) = tempfile::tempdir() else {
+            panic!("tempdir");
+        };
+        assert_eq!(config_check(dir.path()), ExitCode::SUCCESS);
+        if let Err(err) = std::fs::write(dir.path().join("resolver_config.toml"), "port = 0\n") {
+            panic!("{err}");
+        }
+        assert_eq!(config_check(dir.path()), ExitCode::from(1));
+        if let Err(err) = std::fs::write(dir.path().join("resolver_config.toml"), "port = 8443\n") {
+            panic!("{err}");
+        }
+        assert_eq!(config_check(dir.path()), ExitCode::SUCCESS);
+    }
+}

@@ -32,10 +32,12 @@ async fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     match dnsqb_service::parse_service_args(std::env::args_os().skip(1)) {
-        Ok(mode) => {
+        Ok(dnsqb_service::Invocation::Run(mode)) => {
             dnsqb_service::run(mode).await;
             ExitCode::SUCCESS
         }
+        #[cfg(feature = "server")]
+        Ok(dnsqb_service::Invocation::Cli(command)) => dnsqb_service::run_cli(&command).await,
         Err(err) => {
             // No console in the desktop release build; the exit code still
             // tells the caller. A closed stderr is not worth a panic (T-246).

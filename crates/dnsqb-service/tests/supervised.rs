@@ -185,3 +185,173 @@ fn a_relative_data_dir_is_refused() {
     let status = wait_exit(&mut child, Duration::from_secs(10));
     assert_eq!(status.and_then(|status| status.code()), Some(64));
 }
+
+/// One DoH POST for `name` A, pinned to the service's own `cert.pem`.
+async fn doh_a(dir: &Path, port: u16, name: &str) -> hickory_proto::op::Message {
+    use hickory_proto::op::{Message, Query};
+    use hickory_proto::rr::{Name, RecordType};
+    use std::str::FromStr;
+    let mut query = Message::query();
+    let Ok(name) = Name::from_str(name) else {
+        panic!("name");
+    };
+    query.add_query(Query::query(name, RecordType::A));
+    let body = match query.to_vec() {
+        Ok(body) => body,
+        Err(err) => panic!("encode: {err}"),
+    };
+    let cert = match fs::read(dir.join("cert.pem")).map(|pem| reqwest::Certificate::from_pem(&pem))
+    {
+        Ok(Ok(cert)) => cert,
+        other => panic!("cert: {other:?}"),
+    };
+    let client = match reqwest::Client::builder().tls_certs_only([cert]).build() {
+        Ok(client) => client,
+        Err(err) => panic!("client: {err}"),
+    };
+    let response = client
+        .post(format!("https://127.0.0.1:{port}/dns-query"))
+        .header("content-type", "application/dns-message")
+        .header("accept", "application/dns-message")
+        .body(body)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status);
+    let bytes = match response {
+        Ok(response) => match response.bytes().await {
+            Ok(bytes) => bytes,
+            Err(err) => panic!("body: {err}"),
+        },
+        Err(err) => panic!("doh: {err}"),
+    };
+    match Message::from_vec(&bytes) {
+        Ok(message) => message,
+        Err(err) => panic!("decode: {err}"),
+    }
+}
+
+async fn wait_healthy(dir: &Path, port: u16) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if dir.join("cert.pem").exists() {
+            if let Ok(client) = AdminClient::new(dir, port) {
+                if client.health().await.is_ok() {
+                    return true;
+                }
+            }
+        }
+        if Instant::now() > deadline {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+fn sigterm(child: &mut Child) -> Option<ExitStatus> {
+    let pid = child.id().to_string();
+    let signalled = Command::new("/bin/kill").args(["-TERM", &pid]).status();
+    assert!(matches!(signalled, Ok(status) if status.success()));
+    wait_exit(child, Duration::from_secs(15))
+}
+
+fn is_empty_dir(dir: &Path) -> bool {
+    match fs::read_dir(dir) {
+        Ok(mut entries) => entries.next().is_none(),
+        Err(err) => panic!("read_dir: {err}"),
+    }
+}
+
+/// The first-run path an operator takes: nothing resolves before consent,
+/// `consent grant --yes` turns filtering on, the log survives a restart, and
+/// nothing is written outside the data directory. The domain is on the
+/// manual blocklist, so no upstream is ever asked.
+#[tokio::test]
+async fn consent_then_filtering_then_restart_keeps_the_log() {
+    use hickory_proto::op::ResponseCode;
+    use hickory_proto::rr::RData;
+    let dir = tempdir();
+    let home = tempdir();
+    let cwd = tempdir();
+    let port = free_port();
+    write_config(dir.path(), port, "persist_query_log = true\n");
+    if let Err(err) = fs::write(
+        dir.path().join("overrides.toml"),
+        "blocklist = [\"blocked.example\"]\n",
+    ) {
+        panic!("overrides: {err}");
+    }
+    let credentials = tempdir();
+    if let Err(err) = fs::write(credentials.path().join("dnsqb-persistence-key"), [7u8; 32]) {
+        panic!("credential: {err}");
+    }
+    let run = |dir: &Path| {
+        let mut command = Command::new(BIN);
+        command
+            .args(["--supervised", "--data-dir"])
+            .arg(dir)
+            .env("CREDENTIALS_DIRECTORY", credentials.path())
+            .env("HOME", home.path())
+            .current_dir(cwd.path())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        match command.spawn() {
+            Ok(child) => child,
+            Err(err) => panic!("spawn: {err}"),
+        }
+    };
+
+    let mut child = run(dir.path());
+    assert!(
+        wait_healthy(dir.path(), port).await,
+        "no /health within 30 s"
+    );
+    let before = doh_a(dir.path(), port, "blocked.example.").await;
+    assert_eq!(before.metadata.response_code, ResponseCode::ServFail);
+
+    let granted = Command::new(BIN)
+        .args(["consent", "grant", "--yes", "--data-dir"])
+        .arg(dir.path())
+        .env("HOME", home.path())
+        .current_dir(cwd.path())
+        .stdin(Stdio::null())
+        .output();
+    match &granted {
+        Ok(output) => assert!(output.status.success(), "{output:?}"),
+        Err(err) => panic!("consent: {err}"),
+    }
+    let status = Command::new(BIN)
+        .args(["status", "--json", "--data-dir"])
+        .arg(dir.path())
+        .current_dir(cwd.path())
+        .output();
+    match &status {
+        Ok(output) => {
+            let text = String::from_utf8_lossy(&output.stdout);
+            assert!(text.contains("\"GIVEN\""), "{text}");
+        }
+        Err(err) => panic!("status: {err}"),
+    }
+
+    let after = doh_a(dir.path(), port, "blocked.example.").await;
+    assert_eq!(after.metadata.response_code, ResponseCode::NoError);
+    let blocked = after.answers.iter().any(
+        |record| matches!(&record.data, RData::A(a) if a.0 == std::net::Ipv4Addr::UNSPECIFIED),
+    );
+    assert!(blocked, "{after:?}");
+
+    let first = sigterm(&mut child);
+    assert!(first.is_some_and(|status| status.success()), "{first:?}");
+    drop(stderr_of(&mut child));
+
+    let mut child = run(dir.path());
+    assert!(
+        wait_healthy(dir.path(), port).await,
+        "no /health after restart"
+    );
+    let second = sigterm(&mut child);
+    assert!(second.is_some_and(|status| status.success()), "{second:?}");
+    let log = stderr_of(&mut child);
+    assert!(log.contains("restored 1 query-log entries"), "{log}");
+    assert!(is_empty_dir(home.path()), "HOME written to");
+    assert!(is_empty_dir(cwd.path()), "working directory written to");
+}

@@ -170,6 +170,8 @@ mod rating_filter;
 mod reachability;
 mod refresh_schedule;
 mod run_mode;
+#[cfg(feature = "server")]
+mod server_cli;
 
 mod startup_failure;
 mod startup_task;
@@ -220,7 +222,9 @@ pub use public_suffix::{Psl, PSL_DAT, PSL_PINNED_COMMIT};
 pub use query_log::{LogRetention, QueryLog, QueryLogPolicy};
 pub use quorum::{is_blocked, requires_quorum};
 pub use rating_filter::{ZoneLists, ZoneSource, ZoneSourceKind};
-pub use run_mode::{parse_service_args, ArgsError, RunMode, SupervisedOptions};
+pub use run_mode::{parse_service_args, ArgsError, Invocation, RunMode, SupervisedOptions};
+#[cfg(feature = "server")]
+pub use server_cli::{run_cli, CliAction, CliCommand};
 pub use startup_failure::{read as read_startup_failure, StartupFailure, STARTUP_ERROR_FILE_NAME};
 pub use timeout::TimeoutMode;
 pub use trust_store::{

@@ -178,11 +178,31 @@ where
     }
     // A closed stdout means nobody is left to read the text; nothing to recover.
     let _ = writeln!(out, "{}", help_text(binary));
+    #[cfg(feature = "server")]
+    if binary == Binary::Service {
+        let _ = writeln!(out, "\n{SERVER_USAGE}");
+    }
     true
 }
 
+/// The server edition's commands (T-305 batch 5), English only until it ships.
+#[cfg(feature = "server")]
+const SERVER_USAGE: &str = "\
+Server edition:
+  dnsqb-service --supervised --data-dir <absolute path>
+      run under systemd or another supervisor; log to stderr, SIGTERM stops
+  dnsqb-service config check --data-dir <dir>
+  dnsqb-service status [--json] --data-dir <dir>
+      exit 0 protected, 1 not protected, 2 not answering
+  dnsqb-service consent show|grant [--yes]|withdraw --data-dir <dir>
+      talks to the running service; grant asks for a typed yes unless --yes
+Keys come from systemd credentials ($CREDENTIALS_DIRECTORY): dnsqb-persistence-key,
+dnsqb-personal-zone-key, dnsqb-maxmind-credentials.";
+
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "server")]
+    use super::SERVER_USAGE;
     use super::{dict, help_text, wants_help, write_help_if_requested, Binary, I18N_DICTS};
     use std::ffi::OsString;
     use std::io;
@@ -323,15 +343,11 @@ mod tests {
             Binary::Service,
             &mut out
         ));
-        assert_eq!(
-            out,
-            format!(
-                "{}
-",
-                help_text(Binary::Service)
-            )
-            .into_bytes()
-        );
+        #[cfg(not(feature = "server"))]
+        let expected = format!("{}\n", help_text(Binary::Service));
+        #[cfg(feature = "server")]
+        let expected = format!("{}\n\n{SERVER_USAGE}\n", help_text(Binary::Service));
+        assert_eq!(out, expected.into_bytes());
     }
 
     #[test]
