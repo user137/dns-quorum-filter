@@ -191,12 +191,18 @@ pub(crate) fn normalize_suffix(raw: &str, psl: &Psl) -> Result<String, SuffixRej
     }
     // `home.arpa` is listed as a public suffix, but RFC 8375 makes it the
     // homenet's own local zone — exactly what a forwarder is for.
-    // `is_public_suffix` matches the list's ASCII rules only, so a bare TLD
-    // is also checked in its `xn--` form (`xn--j1amh`, .укр). A multi-label
-    // IDN public suffix (rare: second-level rules under an IDN TLD) is not
-    // caught.
-    let bare_tld = !name.contains('.') && is_icann_tld(&name);
-    if name != "home.arpa" && (bare_tld || psl.is_public_suffix(&name)) {
+    // A single label is refused only as an ICANN TLD (also in its `xn--`
+    // form, .укр): `lan`/`corp`/`internal` are what local networks use. A
+    // longer name is refused when it is a suffix in either section of the
+    // list — `duckdns.org`/`github.io` (PRIVATE) delegate whole namespaces
+    // to strangers just like `co.uk`. The list's rules are ASCII, so a
+    // multi-label IDN public suffix (rare) is not caught.
+    let public = if name.contains('.') {
+        psl.registrable(&name).is_none()
+    } else {
+        is_icann_tld(&name)
+    };
+    if name != "home.arpa" && public {
         return Err(SuffixRejection::PublicSuffix);
     }
     Ok(name)
@@ -556,6 +562,7 @@ pub(crate) mod tests {
             ("ad.example.com", "ad.example.com"),
             ("168.192.in-addr.arpa", "168.192.in-addr.arpa"),
             ("d.f.ip6.arpa", "d.f.ip6.arpa"),
+            ("myhome.duckdns.org", "myhome.duckdns.org"),
         ] {
             assert_eq!(normalize_suffix(raw, &psl), Ok(want.to_owned()), "{raw}");
         }
@@ -567,6 +574,11 @@ pub(crate) mod tests {
             ("arpa", SuffixRejection::PublicSuffix),
             ("in-addr.arpa", SuffixRejection::PublicSuffix),
             ("ip6.arpa", SuffixRejection::PublicSuffix),
+            // PRIVATE-section suffixes: a whole delegating namespace.
+            ("duckdns.org", SuffixRejection::PublicSuffix),
+            ("github.io", SuffixRejection::PublicSuffix),
+            ("blogspot.com", SuffixRejection::PublicSuffix),
+            ("githubusercontent.com", SuffixRejection::PublicSuffix),
             ("localhost", SuffixRejection::SpecialUse),
             ("box.localhost", SuffixRejection::SpecialUse),
             ("invalid", SuffixRejection::SpecialUse),
