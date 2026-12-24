@@ -254,6 +254,21 @@ fn sigterm(child: &mut Child) -> Option<ExitStatus> {
     wait_exit(child, Duration::from_secs(15))
 }
 
+/// A server command's exit code.
+fn cli_code(command: &[&str], dir: &Path, cwd: &Path) -> Option<i32> {
+    match Command::new(BIN)
+        .args(command)
+        .arg("--data-dir")
+        .arg(dir)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .output()
+    {
+        Ok(output) => output.status.code(),
+        Err(err) => panic!("{command:?}: {err}"),
+    }
+}
+
 fn is_empty_dir(dir: &Path) -> bool {
     match fs::read_dir(dir) {
         Ok(mut entries) => entries.next().is_none(),
@@ -307,11 +322,15 @@ async fn consent_then_filtering_then_restart_keeps_the_log() {
     );
     let before = doh_a(dir.path(), port, "blocked.example.").await;
     assert_eq!(before.metadata.response_code, ResponseCode::ServFail);
+    assert_eq!(cli_code(&["status"], dir.path(), cwd.path()), Some(1));
 
+    // A server shell's proxy setting must not reach the loopback admin channel.
     let granted = Command::new(BIN)
         .args(["consent", "grant", "--yes", "--data-dir"])
         .arg(dir.path())
         .env("HOME", home.path())
+        .env("HTTPS_PROXY", "http://127.0.0.1:1")
+        .env("https_proxy", "http://127.0.0.1:1")
         .current_dir(cwd.path())
         .stdin(Stdio::null())
         .output();
@@ -335,6 +354,19 @@ async fn consent_then_filtering_then_restart_keeps_the_log() {
         Err(err) => panic!("status: {err}"),
     }
 
+    assert_eq!(cli_code(&["status"], dir.path(), cwd.path()), Some(0));
+
+    // A stopped (not dead) service still accepts TCP: the command must give up.
+    let pid = child.id().to_string();
+    let stopped = Command::new("/bin/kill").args(["-STOP", &pid]).status();
+    assert!(matches!(stopped, Ok(status) if status.success()));
+    let started = Instant::now();
+    let hung = cli_code(&["status"], dir.path(), cwd.path());
+    let resumed = Command::new("/bin/kill").args(["-CONT", &pid]).status();
+    assert!(matches!(resumed, Ok(status) if status.success()));
+    assert_eq!(hung, Some(2));
+    assert!(started.elapsed() < Duration::from_secs(20));
+
     let after = doh_a(dir.path(), port, "blocked.example.").await;
     assert_eq!(after.metadata.response_code, ResponseCode::NoError);
     let blocked = after.answers.iter().any(
@@ -344,6 +376,7 @@ async fn consent_then_filtering_then_restart_keeps_the_log() {
 
     let first = sigterm(&mut child);
     assert!(first.is_some_and(|status| status.success()), "{first:?}");
+    assert_eq!(cli_code(&["status"], dir.path(), cwd.path()), Some(2));
     drop(stderr_of(&mut child));
 
     let mut child = run(dir.path());

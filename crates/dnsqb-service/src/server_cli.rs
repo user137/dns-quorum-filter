@@ -16,6 +16,7 @@
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use crate::admin::{AdminClient, AdminStatusResponse, HeroStateView};
 use crate::config::{DomainSharingConsent, ResolverConfig};
@@ -23,6 +24,10 @@ use crate::overrides::OverrideLists;
 
 /// Where the privacy policy lives (same page the tray's consent dialog names).
 const PRIVACY_POLICY_URL: &str = "https://user137.github.io/dns-quorum-filter/privacy.html";
+
+/// How long a command waits for the service: a stopped-but-alive process
+/// still accepts TCP in the kernel and would otherwise hang the command.
+const SERVICE_TIMEOUT: Duration = Duration::from_secs(10);
 
 const EXIT_NEGATIVE: u8 = 1;
 const EXIT_UNREACHABLE: u8 = 2;
@@ -79,10 +84,22 @@ pub async fn run_cli(command: &CliCommand) -> ExitCode {
     }
 }
 
+/// Whether `path` exists; an unreadable directory is not "absent".
+fn present(path: &Path) -> Result<bool, ExitCode> {
+    path.try_exists()
+        .map_err(|err| fail(EXIT_NEGATIVE, &format!("{}: {err}", path.display())))
+}
+
 fn config_check(dir: &Path) -> ExitCode {
     let config_path = dir.join("resolver_config.toml");
+    let overrides_path = dir.join("overrides.toml");
+    let (config_present, overrides_present) =
+        match (present(&config_path), present(&overrides_path)) {
+            (Ok(config), Ok(overrides)) => (config, overrides),
+            (Err(code), _) | (_, Err(code)) => return code,
+        };
     let mut code = ExitCode::SUCCESS;
-    if config_path.exists() {
+    if config_present {
         match ResolverConfig::load(&config_path) {
             Ok(_) => say("resolver_config.toml: ok"),
             Err(err) => {
@@ -93,8 +110,7 @@ fn config_check(dir: &Path) -> ExitCode {
     } else {
         say("resolver_config.toml: none, defaults apply");
     }
-    let overrides_path = dir.join("overrides.toml");
-    if overrides_path.exists() {
+    if overrides_present {
         match OverrideLists::load(&overrides_path) {
             Ok((_, invalid)) if invalid.is_empty() => say("overrides.toml: ok"),
             // The service skips these lines too; the count only, no domains.
@@ -128,12 +144,17 @@ fn client(dir: &Path) -> Result<AdminClient, ExitCode> {
 }
 
 async fn fetch_status(client: &AdminClient) -> Result<AdminStatusResponse, ExitCode> {
-    client.status().await.map_err(|err| {
-        fail(
+    match tokio::time::timeout(SERVICE_TIMEOUT, client.status()).await {
+        Ok(Ok(status)) => Ok(status),
+        Ok(Err(err)) => Err(fail(
             EXIT_UNREACHABLE,
             &format!("the service does not answer: {err}"),
-        )
-    })
+        )),
+        Err(_) => Err(fail(
+            EXIT_UNREACHABLE,
+            "the service did not answer within 10 s",
+        )),
+    }
 }
 
 async fn status(dir: &Path, json: bool) -> ExitCode {
@@ -207,9 +228,16 @@ async fn consent_set(dir: &Path, grant: bool, confirmed: bool) -> ExitCode {
     if !confirmed && !ask_yes(&consent_text()) {
         return fail(EXIT_NEGATIVE, "consent not given");
     }
-    let status = match client.set_consent(grant).await {
-        Ok(status) => status,
-        Err(err) => {
+    let status = match tokio::time::timeout(SERVICE_TIMEOUT, client.set_consent(grant)).await {
+        Ok(Ok(status)) => status,
+        Err(_) => {
+            return fail(
+                EXIT_UNREACHABLE,
+                "no answer within 10 s; the change may or may not have been made, \
+                 check with `consent show`",
+            )
+        }
+        Ok(Err(err)) => {
             return fail(
                 EXIT_UNREACHABLE,
                 &format!("the service does not answer: {err}"),
@@ -232,7 +260,7 @@ async fn consent_set(dir: &Path, grant: bool, confirmed: bool) -> ExitCode {
         );
     }
     say(if grant {
-        "consent given; filtering is on"
+        "consent given"
     } else {
         "consent withdrawn; nothing is sent any more"
     });
