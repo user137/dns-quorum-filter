@@ -1981,8 +1981,11 @@ impl AdminClient {
         // OS store trusted too (reqwest 0.13's platform verifier with extra
         // roots), so any `127.0.0.1` cert in `CurrentUser\Root` passed the pin
         // (T-274).
+        // `no_proxy`: the target is always our own loopback port; an
+        // `HTTPS_PROXY` set in a server shell otherwise sent it to the proxy.
         let client = reqwest::Client::builder()
             .tls_certs_only([cert])
+            .no_proxy()
             .build()
             .map_err(AdminClientError::ClientBuild)?;
         Ok(Self {
