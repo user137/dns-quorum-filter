@@ -126,12 +126,13 @@ pub fn acquire(app_data_dir: &Path, role: Role) -> Result<InstanceGuard, GuardEr
 pub fn acquire(app_data_dir: &Path, role: Role) -> Result<InstanceGuard, GuardError> {
     std::fs::create_dir_all(app_data_dir).map_err(GuardError::Io)?;
     let path = app_data_dir.join(format!("{}.lock", role.as_str()));
-    let file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&path)
-        .map_err(GuardError::Io)?;
+    let mut options = OpenOptions::new();
+    options.create(true).write(true).truncate(false);
+    // Owner-only: `flock` needs just an open fd, so a readable lock file
+    // lets any account hold it and keep the service from starting.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let file = options.open(&path).map_err(GuardError::Io)?;
     match file.try_lock() {
         Ok(()) => Ok(InstanceGuard { _file: file, path }),
         Err(std::fs::TryLockError::WouldBlock) => Err(GuardError::AlreadyRunning(role.as_str())),
@@ -207,6 +208,23 @@ mod tests {
             guard.path().file_name().and_then(|n| n.to_str()),
             Some("service.lock")
         );
+    }
+
+    // Security & boundary: another account must not be able to open (and so
+    // flock) the lock file.
+    #[cfg(unix)]
+    #[test]
+    fn the_lock_file_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir();
+        let guard = match acquire(dir.path(), Role::Service) {
+            Ok(guard) => guard,
+            Err(err) => panic!("acquire: {err}"),
+        };
+        match std::fs::metadata(guard.path()) {
+            Ok(meta) => assert_eq!(meta.permissions().mode() & 0o777, 0o600),
+            Err(err) => panic!("{err}"),
+        }
     }
 
     // Security & boundary: distinct roles use distinct files, so they never

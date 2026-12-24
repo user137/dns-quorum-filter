@@ -86,6 +86,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 use zeroize::Zeroizing;
 
@@ -275,10 +276,15 @@ pub async fn run(mode: RunMode) {
     // hand-edited `resolver_config.toml` value until an `/admin/reset`.
     state.update_cctld_block(resolver_config.cctld_block.blocked_codes.clone());
     state.install_query_log_disk(query_log_disk);
-    spawn_query_log_persister(&state, app_data.is_some());
-    spawn_cache_persister(&state, cache_flusher);
-    spawn_zone_removal_persister(&state, zone_removals_flusher);
-    spawn_personal_zone_task(&state, personal_zone_flusher);
+    let persisters: Vec<JoinHandle<()>> = [
+        spawn_query_log_persister(&state, app_data.is_some()),
+        spawn_cache_persister(&state, cache_flusher),
+        spawn_zone_removal_persister(&state, zone_removals_flusher),
+        spawn_personal_zone_task(&state, personal_zone_flusher),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     spawn_public_http_tasks(&state, geoip_path, app_data.clone());
     // T-277: parks until an `/admin/ui` page opens `/admin/events`.
     tokio::spawn(run_status_sampler(Arc::clone(&state)));
@@ -295,6 +301,31 @@ pub async fn run(mode: RunMode) {
     drop(state.apply_plain_dns(resolver_config.plain_dns.enabled));
 
     serve_until_shutdown(listener, acceptor, state, resolver_config.limits).await;
+    await_final_flushes(persisters, FINAL_FLUSH_LIMIT).await;
+}
+
+/// How long shutdown waits for the persisters' last write.
+const FINAL_FLUSH_LIMIT: Duration = Duration::from_secs(10);
+
+/// Waits (up to `limit`) for each persister's final flush. The persisters
+/// stop on the shutdown signal, but returning from `run` drops the runtime,
+/// which cancels a task not yet polled and a `spawn_blocking` write not yet
+/// started: an idle service would exit 0 with up to a minute of log, cache
+/// and zone state unwritten.
+async fn await_final_flushes(tasks: Vec<JoinHandle<()>>, limit: Duration) {
+    let all = async {
+        for task in tasks {
+            if let Err(err) = task.await {
+                tracing::warn!("a persister ended abnormally: {err}");
+            }
+        }
+    };
+    if tokio::time::timeout(limit, all).await.is_err() {
+        tracing::warn!(
+            "final writes did not finish within {} s; the newest state may be lost",
+            limit.as_secs()
+        );
+    }
 }
 
 /// The data directory, and logging set up for the mode. Desktop: resolved
@@ -316,13 +347,52 @@ fn resolve_data_dir(mode: &RunMode) -> Option<PathBuf> {
         RunMode::Supervised(options) => {
             crate::logging::init_stderr();
             let dir = options.data_dir();
-            if let Err(err) = std::fs::create_dir_all(dir) {
+            if let Err(err) = create_private_dir(dir) {
                 tracing::error!("cannot create the data directory {}: {err}", dir.display());
                 std::process::exit(1);
             }
+            warn_if_shared(dir);
             Some(dir.to_path_buf())
         }
     }
+}
+
+/// The supervised data directory, created owner-only (0700 on Unix): it holds
+/// the config, the domain lists and the instance lock, and another account
+/// holding that lock would keep the service from starting. An existing
+/// directory keeps its mode (the supervisor may have set it).
+fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(dir)
+    }
+}
+
+/// A data directory other accounts can enter is named once in the log.
+fn warn_if_shared(dir: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        match std::fs::metadata(dir) {
+            Ok(meta) if meta.permissions().mode() & 0o077 != 0 => tracing::warn!(
+                "the data directory {} is open to other accounts (mode {:o}); 0700 is expected",
+                dir.display(),
+                meta.permissions().mode() & 0o777
+            ),
+            Ok(_) => {}
+            Err(err) => tracing::warn!("cannot read the data directory's mode: {err}"),
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = dir; // Windows: the ACL comes from the parent directory.
 }
 
 /// What runs beside the accept loop besides the shared tasks.
@@ -368,16 +438,24 @@ fn spawn_shutdown_on_signal(state: &Arc<AppState<ReqwestDohClient>>) {
     let state = Arc::clone(state);
     tokio::spawn(async move {
         #[cfg(unix)]
-        let received = tokio::select! {
-            _ = terminate.recv() => "SIGTERM",
-            result = tokio::signal::ctrl_c() => match result {
-                Ok(()) => "SIGINT",
-                Err(err) => {
-                    tracing::warn!("Ctrl+C handler failed: {err}; SIGTERM still stops the service");
-                    std::future::pending::<()>().await;
-                    return;
+        let first = tokio::select! {
+            _ = terminate.recv() => None,
+            result = tokio::signal::ctrl_c() => Some(result),
+        };
+        #[cfg(unix)]
+        let received = match first {
+            None => "SIGTERM",
+            Some(Ok(())) => "SIGINT",
+            Some(Err(err)) => {
+                tracing::warn!("Ctrl+C handler failed: {err}; SIGTERM still stops the service");
+                // SIGTERM's default action is already replaced: keep waiting
+                // for it, or it would be swallowed. `None` = the stream
+                // closed, which tokio never does while the runtime lives.
+                match terminate.recv().await {
+                    Some(()) => "SIGTERM",
+                    None => return,
                 }
-            },
+            }
         };
         #[cfg(not(unix))]
         let received = match tokio::signal::ctrl_c().await {
@@ -523,10 +601,11 @@ fn query_log_policy(config: &ResolverConfig) -> QueryLogPolicy {
 /// woken early by a policy change, plus a final flush on shutdown) whenever
 /// an app-data directory exists — persistence can be switched on at runtime,
 /// and a flush is a no-op while it is off.
-fn spawn_query_log_persister(state: &Arc<AppState<ReqwestDohClient>>, has_app_data: bool) {
-    if has_app_data {
-        tokio::spawn(run_query_log_persister(Arc::clone(state)));
-    }
+fn spawn_query_log_persister(
+    state: &Arc<AppState<ReqwestDohClient>>,
+    has_app_data: bool,
+) -> Option<JoinHandle<()>> {
+    has_app_data.then(|| tokio::spawn(run_query_log_persister(Arc::clone(state))))
 }
 
 /// T-97: spawns the encrypted cache persister (a 60 s flush loop plus a final
@@ -535,10 +614,8 @@ fn spawn_query_log_persister(state: &Arc<AppState<ReqwestDohClient>>, has_app_da
 fn spawn_cache_persister(
     state: &Arc<AppState<ReqwestDohClient>>,
     flusher: Option<(PathBuf, Zeroizing<[u8; 32]>)>,
-) {
-    if let Some((path, key)) = flusher {
-        tokio::spawn(run_cache_persister(Arc::clone(state), path, key));
-    }
+) -> Option<JoinHandle<()>> {
+    flusher.map(|(path, key)| tokio::spawn(run_cache_persister(Arc::clone(state), path, key)))
 }
 
 /// T-108 (Батч 4.5): spawns the encrypted zone-removal-overlay persister
@@ -547,10 +624,9 @@ fn spawn_cache_persister(
 fn spawn_zone_removal_persister(
     state: &Arc<AppState<ReqwestDohClient>>,
     flusher: Option<(PathBuf, Zeroizing<[u8; 32]>)>,
-) {
-    if let Some((path, key)) = flusher {
-        tokio::spawn(run_zone_removal_persister(Arc::clone(state), path, key));
-    }
+) -> Option<JoinHandle<()>> {
+    flusher
+        .map(|(path, key)| tokio::spawn(run_zone_removal_persister(Arc::clone(state), path, key)))
 }
 
 /// T-138 (Батч 4.5): spawns the personal-zone task (rotate/republish/persist
@@ -559,10 +635,8 @@ fn spawn_zone_removal_persister(
 fn spawn_personal_zone_task(
     state: &Arc<AppState<ReqwestDohClient>>,
     flusher: Option<(PathBuf, Zeroizing<[u8; 32]>)>,
-) {
-    if let Some((path, key)) = flusher {
-        tokio::spawn(run_personal_zone_task(Arc::clone(state), path, key));
-    }
+) -> Option<JoinHandle<()>> {
+    flusher.map(|(path, key)| tokio::spawn(run_personal_zone_task(Arc::clone(state), path, key)))
 }
 
 /// Spawns the background tasks that talk to public third parties over
@@ -1213,5 +1287,50 @@ fn warn_if_legacy_json_sibling_exists(toml_path: &Path, json_path: &Path) {
             json_path.display(),
             toml_path.display()
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::await_final_flushes;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_data_dir_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let Ok(root) = tempfile::tempdir() else {
+            panic!("tempdir");
+        };
+        let dir = root.path().join("state").join("dnsqb");
+        if let Err(err) = super::create_private_dir(&dir) {
+            panic!("{err}");
+        }
+        match std::fs::metadata(&dir) {
+            Ok(meta) => assert_eq!(meta.permissions().mode() & 0o777, 0o700),
+            Err(err) => panic!("{err}"),
+        }
+    }
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_waits_for_a_slow_final_flush() {
+        let flushed = Arc::new(AtomicBool::new(false));
+        let done = Arc::clone(&flushed);
+        let task = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            done.store(true, Ordering::SeqCst);
+        });
+        await_final_flushes(vec![task], Duration::from_secs(10)).await;
+        assert!(flushed.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stuck_flush_does_not_hold_shutdown_past_the_limit() {
+        let stuck = tokio::spawn(std::future::pending::<()>());
+        let started = tokio::time::Instant::now();
+        await_final_flushes(vec![stuck], Duration::from_secs(10)).await;
+        assert_eq!(started.elapsed(), Duration::from_secs(10));
     }
 }
