@@ -9229,6 +9229,16 @@ TASKS.md); переклади 35 локалей — машинні, без на�
   (дві копії одного exe): `0.0.0.0:0` — без запиту, `0.0.0.0:31337` — запит. Виправлено на порт від ОС (`a2d2a83`;
   Windows і Linux рандомізують ефемерний порт — RFC 5452 §9.2). Повторно на release.yml 51461488461 (`032b2cc`): ті самі
   A/SRV/PTR через DoH (35–242 мс), запиту немає, нових правил «Query User» немає. Тестові правила-блоки з досліду видалено.
+- [x] T-305 батч 5 — серверний рантайм (2026-12-24, гілка `t305-port53`, `c76dbf2`, `9c173ef`, `af029a2`, `0407ecc`,
+  `e2b79d3`, `d92212c`, `908b4ef`, `20d717f`): збірка під Linux (`keyring` лише Windows, `key_store` → `Unavailable`,
+  `instance` через `File::try_lock`, `trust_store` → `Unsupported`), CI-джоб `linux`; фіча `server` (ніхто не вмикає):
+  `--supervised --data-dir`, stderr-лог, без watchdog/прапорців, SIGTERM → 0; ключі з `$CREDENTIALS_DIRECTORY`, TLS-ключ
+  у пам'яті; CLI `config check`/`status`/`consent` лише через працюючу службу. Рев'ю advisor: застарілий
+  `startup-error.json` у supervised, `delete_secret` мовчки «видаляв» credential — виправлено (`d92212c`); CLI не бере
+  замок і не пише в теку. Ubuntu CI (`20d717f`): SERVFAIL до згоди → `consent grant --yes` → `0.0.0.0` → SIGTERM →
+  рестарт відновлює запис журналу; `HOME`/робоча тека порожні. Не зроблено: згода при зупиненій службі, `selftest`
+  (T-310), opus-рев'ю секретів/credentials (нічна автономна робота — пропуск). На `main` того ж дня `7a8736a`
+  (serde_json, maxminddb, tao 0.37.3): на VM трей і watcher стартують, майстер згоди відкривається.
 - [x] T-305 батч 3a — VM (2026-11-28, PakkoW10, release.yml 46152559188 на `7002280`, test-signed MSIX, чисте
   встановлення → майстер згоди й сертифіката): RA=1 у всіх відповідях; QDCOUNT=2 і 65535 лише заголовком → 200 FORMERR
   (12 байт), 11 байт → 400, NOTIFY → NOTIMP; `localhost`/`app.localhost` → 127.0.0.1/::1; `.local`, `home.arpa`,
