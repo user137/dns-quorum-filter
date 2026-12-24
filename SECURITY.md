@@ -131,6 +131,16 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   `localhost`/`invalid`/`onion`. Replies: random ID, an OS-chosen (randomised ephemeral) source port on a connected socket, the
   question must match, AD is cleared; 64 forwards in flight at most, 4 s each. Neither the suffixes nor the
   server appear in errors or logs.
+- **Server edition, supervised mode (T-305 batch 5, unreleased)** — only in a build with the `server` cargo
+  feature, which no workspace crate or release workflow enables: a desktop build refuses `--supervised`/
+  `--data-dir` (exit 64), and siblings are spawned with no arguments (test). Until 5b `/admin/*` has no
+  authentication, so every local account can drive it — the reason no server artifact is published. Off
+  Windows there is no OS secret store: keys are read only from systemd credentials in an absolute
+  `$CREDENTIALS_DIRECTORY` (≤ 4096 bytes each, never written or deleted by us — a delete of a present one is an
+  error), the TLS key stays in memory, and `trust_store` returns `Unsupported` without spawning anything. The
+  CLI (`status`, `consent`) only talks to the running service over the cert-pinned admin channel with a 10 s
+  limit; it creates no file and takes no lock in the data directory, so running it as root leaves nothing the
+  service account can't open.
 - **Browser silent DoH-fallback** — open, not fully closed: if `dnsqb-service` errors or times out,
   the browser may silently fall back to system DNS, bypassing quorum entirely with no built-in
   mitigation in the current design (SPEC.md, Відкриті питання, п.10).

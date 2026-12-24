@@ -156,7 +156,8 @@ TASKS-DONE.md, never here.
 - **Server edition, supervised mode (T-305 batch 5, not released)** — `/admin/*` has no
   authentication yet (5b), so no server artifact is published. Off Windows the TLS key is per-run:
   `cert.pem` changes on every start. Only SIGTERM/SIGINT stop it — no Windows SCM stop (7b). Linux is
-  checked only in CI (no Linux VM yet, T-309).
+  checked only in CI (no Linux VM yet, T-309). Consent can be given or withdrawn only while the service runs
+  (`consent grant` against a stopped one exits 2); no `selftest` yet (T-310).
 - **Bootstrap addresses are hard-coded (T-305 batch 3a)** — with the plain-DNS listener on, the
   baseline hosts are reached only at `PINNED_BASELINE`'s addresses (from the providers' docs,
   2026-11-28); a retired address is lost silently until `examples/bootstrap_probe` (release
