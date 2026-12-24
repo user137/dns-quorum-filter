@@ -98,10 +98,13 @@ where
     #[cfg(not(feature = "server"))]
     {
         for arg in args {
-            if arg == SUPERVISED {
+            // `--data-dir=/x` too: the flag is refused in every spelling.
+            let flag = arg.to_string_lossy();
+            let flag = flag.split_once('=').map_or(&*flag, |(name, _)| name);
+            if flag == SUPERVISED {
                 return Err(ArgsError::ServerEditionOnly(SUPERVISED));
             }
-            if arg == DATA_DIR {
+            if flag == DATA_DIR {
                 return Err(ArgsError::ServerEditionOnly(DATA_DIR));
             }
         }
@@ -214,7 +217,16 @@ mod tests {
             parse(&["--data-dir", "/var/lib/x"]),
             Err(ArgsError::ServerEditionOnly("--data-dir"))
         );
+        assert_eq!(
+            parse(&["--data-dir=/var/lib/x"]),
+            Err(ArgsError::ServerEditionOnly("--data-dir"))
+        );
+        assert_eq!(
+            parse(&["--supervised=yes"]),
+            Err(ArgsError::ServerEditionOnly("--supervised"))
+        );
         assert_eq!(parse(&["--whatever"]), Ok(RunMode::Desktop));
+        assert_eq!(parse(&["--data-directory"]), Ok(RunMode::Desktop));
     }
 
     #[cfg(feature = "server")]

@@ -304,6 +304,9 @@ pub async fn run(mode: RunMode) {
     await_final_flushes(persisters, FINAL_FLUSH_LIMIT).await;
 }
 
+/// Pause after a listener-level `accept` error (see `serve_until_shutdown`).
+const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(50);
+
 /// How long shutdown waits for the persisters' last write.
 const FINAL_FLUSH_LIMIT: Duration = Duration::from_secs(10);
 
@@ -1094,14 +1097,30 @@ async fn serve_until_shutdown(
     let mut shutdown_rx = state.shutdown_handle();
     let graceful = GracefulShutdown::new();
     let handshake_warn = Arc::new(parking_lot::Mutex::new(WarnThrottle::default()));
+    let mut accept_warn = WarnThrottle::default();
 
     loop {
         tokio::select! {
             accepted = listener.accept() => {
                 let (stream, _peer) = match accepted {
                     Ok(accepted) => accepted,
+                    // A peer that reset before we accepted is its own
+                    // problem; only a listener-level error backs off.
+                    Err(err) if matches!(
+                        err.kind(),
+                        std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+                    ) => continue,
+                    // EMFILE/ENFILE (out of descriptors — Linux's default
+                    // soft limit, 1024, is below the connection ceiling)
+                    // fails every accept at once: without the pause this is
+                    // a hot loop flooding the log.
                     Err(err) => {
-                        tracing::warn!("failed to accept a connection: {err}");
+                        if let Some(suppressed) = accept_warn.admit(Instant::now()) {
+                            tracing::warn!(
+                                "failed to accept a connection: {err} ({suppressed} more suppressed)"
+                            );
+                        }
+                        tokio::time::sleep(ACCEPT_ERROR_BACKOFF).await;
                         continue;
                     }
                 };

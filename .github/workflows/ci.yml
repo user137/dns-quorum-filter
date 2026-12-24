@@ -54,6 +54,8 @@ jobs:
       # has its own job; `admin_client` (T-201 — AdminClient ↔ serve() over
       # real TLS) is named explicitly here.
       - run: cargo test --test admin_client -p dnsqb-service --locked
+      # T-305 batch 5: the server edition's parser/CLI/help tests on Windows too.
+      - run: cargo test -p dnsqb-service --lib --features server --locked
 
   # T-151 Батч 5.4: behavioural smoke of /admin/ui's render functions against all
   # locale dictionaries (node vm + stubbed DOM, no browser). Catches what no Rust
@@ -112,6 +114,8 @@ jobs:
       - run: cargo clippy -p dnsqb-service --all-targets --features server --locked -- -D warnings
       - run: cargo test -p dnsqb-service --lib --bins --features server --locked
       - run: cargo test -p dnsqb-service --test supervised --features server --locked
+      - run: cargo test -p dnsqb-service --test admin_client --locked
+      - run: cargo test -p dnsqb-service --doc --locked
 
   conformance:
     runs-on: windows-latest

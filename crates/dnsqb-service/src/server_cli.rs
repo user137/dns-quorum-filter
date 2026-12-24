@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use crate::admin::{AdminClient, AdminStatusResponse, HeroStateView};
+use crate::admin::{AdminClient, AdminClientError, AdminStatusResponse, HeroStateView};
 use crate::config::{DomainSharingConsent, ResolverConfig};
 use crate::overrides::OverrideLists;
 
@@ -69,11 +69,27 @@ pub enum CliAction {
 /// Runs `command`; the process exit code.
 pub async fn run_cli(command: &CliCommand) -> ExitCode {
     let dir = command.data_dir.as_path();
-    if !dir.is_dir() {
-        return fail(
-            EXIT_UNREACHABLE,
-            &format!("no data directory at {}", dir.display()),
-        );
+    match std::fs::metadata(dir) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => {
+            return fail(
+                EXIT_UNREACHABLE,
+                &format!("{} is not a directory", dir.display()),
+            )
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return fail(
+                EXIT_UNREACHABLE,
+                &format!("no data directory at {}", dir.display()),
+            )
+        }
+        // EACCES and the like: say so, not "missing".
+        Err(err) => {
+            return fail(
+                EXIT_UNREACHABLE,
+                &format!("cannot open {}: {err}", dir.display()),
+            )
+        }
     }
     match command.action {
         CliAction::ConfigCheck => config_check(dir),
@@ -136,10 +152,18 @@ fn client(dir: &Path) -> Result<AdminClient, ExitCode> {
         Err(err) => return Err(fail(EXIT_NEGATIVE, &format!("resolver_config.toml: {err}"))),
     };
     AdminClient::new(dir, port).map_err(|err| {
-        fail(
-            EXIT_UNREACHABLE,
-            &format!("the service is not running here (no usable cert.pem: {err})"),
-        )
+        let why = match &err {
+            AdminClientError::CertRead(io) if io.kind() == std::io::ErrorKind::NotFound => {
+                String::from("the service has not run here (no cert.pem)")
+            }
+            AdminClientError::CertRead(io) => {
+                format!("cannot read cert.pem ({io}); run as the service's account or root")
+            }
+            AdminClientError::ClientBuild(_) | AdminClientError::Request(_) => {
+                format!("cert.pem is not usable: {err}")
+            }
+        };
+        fail(EXIT_UNREACHABLE, &why)
     })
 }
 
@@ -204,7 +228,10 @@ fn is_protected(state: HeroStateView) -> bool {
 }
 
 async fn consent_show(dir: &Path) -> ExitCode {
-    say(&consent_text());
+    match consent_text() {
+        Ok(text) => say(&text),
+        Err(code) => return code,
+    }
     match client(dir) {
         Ok(client) => match fetch_status(&client).await {
             Ok(status) => {
@@ -225,8 +252,14 @@ async fn consent_set(dir: &Path, grant: bool, confirmed: bool) -> ExitCode {
         Ok(client) => client,
         Err(code) => return code,
     };
-    if !confirmed && !ask_yes(&consent_text()) {
-        return fail(EXIT_NEGATIVE, "consent not given");
+    if !confirmed {
+        let text = match consent_text() {
+            Ok(text) => text,
+            Err(code) => return code,
+        };
+        if !ask_yes(&text) {
+            return fail(EXIT_NEGATIVE, "consent not given");
+        }
     }
     let status = match tokio::time::timeout(SERVICE_TIMEOUT, client.set_consent(grant)).await {
         Ok(Ok(status)) => status,
@@ -240,7 +273,10 @@ async fn consent_set(dir: &Path, grant: bool, confirmed: bool) -> ExitCode {
         Ok(Err(err)) => {
             return fail(
                 EXIT_UNREACHABLE,
-                &format!("the service does not answer: {err}"),
+                &format!(
+                    "the request failed ({err}); the change may or may not have been made, \
+                     check with `consent show`"
+                ),
             )
         }
     };
@@ -268,16 +304,16 @@ async fn consent_set(dir: &Path, grant: bool, confirmed: bool) -> ExitCode {
 }
 
 /// The same words the settings page shows (English), and the policy link.
-fn consent_text() -> String {
-    let detail = crate::admin_ui::i18n_dict("en")
+/// Missing text is a failure: consent is never asked for without it.
+fn consent_text() -> Result<String, ExitCode> {
+    crate::admin_ui::i18n_dict("en")
         .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())
         .and_then(|dict| {
             dict.get("hero.CONSENT_REQUIRED.detail")
                 .and_then(serde_json::Value::as_str)
-                .map(str::to_owned)
+                .map(|detail| format!("{detail}\n\nPrivacy policy: {PRIVACY_POLICY_URL}"))
         })
-        .unwrap_or_default();
-    format!("{detail}\n\nPrivacy policy: {PRIVACY_POLICY_URL}")
+        .ok_or_else(|| fail(EXIT_NEGATIVE, "the consent text is missing from this build"))
 }
 
 /// `yes` typed on a terminal. Anything else — no terminal, end of input, a
@@ -336,7 +372,9 @@ mod tests {
 
     #[test]
     fn the_consent_text_is_the_settings_page_text_with_the_policy_link() {
-        let text = consent_text();
+        let Ok(text) = consent_text() else {
+            panic!("consent text");
+        };
         assert!(text.contains("unfiltered reference DNS"), "{text}");
         assert!(text.contains("/privacy.html"), "{text}");
     }
