@@ -327,7 +327,10 @@ async fn consent_then_filtering_then_restart_keeps_the_log() {
     match &status {
         Ok(output) => {
             let text = String::from_utf8_lossy(&output.stdout);
-            assert!(text.contains("\"GIVEN\""), "{text}");
+            assert!(
+                text.contains("\"domain_sharing_consent\": \"given\""),
+                "{text}"
+            );
         }
         Err(err) => panic!("status: {err}"),
     }
