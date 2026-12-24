@@ -332,10 +332,11 @@ impl LocalForwarder {
         let deadline = Instant::now() + self.timeout;
         let expected = Expected { id, question };
         let result = match udp_exchange(server, &wire, &expected, deadline).await {
-            Ok(reply) if reply.metadata.truncation => {
+            Ok(Udp::Reply(reply)) if !reply.metadata.truncation => Ok(reply),
+            Ok(Udp::Reply(_) | Udp::TooLarge) => {
                 tcp_exchange(server, &wire, &expected, deadline).await
             }
-            other => other,
+            Err(err) => Err(err),
         };
         match result {
             Ok(reply) => Some(reply),
@@ -399,14 +400,34 @@ fn forward_query(id: u16, question: Query, checking_disabled: bool, dnssec_ok: b
     message
 }
 
+/// How a UDP exchange ended, short of an error.
+enum Udp {
+    Reply(Message),
+    /// Windows' WSAEMSGSIZE: a datagram larger than the buffer (the server
+    /// ignored our payload size). TCP has no such limit.
+    TooLarge,
+}
+
+/// An error a connected UDP socket reports for one ICMP message, not for
+/// the socket: port unreachable (`ECONNREFUSED` on Linux, WSAECONNRESET
+/// 10054 on Windows). Anyone on the LAN can send one, so it must not end
+/// the exchange.
+fn is_icmp_error(err: &io::Error) -> bool {
+    matches!(
+        err.kind(),
+        io::ErrorKind::ConnectionRefused | io::ErrorKind::ConnectionReset
+    ) || err.raw_os_error() == Some(10054)
+}
+
 /// UDP: send, wait; resend once after [`UDP_RESEND_AFTER`] or halfway to the
-/// deadline, whichever is sooner. A datagram that doesn't match is skipped.
+/// deadline, whichever is sooner. A datagram that doesn't match, and an
+/// ICMP error, are skipped.
 async fn udp_exchange(
     server: SocketAddr,
     wire: &[u8],
     expected: &Expected,
     deadline: Instant,
-) -> io::Result<Message> {
+) -> io::Result<Udp> {
     let socket = bind_udp(server)?;
     socket.connect(server).await?;
     socket.send(wire).await?;
@@ -419,12 +440,20 @@ async fn udp_exchange(
         match tokio::time::timeout_at(wake, socket.recv(&mut buf)).await {
             Ok(Ok(len)) => {
                 if let Some(reply) = buf.get(..len).and_then(|bytes| expected.accepts(bytes)) {
-                    return Ok(reply);
+                    return Ok(Udp::Reply(reply));
                 }
             }
+            Ok(Err(err)) if err.raw_os_error() == Some(10040) => return Ok(Udp::TooLarge),
+            Ok(Err(err)) if is_icmp_error(&err) => {}
             Ok(Err(err)) => return Err(err),
             Err(_) if !resent => {
-                socket.send(wire).await?;
+                // The ICMP error from an earlier send can make this send
+                // fail too; the deadline still decides.
+                match socket.send(wire).await {
+                    Ok(_) => {}
+                    Err(err) if is_icmp_error(&err) => {}
+                    Err(err) => return Err(err),
+                }
                 resent = true;
             }
             Err(_) => return Err(io::ErrorKind::TimedOut.into()),
@@ -793,6 +822,48 @@ pub(crate) mod tests {
             .answer(&client_query("dc1.corp.local.", RecordType::A))
             .await;
         assert_forwarded_answer(&reply);
+    }
+
+    // A port-unreachable (ICMP, possibly spoofed by anyone on the LAN)
+    // surfaces as a receive error on the connected socket; it must not end
+    // the exchange — the resend still reaches a server that is up by then.
+    #[tokio::test]
+    async fn a_port_unreachable_does_not_end_the_exchange() {
+        let addr = {
+            let Ok(probe) = UdpSocket::bind("127.0.0.1:0").await else {
+                panic!("probe bind");
+            };
+            let Ok(addr) = probe.local_addr() else {
+                panic!("probe addr");
+            };
+            addr
+        };
+        let forwarder = forwarder_at(addr, Duration::from_millis(800));
+        let query = client_query("dc1.corp.local.", RecordType::A);
+        let asked = tokio::spawn(async move { forwarder.answer(&query).await });
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        let Ok(server) = UdpSocket::bind(addr).await else {
+            panic!("server bind");
+        };
+        let mut buf = vec![0u8; 4096];
+        let Ok(Ok((len, from))) =
+            tokio::time::timeout(Duration::from_secs(2), server.recv_from(&mut buf)).await
+        else {
+            panic!("no resend reached the server");
+        };
+        let Ok(received) = decode_wire_message(&buf[..len]) else {
+            panic!("decode");
+        };
+        if let Err(err) = server
+            .send_to(&answer_for(&received, received.metadata.id), from)
+            .await
+        {
+            panic!("send: {err}");
+        }
+        match asked.await {
+            Ok(reply) => assert_forwarded_answer(&reply),
+            Err(err) => panic!("{err}"),
+        }
     }
 
     #[tokio::test]

@@ -152,7 +152,11 @@ TASKS-DONE.md, never here.
   names stop resolving on a domain PC. With port 53 on, a proxy host under a suffix is looked up
   through the LAN server on every connection (not cached), inside `reqwest`'s 500 ms connect timeout:
   a lost datagram (resend at 1 s) or a slow LAN server fails that one connection. A multi-label IDN public suffix is not
-  recognised as one. A custom DoH provider resolving to a LAN address is still refused.
+  recognised as one. A custom DoH provider resolving to a LAN address is still refused. The LAN server is
+  trusted: a CNAME it returns to a public name, with that name's address, reaches the client unfiltered. An
+  error reply without a question section is not accepted (the question must match), so such a server's
+  FORMERR/REFUSED becomes SERVFAIL after 4 s. The additional section (SRV glue) is not passed on. Each
+  `/admin/reset` starts a fresh 64-forward limit while older forwards finish.
 - **Server edition, supervised mode (T-305 batch 5, not released)** — `/admin/*` has no
   authentication yet (5b), so no server artifact is published. Off Windows the TLS key is per-run:
   `cert.pem` changes on every start. Only SIGTERM/SIGINT stop it — no Windows SCM stop (7b). Linux is
