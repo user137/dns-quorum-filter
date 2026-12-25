@@ -115,9 +115,45 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     fs::rename(&tmp, path)
 }
 
+/// [`write_atomic`] for a secret (T-305 batch 5b): on Unix the temp file is
+/// created 0600, so the content is never readable by others even for a moment
+/// and whatever the data directory's mode. A stale temp file from a crash is
+/// removed first, because `create_new` would not change its mode. Elsewhere
+/// the file takes the directory's ACL, as [`write_atomic`] does.
+///
+/// # Errors
+///
+/// As [`write_atomic`], plus a failure to remove a stale temp file.
+#[cfg_attr(not(feature = "server"), allow(dead_code))]
+pub(crate) fn write_private_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    match fs::remove_file(&tmp) {
+        Ok(()) => {}
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
+    }
+    {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+    }
+    fs::rename(&tmp, path)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{app_data_dir_hash, resolve_app_data_dir, write_atomic, PathsError};
+    use super::{
+        app_data_dir_hash, resolve_app_data_dir, write_atomic, write_private_atomic, PathsError,
+    };
     #[cfg(windows)]
     use std::ffi::OsString;
     use std::path::Path;
@@ -150,6 +186,40 @@ mod tests {
         assert_eq!(a, b, "case and a trailing separator must normalize away");
         assert_eq!(a.len(), 16, "8 bytes, hex-encoded");
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    // A stale temp file left by a crash (here world-readable) must not keep
+    // its mode or its content.
+    #[test]
+    fn a_private_write_replaces_a_stale_temp_file_and_is_owner_only() {
+        let Ok(dir) = tempfile::tempdir() else {
+            panic!("tempdir");
+        };
+        let target = dir.path().join("secret");
+        let stale = dir.path().join("secret.tmp");
+        if let Err(err) = std::fs::write(&stale, b"old") {
+            panic!("{err}");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Err(err) =
+                std::fs::set_permissions(&stale, std::fs::Permissions::from_mode(0o644))
+            {
+                panic!("{err}");
+            }
+        }
+        if let Err(err) = write_private_atomic(&target, b"new") {
+            panic!("{err}");
+        }
+        assert_eq!(std::fs::read(&target).ok().as_deref(), Some(&b"new"[..]));
+        assert!(!stale.exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&target).map(|m| m.permissions().mode() & 0o777);
+            assert_eq!(mode.ok(), Some(0o600));
+        }
     }
 
     #[test]

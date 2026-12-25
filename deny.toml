@@ -9,6 +9,9 @@
 # the real target platform stays the right fix - not something to remove
 # just because the dependency that first surfaced the need is gone.
 targets = ["x86_64-pc-windows-msvc"]
+# T-305 batch 5b: the server edition's dependencies (`argon2`) sit behind the
+# `server` feature; checking every feature keeps them inside the gate.
+all-features = true
 
 [advisories]
 db-path = "~/.cargo/advisory-db"

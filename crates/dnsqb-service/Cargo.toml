@@ -20,9 +20,12 @@ required-features = ["server"]
 # T-305 batch 5: the server edition's supervised mode (`--supervised
 # --data-dir`), SIGTERM handling and a console-subsystem release binary. No
 # workspace crate and no release workflow turns it on: the MSIX never has it.
-server = ["tokio/signal"]
+server = ["tokio/signal", "dep:argon2"]
 
 [dependencies]
+# T-305 batch 5b: the server edition's browser password (argon2id, RFC 9106).
+# Salt comes from our own `getrandom` call, so no `getrandom`/`rand_core` feature.
+argon2 = { version = "0.6.0", optional = true, default-features = false, features = ["alloc", "password-hash", "zeroize"] }
 base64 = "0.23.1"
 bytes = "1"
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }

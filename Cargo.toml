@@ -14,3 +14,11 @@ license = "Apache-2.0"
 # optimization, at the cost of a slower release compile.
 [profile.release]
 codegen-units = 1
+
+# T-305 batch 5b: one argon2id hash is 64 MiB and three passes; unoptimised it
+# takes seconds, which made the sign-in tests take minutes.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

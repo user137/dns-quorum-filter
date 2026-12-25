@@ -120,6 +120,8 @@
 //! not wired to any UI (T-52, no longer blocked on this task).
 
 mod admin;
+#[cfg(feature = "server")]
+mod admin_auth;
 mod admin_ui;
 mod admission;
 mod baseline_selector;
