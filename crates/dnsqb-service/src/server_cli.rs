@@ -162,8 +162,9 @@ fn config_check(dir: &Path) -> ExitCode {
         };
     let mut code = ExitCode::SUCCESS;
     if config_present {
-        match ResolverConfig::load(&config_path) {
-            Ok(_) => say("resolver_config.toml: ok"),
+        // The admin-port check runs where the server starts, not in `load`.
+        match ResolverConfig::load(&config_path).and_then(|config| config.check_admin_port()) {
+            Ok(()) => say("resolver_config.toml: ok"),
             Err(err) => {
                 say(&format!("resolver_config.toml: {err}"));
                 code = ExitCode::from(EXIT_NEGATIVE);
@@ -436,6 +437,14 @@ async fn setup_link(command: &CliCommand) -> ExitCode {
     };
     let mut link = match tokio::time::timeout(SERVICE_TIMEOUT, client.local_setup_link()).await {
         Ok(Ok(link)) => link,
+        Ok(Err(AdminClientError::Request(err)))
+            if err.status().is_some_and(|s| s.is_server_error()) =>
+        {
+            return fail(
+                EXIT_NEGATIVE,
+                "the service could not make a link (its log says why)",
+            )
+        }
         Ok(Err(err)) => {
             return fail(
                 EXIT_UNREACHABLE,
@@ -660,5 +669,10 @@ mod tests {
             panic!("{err}");
         }
         assert_eq!(config_check(dir.path()), ExitCode::SUCCESS);
+        let same = "port = 8443\n[admin]\nport = 8443\n";
+        if let Err(err) = std::fs::write(dir.path().join("resolver_config.toml"), same) {
+            panic!("{err}");
+        }
+        assert_eq!(config_check(dir.path()), ExitCode::from(1));
     }
 }

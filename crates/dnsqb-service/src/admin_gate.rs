@@ -1049,6 +1049,125 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_wait_after_failures_spares_the_setup_link() {
+        let (_dir, gate) = gate();
+        assert!(matches!(
+            gate.auth
+                .set_local(Zeroizing::new(PASSWORD.to_owned()), false)
+                .await,
+            crate::admin_auth::SetOutcome::Saved(None)
+        ));
+        for _ in 0..crate::admin_auth::FREE_FAILURES {
+            let wrong = json_post(
+                ADMIN_LOGIN_PATH,
+                &serde_json::json!({ "password": "wrong" }),
+                &[],
+            );
+            assert_eq!(status_of(wrong, &gate).await, StatusCode::UNAUTHORIZED);
+        }
+        let state = state_with(no_op_client());
+        let right = json_post(
+            ADMIN_LOGIN_PATH,
+            &serde_json::json!({ "password": PASSWORD }),
+            &[],
+        );
+        let response = match serve_admin(right, state, Arc::clone(&gate)).await {
+            Ok(response) => response,
+            Err(never) => match never {},
+        };
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        let retry = response
+            .headers()
+            .get(header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u64>().ok());
+        assert!(retry.is_some_and(|secs| secs >= 1), "{retry:?}");
+        let Ok(token) = gate.auth.issue_setup_token() else {
+            panic!("setup token");
+        };
+        let set = json_post(
+            ADMIN_SETUP_PATH,
+            &serde_json::json!({ "token": token.as_str(), "password": "another long enough passphrase" }),
+            &[],
+        );
+        assert_eq!(status_of(set, &gate).await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_password_change_keeps_only_the_new_session() {
+        let (_dir, gate) = gate();
+        assert!(matches!(
+            gate.auth
+                .set_local(Zeroizing::new(PASSWORD.to_owned()), false)
+                .await,
+            crate::admin_auth::SetOutcome::Saved(None)
+        ));
+        let mine = format!("Bearer {}", signed_in(&gate).await);
+        let other = format!("Bearer {}", signed_in(&gate).await);
+        let state = state_with(no_op_client());
+        let change = json_post(
+            ADMIN_PASSWORD_PATH,
+            &serde_json::json!({ "current": PASSWORD, "new": "another long enough passphrase" }),
+            &[("authorization", &mine)],
+        );
+        let response = match serve_admin(change, state, Arc::clone(&gate)).await {
+            Ok(response) => response,
+            Err(never) => match never {},
+        };
+        assert_eq!(response.status(), StatusCode::OK);
+        let fresh = format!(
+            "Bearer {}",
+            body_json(response).await["token"]
+                .as_str()
+                .unwrap_or_default()
+        );
+        for (bearer, expected) in [
+            (&fresh, StatusCode::OK),
+            (&mine, StatusCode::UNAUTHORIZED),
+            (&other, StatusCode::UNAUTHORIZED),
+        ] {
+            let req = request(
+                Method::GET,
+                "/admin/status",
+                &[("host", HOST), ("authorization", bearer)],
+            );
+            assert_eq!(status_of(req, &gate).await, expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_body_that_is_too_big_or_not_the_shape_is_refused() {
+        let (_dir, gate) = gate();
+        let big = "x".repeat(crate::dispatch::MAX_ADMIN_BODY_SIZE + 1);
+        let bodies = [
+            serde_json::json!({ "password": big }),
+            serde_json::json!({ "password": "x", "extra": 1 }),
+            serde_json::json!({ "pass": "x" }),
+            serde_json::json!("x"),
+        ];
+        for path in [ADMIN_LOGIN_PATH, ADMIN_SETUP_PATH] {
+            for body in &bodies {
+                let req = json_post(path, body, &[]);
+                assert_eq!(
+                    status_of(req, &gate).await,
+                    StatusCode::BAD_REQUEST,
+                    "{path} {body}"
+                );
+            }
+            let mut text = request(Method::POST, path, &[("host", HOST)]);
+            text.headers_mut().insert(
+                header::CONTENT_TYPE,
+                http::HeaderValue::from_static("text/plain"),
+            );
+            assert_eq!(
+                status_of(text, &gate).await,
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "{path}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn an_event_stream_ends_when_its_session_ends() {
         let (_dir, gate) = gate();
         assert!(matches!(

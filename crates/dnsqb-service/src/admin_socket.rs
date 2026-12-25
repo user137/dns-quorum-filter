@@ -108,7 +108,6 @@ pub(crate) fn bind(path: &Path) -> io::Result<AdminSocket> {
     })
 }
 
-/// Serves the socket until the service shuts down.
 /// What the socket's own routes need besides the sign-in state.
 #[derive(Debug, Clone)]
 pub(crate) struct SocketInfo {
@@ -118,6 +117,7 @@ pub(crate) struct SocketInfo {
     pub(crate) cert: PathBuf,
 }
 
+/// Serves the socket until the service shuts down.
 pub(crate) async fn serve<C>(
     socket: AdminSocket,
     state: Arc<AppState<C>>,

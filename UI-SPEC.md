@@ -426,7 +426,8 @@ Timeout-режим, Кеш, Списки виключень, Лог-фільтр
    `SetupRequest { token, password }` (токен із `#setup=`) → той самий `SessionResponse` / 400
    `PasswordRejected { problem: TOO_SHORT|TOO_LONG|COMMON }` / 401. `POST /admin/password`
    `PasswordChange { current, new }` → новий `SessionResponse`, інші сесії закрито / 403 на хибний поточний.
-   `POST /admin/session/extend` → `SessionResponse`; `POST /admin/logout` → 204. Без сесії — 401
+   `POST /admin/session/extend` → `{ idle_timeout_secs }` (той самий токен); `POST /admin/logout` → 204.
+   Хибний поточний пароль у `/admin/password` рахується до затримки, як і хибний вхід. Без сесії — 401
    `SignInRequired { reason: LOGIN_REQUIRED|NO_PASSWORD|PASSWORD_FILE_INVALID|WRONG_PASSWORD|SETUP_LINK_INVALID,
    hostname? }` + `WWW-Authenticate: Bearer`. Тіла — `deny_unknown_fields`. Екран входу — зріз 4.
 
