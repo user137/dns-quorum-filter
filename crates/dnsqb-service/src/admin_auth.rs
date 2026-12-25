@@ -255,7 +255,6 @@ struct SetupToken {
 }
 
 /// What `admin-auth` holds.
-#[derive(Debug)]
 enum Stored {
     /// No file: browser sign-in is off until a password is set locally.
     Unset,
@@ -288,7 +287,6 @@ pub(crate) enum SignInUnavailable {
     PasswordFileInvalid,
 }
 
-#[derive(Debug)]
 pub(crate) enum LoginOutcome {
     SignedIn(Zeroizing<String>),
     WrongPassword,
@@ -298,7 +296,6 @@ pub(crate) enum LoginOutcome {
     Failed(AuthError),
 }
 
-#[derive(Debug)]
 pub(crate) enum SetOutcome {
     /// Saved; every other session ended. Carries a new session when the
     /// change came from the browser.
@@ -314,6 +311,46 @@ pub(crate) enum SetOutcome {
     Failed(AuthError),
 }
 
+// Manual: the PHC hash and the session tokens must never reach a log.
+impl std::fmt::Debug for Stored {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Unset => "Unset",
+            Self::Set(_) => "Set(<hash>)",
+            Self::Invalid => "Invalid",
+        })
+    }
+}
+
+impl std::fmt::Debug for LoginOutcome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::SignedIn(_) => f.write_str("SignedIn(<token>)"),
+            Self::WrongPassword => f.write_str("WrongPassword"),
+            Self::Wait(wait) => f.debug_tuple("Wait").field(wait).finish(),
+            Self::Unavailable(why) => f.debug_tuple("Unavailable").field(why).finish(),
+            Self::Failed(err) => f.debug_tuple("Failed").field(err).finish(),
+        }
+    }
+}
+
+impl std::fmt::Debug for SetOutcome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Saved(token) => f.write_str(if token.is_some() {
+                "Saved(<token>)"
+            } else {
+                "Saved(None)"
+            }),
+            Self::Rejected(problem) => f.debug_tuple("Rejected").field(problem).finish(),
+            Self::NotAuthorized => f.write_str("NotAuthorized"),
+            Self::AlreadySet => f.write_str("AlreadySet"),
+            Self::Wait(wait) => f.debug_tuple("Wait").field(wait).finish(),
+            Self::Failed(err) => f.debug_tuple("Failed").field(err).finish(),
+        }
+    }
+}
+
 #[derive(Debug)]
 struct State {
     stored: Stored,
@@ -326,7 +363,7 @@ struct State {
 #[derive(Debug)]
 pub(crate) struct AdminAuth {
     file: PathBuf,
-    state: Mutex<State>,
+    state: Arc<Mutex<State>>,
     hashing: Arc<Semaphore>,
 }
 
@@ -411,12 +448,12 @@ impl AdminAuth {
         let stored = read_stored(&file);
         Self {
             file,
-            state: Mutex::new(State {
+            state: Arc::new(Mutex::new(State {
                 stored,
                 sessions: Sessions::default(),
                 throttle: Throttle::default(),
                 setup: None,
-            }),
+            })),
             hashing: Arc::new(Semaphore::new(1)),
         }
     }
@@ -457,45 +494,46 @@ impl AdminAuth {
     /// Browser sign-in. Waits and a running hash answer at once, without
     /// hashing, so wrong guesses never queue up 64 MiB jobs.
     pub(crate) async fn login(&self, password: Zeroizing<String>) -> LoginOutcome {
-        let stored = {
+        {
             let state = self.state.lock();
             if let Some(wait) = state.throttle.wait(Instant::now()) {
                 return LoginOutcome::Wait(wait);
             }
-            match &state.stored {
-                Stored::Set(phc) => phc.clone(),
-                Stored::Unset => return LoginOutcome::Unavailable(SignInUnavailable::NoPassword),
-                Stored::Invalid => {
-                    return LoginOutcome::Unavailable(SignInUnavailable::PasswordFileInvalid)
-                }
+            if let Err(why) = stored_phc(&state.stored) {
+                return LoginOutcome::Unavailable(why);
             }
-        };
+        }
         let Ok(permit) = Arc::clone(&self.hashing).try_acquire_owned() else {
             return LoginOutcome::Wait(FIRST_WAIT);
         };
-        let verified = tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            verify_blocking(&stored, &password)
+        let state = Arc::clone(&self.state);
+        self.exclusive(permit, move || {
+            // Read under the permit: a password change cannot land between
+            // this read and the session insert below.
+            let stored = match stored_phc(&state.lock().stored) {
+                Ok(phc) => phc,
+                Err(why) => return LoginOutcome::Unavailable(why),
+            };
+            match verify_blocking(&stored, &password) {
+                Ok(true) => {
+                    let token = match new_token() {
+                        Ok(token) => token,
+                        Err(err) => return LoginOutcome::Failed(err),
+                    };
+                    let mut state = state.lock();
+                    state.throttle.succeeded();
+                    state.sessions.insert(digest(&token), Instant::now());
+                    LoginOutcome::SignedIn(token)
+                }
+                Ok(false) => {
+                    state.lock().throttle.failed(Instant::now());
+                    LoginOutcome::WrongPassword
+                }
+                Err(err) => LoginOutcome::Failed(err),
+            }
         })
-        .await;
-        match verified {
-            Ok(Ok(true)) => {
-                let token = match new_token() {
-                    Ok(token) => token,
-                    Err(err) => return LoginOutcome::Failed(err),
-                };
-                let mut state = self.state.lock();
-                state.throttle.succeeded();
-                state.sessions.insert(digest(&token), Instant::now());
-                LoginOutcome::SignedIn(token)
-            }
-            Ok(Ok(false)) => {
-                self.state.lock().throttle.failed(Instant::now());
-                LoginOutcome::WrongPassword
-            }
-            Ok(Err(err)) => LoginOutcome::Failed(err),
-            Err(_) => LoginOutcome::Failed(AuthError::Task),
-        }
+        .await
+        .unwrap_or(LoginOutcome::Failed(AuthError::Task))
     }
 
     /// A new setup link token, replacing any earlier one. Local socket only.
@@ -516,13 +554,21 @@ impl AdminAuth {
         if let Err(problem) = check_new_password(&new) {
             return SetOutcome::Rejected(problem);
         }
-        if if_unset && matches!(self.state.lock().stored, Stored::Set(_)) {
-            return SetOutcome::AlreadySet;
-        }
         let Ok(permit) = Arc::clone(&self.hashing).acquire_owned().await else {
             return SetOutcome::Failed(AuthError::Task);
         };
-        self.store(new, permit, false).await
+        let state = Arc::clone(&self.state);
+        let file = self.file.clone();
+        self.exclusive(permit, move || {
+            // Checked under the permit: a save that finished while this call
+            // waited is a password that exists.
+            if if_unset && matches!(state.lock().stored, Stored::Set(_)) {
+                return SetOutcome::AlreadySet;
+            }
+            store_blocking(&state, &file, &new, false)
+        })
+        .await
+        .unwrap_or(SetOutcome::Failed(AuthError::Task))
     }
 
     /// Sets the password through a setup link and signs that browser in. The
@@ -533,7 +579,8 @@ impl AdminAuth {
         token: &str,
         new: Zeroizing<String>,
     ) -> SetOutcome {
-        if !self.setup_token_valid(token) {
+        let wanted = digest(token);
+        if !setup_token_valid(&mut self.state.lock(), &wanted) {
             return SetOutcome::NotAuthorized;
         }
         if let Err(problem) = check_new_password(&new) {
@@ -542,11 +589,18 @@ impl AdminAuth {
         let Ok(permit) = Arc::clone(&self.hashing).try_acquire_owned() else {
             return SetOutcome::Wait(FIRST_WAIT);
         };
-        let outcome = self.store(new, permit, true).await;
-        if matches!(outcome, SetOutcome::Saved(_)) {
-            self.state.lock().setup = None;
-        }
-        outcome
+        let state = Arc::clone(&self.state);
+        let file = self.file.clone();
+        self.exclusive(permit, move || {
+            // Again under the permit: a second request with the same link,
+            // queued behind the first, finds it used up.
+            if !setup_token_valid(&mut state.lock(), &wanted) {
+                return SetOutcome::NotAuthorized;
+            }
+            store_blocking(&state, &file, &new, true)
+        })
+        .await
+        .unwrap_or(SetOutcome::Failed(AuthError::Task))
     }
 
     /// Changes the password from a signed-in browser: the current password is
@@ -560,84 +614,110 @@ impl AdminAuth {
         if let Err(problem) = check_new_password(&new) {
             return SetOutcome::Rejected(problem);
         }
-        let stored = {
+        {
             let state = self.state.lock();
             if let Some(wait) = state.throttle.wait(Instant::now()) {
                 return SetOutcome::Wait(wait);
             }
-            match &state.stored {
-                Stored::Set(phc) => phc.clone(),
-                Stored::Unset | Stored::Invalid => return SetOutcome::NotAuthorized,
+            if stored_phc(&state.stored).is_err() {
+                return SetOutcome::NotAuthorized;
             }
-        };
+        }
         let Ok(permit) = Arc::clone(&self.hashing).try_acquire_owned() else {
             return SetOutcome::Wait(FIRST_WAIT);
         };
-        let verified =
-            tokio::task::spawn_blocking(move || verify_blocking(&stored, &current)).await;
-        match verified {
-            Ok(Ok(true)) => {}
-            Ok(Ok(false)) => {
-                self.state.lock().throttle.failed(Instant::now());
-                return SetOutcome::NotAuthorized;
-            }
-            Ok(Err(err)) => return SetOutcome::Failed(err),
-            Err(_) => return SetOutcome::Failed(AuthError::Task),
-        }
-        self.store(new, permit, true).await
-    }
-
-    fn setup_token_valid(&self, token: &str) -> bool {
-        let wanted = digest(token);
-        let mut state = self.state.lock();
-        match &state.setup {
-            Some(setup) if Instant::now() >= setup.expires => {
-                state.setup = None;
-                false
-            }
-            Some(setup) => setup.digest == wanted,
-            None => false,
-        }
-    }
-
-    /// Hashes, writes the file, then swaps the in-memory hash and ends every
-    /// session. A failed write changes nothing in memory.
-    async fn store(
-        &self,
-        new: Zeroizing<String>,
-        permit: tokio::sync::OwnedSemaphorePermit,
-        sign_in: bool,
-    ) -> SetOutcome {
+        let state = Arc::clone(&self.state);
         let file = self.file.clone();
-        let written = tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            let phc = hash_blocking(&new)?;
-            write_private_atomic(&file, format!("{phc}\n").as_bytes()).map_err(AuthError::Write)?;
-            Ok::<_, AuthError>(phc)
-        })
-        .await;
-        let phc = match written {
-            Ok(Ok(phc)) => phc,
-            Ok(Err(err)) => return SetOutcome::Failed(err),
-            Err(_) => return SetOutcome::Failed(AuthError::Task),
-        };
-        let token = if sign_in {
-            match new_token() {
-                Ok(token) => Some(token),
-                Err(err) => return SetOutcome::Failed(err),
+        self.exclusive(permit, move || {
+            let Ok(stored) = stored_phc(&state.lock().stored) else {
+                return SetOutcome::NotAuthorized;
+            };
+            match verify_blocking(&stored, &current) {
+                Ok(true) => store_blocking(&state, &file, &new, true),
+                Ok(false) => {
+                    state.lock().throttle.failed(Instant::now());
+                    SetOutcome::NotAuthorized
+                }
+                Err(err) => SetOutcome::Failed(err),
             }
-        } else {
-            None
-        };
-        let mut state = self.state.lock();
-        state.stored = Stored::Set(phc);
-        state.sessions.live.clear();
-        state.throttle.succeeded();
-        if let Some(token) = &token {
-            state.sessions.insert(digest(token), Instant::now());
-        }
-        SetOutcome::Saved(token)
+        })
+        .await
+        .unwrap_or(SetOutcome::Failed(AuthError::Task))
     }
+
+    /// Runs `work` on the blocking pool holding the hashing permit to the end.
+    /// A blocking task finishes even when the request that started it is
+    /// dropped (a closed tab, an HTTP/2 reset), so a verdict, a saved file and
+    /// the in-memory swap never come apart, and the permit bounds the running
+    /// hashes, not the waiting requests.
+    async fn exclusive<R, F>(
+        &self,
+        permit: tokio::sync::OwnedSemaphorePermit,
+        work: F,
+    ) -> Result<R, AuthError>
+    where
+        R: Send + 'static,
+        F: FnOnce() -> R + Send + 'static,
+    {
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            work()
+        })
+        .await
+        .map_err(|_| AuthError::Task)
+    }
+}
+
+/// The stored hash, or why the browser cannot sign in.
+fn stored_phc(stored: &Stored) -> Result<String, SignInUnavailable> {
+    match stored {
+        Stored::Set(phc) => Ok(phc.clone()),
+        Stored::Unset => Err(SignInUnavailable::NoPassword),
+        Stored::Invalid => Err(SignInUnavailable::PasswordFileInvalid),
+    }
+}
+
+fn setup_token_valid(state: &mut State, wanted: &TokenDigest) -> bool {
+    match &state.setup {
+        Some(setup) if Instant::now() >= setup.expires => {
+            state.setup = None;
+            false
+        }
+        Some(setup) => setup.digest == *wanted,
+        None => false,
+    }
+}
+
+/// Hashes, writes the file, then swaps the in-memory hash, ends every session
+/// and voids any setup link. The session token is made before the write, so
+/// nothing can fail between the file and memory. A failed write changes
+/// nothing. Runs under the hashing permit (see [`AdminAuth::exclusive`]).
+fn store_blocking(state: &Mutex<State>, file: &Path, new: &str, sign_in: bool) -> SetOutcome {
+    let token = if sign_in {
+        match new_token() {
+            Ok(token) => Some(token),
+            Err(err) => return SetOutcome::Failed(err),
+        }
+    } else {
+        None
+    };
+    let phc = match hash_blocking(new) {
+        Ok(phc) => phc,
+        Err(err) => return SetOutcome::Failed(err),
+    };
+    if let Err(err) = write_private_atomic(file, format!("{phc}\n").as_bytes()) {
+        return SetOutcome::Failed(AuthError::Write(err));
+    }
+    let mut state = state.lock();
+    state.stored = Stored::Set(phc);
+    state.sessions.live.clear();
+    // A link made before this password must not replace it later.
+    state.setup = None;
+    state.throttle.succeeded();
+    if let Some(token) = &token {
+        state.sessions.insert(digest(token), Instant::now());
+    }
+    SetOutcome::Saved(token)
 }
 
 #[cfg(test)]
@@ -976,5 +1056,97 @@ mod tests {
             SetOutcome::Failed(super::AuthError::Write(_))
         ));
         signed_in(auth.login(pw(GOOD)).await);
+    }
+    // A request dropped mid-change (a closed tab, an HTTP/2 reset) still
+    // finishes the change: file, in-memory hash and sessions never disagree.
+    #[tokio::test]
+    async fn a_dropped_change_still_finishes_and_ends_the_other_sessions() {
+        let dir = temp();
+        let auth = with_password(dir.path()).await;
+        let other = signed_in(auth.login(pw(GOOD)).await);
+        // Polled at least once, then dropped long before argon2 is done.
+        let _ =
+            tokio::time::timeout(Duration::from_millis(1), auth.change(pw(GOOD), pw(OTHER))).await;
+        match std::sync::Arc::clone(&auth.hashing).acquire_owned().await {
+            Ok(permit) => drop(permit),
+            Err(err) => panic!("{err}"),
+        }
+        assert!(
+            auth.session(&other, false).is_none(),
+            "the other session ended"
+        );
+        assert!(matches!(
+            auth.login(pw(GOOD)).await,
+            LoginOutcome::WrongPassword
+        ));
+        signed_in(auth.login(pw(OTHER)).await);
+        let restarted = AdminAuth::load(dir.path());
+        signed_in(restarted.login(pw(OTHER)).await);
+    }
+
+    #[tokio::test]
+    async fn a_new_password_voids_an_earlier_setup_link() {
+        let dir = temp();
+        let auth = with_password(dir.path()).await;
+        let token = match auth.issue_setup_token() {
+            Ok(token) => token,
+            Err(err) => panic!("{err:?}"),
+        };
+        assert!(matches!(
+            auth.set_local(pw(OTHER), false).await,
+            SetOutcome::Saved(None)
+        ));
+        assert!(matches!(
+            auth.set_with_setup_token(&token, pw(GOOD)).await,
+            SetOutcome::NotAuthorized
+        ));
+    }
+
+    // `--if-unset` is decided once the call holds the hashing slot: a save
+    // that finished while it waited is a password that exists.
+    #[tokio::test]
+    async fn if_unset_sees_a_password_saved_while_it_waited() {
+        let dir = temp();
+        let auth = std::sync::Arc::new(AdminAuth::load(dir.path()));
+        let held = match std::sync::Arc::clone(&auth.hashing).try_acquire_owned() {
+            Ok(permit) => permit,
+            Err(err) => panic!("{err}"),
+        };
+        let queued = {
+            let auth = std::sync::Arc::clone(&auth);
+            tokio::spawn(async move { auth.set_local(pw(OTHER), true).await })
+        };
+        tokio::task::yield_now().await;
+        let phc = match super::hash_blocking(GOOD) {
+            Ok(phc) => phc,
+            Err(err) => panic!("{err:?}"),
+        };
+        auth.state.lock().stored = Stored::Set(phc);
+        drop(held);
+        match queued.await {
+            Ok(SetOutcome::AlreadySet) => {}
+            Ok(other) => panic!("expected AlreadySet, got {other:?}"),
+            Err(err) => panic!("{err}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn debug_output_never_shows_a_token_or_the_hash() {
+        let dir = temp();
+        let auth = with_password(dir.path()).await;
+        let token = signed_in(auth.login(pw(GOOD)).await);
+        let stored = std::fs::read_to_string(dir.path().join(AUTH_FILE)).unwrap_or_default();
+        let phc = stored.trim();
+        assert!(!phc.is_empty());
+        let shown = [
+            format!("{:?}", LoginOutcome::SignedIn(token.clone())),
+            format!("{:?}", SetOutcome::Saved(Some(token.clone()))),
+            format!("{:?}", Stored::Set(phc.to_owned())),
+            format!("{auth:?}"),
+        ];
+        for text in &shown {
+            assert!(!text.contains(token.as_str()), "{text}");
+            assert!(!text.contains(phc), "{text}");
+        }
     }
 }
