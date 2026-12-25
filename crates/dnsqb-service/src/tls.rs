@@ -209,6 +209,12 @@ pub fn load_or_generate_server_config(dir: &Path) -> Result<ServerConfig, TlsErr
         tracing::warn!("legacy key.pem migration failed, will regenerate if needed: {err}");
     }
 
+    // Off Windows the key is an operator-visible file: one that cannot be read
+    // or is not our format stops startup and is left alone, never silently
+    // replaced along with the certificate it pins (DECISIONS.md 2026-12-25
+    // accepts replacing a mismatched key only).
+    #[cfg(not(windows))]
+    key_store::load_tls_key(dir)?;
     let existing_files_present = dir.join("cert.pem").exists()
         && key_store::load_tls_key(dir).is_ok_and(|stored| stored.is_some());
     let load_result = load_server_config_from_dir(dir);
@@ -285,6 +291,34 @@ mod tests {
         fn drop(&mut self) {
             let _ = key_store::delete_secret(&self.entry);
         }
+    }
+
+    // An unparsable key file stops startup and neither file is touched: only
+    // a readable key that does not match `cert.pem` is replaced.
+    #[cfg(not(windows))]
+    #[test]
+    fn off_windows_an_invalid_key_file_stops_startup_and_keeps_both_files() {
+        let Ok(dir) = tempfile::tempdir() else {
+            panic!("tempdir");
+        };
+        if let Err(err) = super::load_or_generate_server_config(dir.path()) {
+            panic!("first run: {err}");
+        }
+        let key_path = dir.path().join(crate::key_store::TLS_KEY_FILE);
+        let cert_path = dir.path().join("cert.pem");
+        if let Err(err) = std::fs::write(&key_path, b"not a key") {
+            panic!("write: {err}");
+        }
+        let cert_before = std::fs::read(&cert_path).unwrap_or_default();
+        assert!(matches!(
+            super::load_or_generate_server_config(dir.path()),
+            Err(TlsError::KeyStore(_))
+        ));
+        assert_eq!(
+            std::fs::read(&key_path).ok().as_deref(),
+            Some(&b"not a key"[..])
+        );
+        assert_eq!(std::fs::read(&cert_path).unwrap_or_default(), cert_before);
     }
 
     // T-305 batch 5b: off Windows the key is a file in the data directory, so

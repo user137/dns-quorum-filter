@@ -140,11 +140,14 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   must agree, no userinfo, one header), for a write an absent or exactly same-origin `Origin` (`null` refused),
   then a Bearer session (argon2id password; 15 min idle / 8 h; only a write extends it; an event stream ends
   within 10 s of its session). The browser setup link (`admin setup-link`) is issued only over the 0600 Unix
-  socket, printed to the terminal, valid 10 minutes, consumed only once a password is saved, never logged. Off
+  socket, printed to the terminal, valid 10 minutes, consumed only once a password is saved, voided by any password
+  save, never logged. Hashing, the file write and the in-memory swap finish together even if the request is dropped,
+  and every answer on the admin port is `Cache-Control: no-store`. Off
   Windows there is no OS secret store: keys are read only from systemd credentials in an absolute
   `$CREDENTIALS_DIRECTORY` (≤ 4096 bytes each, never written or deleted by us — a delete of a present one is an
   error), the TLS key is `tls-key.pem` in the data directory (PKCS#8 PEM, written owner-only 0600 through a
-  temporary file; readable by others → a warning; one that doesn't fit `cert.pem` → a new pair), and `trust_store` returns `Unsupported` without spawning anything. The
+  temporary file; readable by others → a warning; one that doesn't fit `cert.pem` → a new pair; unreadable or not PKCS#8 →
+  startup fails and neither file is touched), and `trust_store` returns `Unsupported` without spawning anything. The
   CLI only talks to the running service over the Unix admin socket with a 10 s limit (no CLI channel off
   Unix until 7b); it creates no file and takes no lock in the data directory, so running it as root leaves nothing the
   service account can't open. A new data directory is 0700 and the instance lock 0600 (a readable lock lets
