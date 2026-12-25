@@ -114,41 +114,41 @@ where
     let gate = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     let mut shutdown = state.shutdown_handle();
     loop {
-        tokio::select! {
-            accepted = socket.listener.accept() => {
-                let stream = match accepted {
-                    Ok((stream, _)) => stream,
-                    Err(err) => {
-                        tracing::warn!("admin socket accept failed: {err}");
-                        tokio::time::sleep(ACCEPT_ERROR_BACKOFF).await;
-                        continue;
-                    }
-                };
-                // Waiting for a slot here would also hold off shutdown.
-                let Ok(permit) = Arc::clone(&gate).try_acquire_owned() else {
-                    tracing::warn!("admin socket: {MAX_CONNECTIONS} connections open, one refused");
-                    continue;
-                };
-                let uid = stream.peer_cred().ok().map(|cred| cred.uid());
-                let state = Arc::clone(&state);
-                let auth = Arc::clone(&auth);
-                tokio::spawn(async move {
-                    let _permit = permit;
-                    let service = service_fn(move |req| {
-                        route(req, Arc::clone(&state), Arc::clone(&auth), uid)
-                    });
-                    let served = hyper::server::conn::http1::Builder::new()
-                        .timer(TokioTimer::new())
-                        .header_read_timeout(HEADER_READ_TIMEOUT)
-                        .serve_connection(TokioIo::new(stream), service)
-                        .await;
-                    if let Err(err) = served {
-                        tracing::debug!("admin socket connection ended: {err}");
-                    }
-                });
-            }
+        // The select only picks; handling happens after it, so the watch
+        // guard it may hold is gone before the next `.await` (not `Send`).
+        let accepted = tokio::select! {
+            accepted = socket.listener.accept() => accepted,
             _ = shutdown.wait_for(|stop| *stop) => return,
-        }
+        };
+        let stream = match accepted {
+            Ok((stream, _)) => stream,
+            Err(err) => {
+                tracing::warn!("admin socket accept failed: {err}");
+                tokio::time::sleep(ACCEPT_ERROR_BACKOFF).await;
+                continue;
+            }
+        };
+        // Waiting for a slot here would also hold off shutdown.
+        let Ok(permit) = Arc::clone(&gate).try_acquire_owned() else {
+            tracing::warn!("admin socket: {MAX_CONNECTIONS} connections open, one refused");
+            continue;
+        };
+        let uid = stream.peer_cred().ok().map(|cred| cred.uid());
+        let state = Arc::clone(&state);
+        let auth = Arc::clone(&auth);
+        tokio::spawn(async move {
+            let _permit = permit;
+            let service =
+                service_fn(move |req| route(req, Arc::clone(&state), Arc::clone(&auth), uid));
+            let served = hyper::server::conn::http1::Builder::new()
+                .timer(TokioTimer::new())
+                .header_read_timeout(HEADER_READ_TIMEOUT)
+                .serve_connection(TokioIo::new(stream), service)
+                .await;
+            if let Err(err) = served {
+                tracing::debug!("admin socket connection ended: {err}");
+            }
+        });
     }
 }
 
