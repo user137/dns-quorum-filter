@@ -288,6 +288,22 @@ pub(crate) fn migration_action(store_has_key: bool, legacy_pem_present: bool) ->
     }
 }
 
+/// `AB:CD:..` SHA-256 of the PEM certificate at `path`'s DER, as browsers
+/// show it (T-305 batches 5b and 6). `None` if it can't be read or parsed.
+#[cfg(feature = "server")]
+pub(crate) fn sha256_fingerprint(path: &Path) -> Option<String> {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::CertificateDer;
+    use sha2::{Digest, Sha256};
+    let pem = std::fs::read(path).ok()?;
+    let der = CertificateDer::from_pem_slice(&pem).ok()?;
+    let hex: Vec<String> = Sha256::digest(der.as_ref())
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect();
+    Some(hex.join(":"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::generate_self_signed_cert;

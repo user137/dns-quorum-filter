@@ -169,9 +169,10 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
 ## Hard constraints (see SPEC.md §"Наскрізні вимоги" for the full list)
 
 - Desktop edition listens only on loopback (`127.0.0.1`, and `::1` for plain DNS on port 53, T-305) — never
-  `0.0.0.0`. A network bind exists only in the server edition (enabled by a command-line flag, never by a config
-  field), and only with a mandatory source ACL of private prefixes, dropped silently on deny, per-source rate
-  limits, ANY/AXFR refused — never an open resolver (amplification). `/admin/*` stays loopback-only on servers
+  `0.0.0.0`. A network bind exists only in the server edition and needs both the command-line flag
+  (`--supervised`) and a `[lan]` table — a config field alone never binds, and the desktop build refuses the table —
+  and only with a mandatory source ACL of private prefixes, dropped silently on deny, per-source rate limits, ANY
+  answered minimally (RFC 8482) and AXFR/IXFR refused — never an open resolver (amplification). `/admin/*` stays loopback-only on servers
   too, behind server-mode admin authentication: the CLI authenticates by OS identity (Unix socket / named pipe),
   the browser by an app-own argon2id password with a `Host`/`Origin` check — never the OS account password
   (DECISIONS.md 2026-11-28). This separates admins from other local accounts only; root/SYSTEM and code running

@@ -365,6 +365,11 @@ pub struct AdminStatusResponse {
     /// the desktop one.
     #[serde(default)]
     pub edition: EditionView,
+    /// T-305 batch 6 — the server edition's TLS certificate as `AB:CD:..`
+    /// SHA-256 (what a browser shows), for `dnsqb-service status`; `None` on
+    /// the desktop or when `cert.pem` could not be read at start.
+    #[serde(default)]
+    pub cert_sha256: Option<String>,
     /// T-204 (finding 3-B) — the `/admin/ui` protection-hero state, computed
     /// server-side by [`compute_hero_state`] so its priority ladder is
     /// Rust-tested. `main.js` renders it; it does not re-derive the ordering.

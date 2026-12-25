@@ -289,6 +289,9 @@ async fn status(command: &CliCommand, json: bool) -> ExitCode {
             wire_name(&status.domain_sharing_consent)
         ));
         say(&format!("DoH: https://127.0.0.1:{}/dns-query", status.port));
+        if let Some(fingerprint) = &status.cert_sha256 {
+            say(&format!("certificate SHA-256: {fingerprint}"));
+        }
         say(&format!("port 53: {}", wire_name(&status.plain_dns.state)));
         if let Some(lan) = &status.plain_dns.lan {
             say(&format!(

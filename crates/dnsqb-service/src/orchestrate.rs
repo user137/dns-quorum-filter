@@ -236,6 +236,7 @@ pub async fn run(mode: RunMode) {
         persist,
     ));
     state.set_server_edition(supervised);
+    record_cert_fingerprint(&mode, &state);
 
     // T-97: seed the cache from `cache.enc` before the listener accepts
     // traffic, then start its persister (no-op when `persist_cache` is off).
@@ -364,6 +365,24 @@ async fn bind_doh_listener(app_data: Option<&Path>, port: u16) -> tokio::net::Tc
         }
     }
 }
+
+/// T-305 batch 6: the supervised service's certificate fingerprint, read
+/// once from the `cert.pem` it serves, for `status`.
+#[cfg(feature = "server")]
+fn record_cert_fingerprint(mode: &RunMode, state: &AppState<ReqwestDohClient>) {
+    let RunMode::Supervised(options) = mode else {
+        return;
+    };
+    if let Some(fingerprint) = crate::cert::sha256_fingerprint(&options.data_dir().join("cert.pem"))
+    {
+        state.set_cert_sha256(fingerprint);
+    } else {
+        tracing::warn!("cert.pem could not be read; status shows no fingerprint");
+    }
+}
+
+#[cfg(not(feature = "server"))]
+fn record_cert_fingerprint(_mode: &RunMode, _state: &AppState<ReqwestDohClient>) {}
 
 /// No LAN listeners without the `server` feature.
 #[cfg(not(feature = "server"))]

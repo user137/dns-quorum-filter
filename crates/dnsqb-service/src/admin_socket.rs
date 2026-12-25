@@ -312,7 +312,7 @@ fn setup_link(auth: &AdminAuth, info: &SocketInfo) -> Response<Full<Bytes>> {
         token: token.to_string(),
         admin_port: info.admin_port,
         expires_in_secs: SETUP_TOKEN_LIFETIME.as_secs(),
-        cert_sha256: cert_fingerprint(&info.cert),
+        cert_sha256: crate::cert::sha256_fingerprint(&info.cert),
     });
     response.headers_mut().insert(
         header::CACHE_CONTROL,
@@ -321,23 +321,10 @@ fn setup_link(auth: &AdminAuth, info: &SocketInfo) -> Response<Full<Bytes>> {
     response
 }
 
-/// `AB:CD:..` SHA-256 of the certificate's DER, as browsers show it.
-fn cert_fingerprint(path: &Path) -> Option<String> {
-    use rustls::pki_types::pem::PemObject;
-    use rustls::pki_types::CertificateDer;
-    use sha2::{Digest, Sha256};
-    let pem = std::fs::read(path).ok()?;
-    let der = CertificateDer::from_pem_slice(&pem).ok()?;
-    let hex: Vec<String> = Sha256::digest(der.as_ref())
-        .iter()
-        .map(|byte| format!("{byte:02X}"))
-        .collect();
-    Some(hex.join(":"))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{bind, cert_fingerprint, clear_stale};
+    use super::{bind, clear_stale};
+    use crate::cert::sha256_fingerprint as cert_fingerprint;
     use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 
     fn temp() -> tempfile::TempDir {

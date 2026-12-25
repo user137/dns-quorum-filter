@@ -16,6 +16,7 @@ use std::hash::BuildHasher;
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::time::Instant;
 
 /// Slots in the bucket and connection tables.
@@ -121,15 +122,24 @@ impl LanGate {
         };
         let capacity = BURST * MILLI;
         let available = match bucket.refilled_at {
-            None => capacity,
+            None => {
+                bucket.refilled_at = Some(now);
+                capacity
+            }
             Some(at) => {
                 let elapsed_ms = u64::try_from(now.saturating_duration_since(at).as_millis())
                     .unwrap_or(u64::MAX);
+                // Only whole milliseconds are credited, and only they move
+                // the clock: the remainder carries over, so packets closer
+                // together than a millisecond can't erase the refill.
+                bucket.refilled_at = Some(
+                    at.checked_add(Duration::from_millis(elapsed_ms))
+                        .unwrap_or(now),
+                );
                 let refill = elapsed_ms.saturating_mul(RATE_PER_SECOND * MILLI / 1000);
                 bucket.milli_tokens.saturating_add(refill).min(capacity)
             }
         };
-        bucket.refilled_at = Some(now);
         if available >= MILLI {
             bucket.milli_tokens = available - MILLI;
             true
@@ -233,6 +243,29 @@ mod tests {
             assert!(gate.admit_query(source));
         }
         assert!(!gate.admit_query(source));
+    }
+
+    // A source sending faster than one packet per millisecond still gets
+    // its sustained rate, not nothing: refused packets must not eat the
+    // part-millisecond refill.
+    #[tokio::test(start_paused = true)]
+    async fn a_flood_faster_than_a_millisecond_still_gets_the_sustained_rate() {
+        let gate = gate(&["10.0.0.0/8"]);
+        let source = ip("10.0.0.7");
+        for _ in 0..BURST {
+            assert!(gate.admit_query(source));
+        }
+        let mut admitted: u64 = 0;
+        for _ in 0..2000 {
+            tokio::time::advance(Duration::from_micros(500)).await;
+            if gate.admit_query(source) {
+                admitted += 1;
+            }
+        }
+        assert!(
+            (RATE_PER_SECOND - 2..=RATE_PER_SECOND).contains(&admitted),
+            "{admitted} admitted in one second"
+        );
     }
 
     #[tokio::test(start_paused = true)]

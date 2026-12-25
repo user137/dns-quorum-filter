@@ -167,8 +167,7 @@ TASKS-DONE.md, never here.
   LAN (batch 6): only plain DNS is served on the network — no DoH or DoT there (the certificate names only
   `127.0.0.1`), and no `allow_from` default from the interfaces' own subnets (std can't list them): the operator
   writes it. The rate limit is per /32 or /64 in a hashed 4096-slot table, so two sources may share one bucket. The
-  `/admin/ui` port-53 card describes only the loopback listener; the LAN listeners show in `status` only. `status`
-  does not print the certificate's SHA-256 yet (only `admin setup-link` does).
+  `/admin/ui` port-53 card describes only the loopback listener; the LAN listeners show in `status` only.
 - **Bootstrap addresses are hard-coded (T-305 batch 3a)** — with the plain-DNS listener on, the
   baseline hosts are reached only at `PINNED_BASELINE`'s addresses (from the providers' docs,
   2026-11-28); a retired address is lost silently until `examples/bootstrap_probe` (release

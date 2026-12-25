@@ -1,10 +1,11 @@
 //! Plain DNS on port 53 (T-305 batch 3b): RFC 1035 UDP and TCP, RFC 7766
-//! framing, on `127.0.0.1` and `::1` only. Opt-in (`[plain_dns] enabled`);
-//! the app never changes the OS DNS settings — pointing Windows here is the
-//! user's own step.
+//! framing. The desktop listener is on `127.0.0.1` and `::1` only, opt-in
+//! (`[plain_dns] enabled`); the app never changes the OS DNS settings —
+//! pointing Windows here is the user's own step.
 //!
-//! The addresses are constants: nothing in config or on the admin channel can
-//! make this listen beyond loopback (SECURITY.md). Every query goes through
+//! The loopback addresses are constants. The only other bind is the server
+//! edition's `[lan] listen` (batch 6, `bind_addrs`): a `server` build under
+//! `--supervised` only, always behind a [`SourceGate`] (SECURITY.md). Every query goes through
 //! the same [`Resolve`] function as `DoH` (`dispatch::resolve_message`); this
 //! module only frames, bounds and truncates.
 //!
@@ -28,7 +29,7 @@ use tokio::task::JoinSet;
 /// The well-known DNS port (RFC 1035 §4.2).
 pub(crate) const PLAIN_DNS_PORT: u16 = 53;
 
-/// The only addresses ever bound.
+/// The desktop listener's addresses (the server's LAN ones: `bind_addrs`).
 const LOOPBACK: [IpAddr; 2] = [
     IpAddr::V4(Ipv4Addr::LOCALHOST),
     IpAddr::V6(Ipv6Addr::LOCALHOST),
@@ -947,5 +948,29 @@ mod tests {
         let (_tasks, addr) = served_behind(&gate);
         assert!(udp_reply(addr).await.is_some());
         assert_eq!(inside.acl_dropped(), 0);
+    }
+
+    // T-305 batch 6: a LAN address that can't be bound is named, with its
+    // error — the startup failure message depends on it.
+    #[cfg(feature = "server")]
+    #[tokio::test]
+    async fn bind_addrs_names_the_address_that_failed() {
+        let taken = match std::net::UdpSocket::bind("127.0.0.1:0") {
+            Ok(taken) => taken,
+            Err(err) => panic!("bind: {err}"),
+        };
+        let port = match taken.local_addr() {
+            Ok(addr) => addr.port(),
+            Err(err) => panic!("local_addr: {err}"),
+        };
+        let ip = std::net::IpAddr::from([127, 0, 0, 1]);
+        match super::bind_addrs(&[ip], port) {
+            Err((failed, err)) => {
+                assert_eq!(failed, ip);
+                assert_eq!(err.kind(), std::io::ErrorKind::AddrInUse);
+            }
+            Ok(_) => panic!("a taken port must fail"),
+        }
+        drop(taken);
     }
 }

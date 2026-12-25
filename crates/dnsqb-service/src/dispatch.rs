@@ -1068,6 +1068,9 @@ pub struct AppState<C: DohClient + Sync> {
     /// T-305 batch 5b — set once by a supervised start, before any request.
     server_edition: std::sync::atomic::AtomicBool,
     plain_dns_counters: Arc<crate::plain_dns::Counters>,
+    /// T-305 batch 6 — the server's certificate fingerprint, set once at a
+    /// supervised start ([`AdminStatusResponse::cert_sha256`]).
+    cert_sha256: std::sync::OnceLock<String>,
     /// T-305 batch 6 — whether the LAN listeners run (set once, at start).
     /// Bootstrap mode follows `[plain_dns] enabled || this`.
     lan_active: std::sync::atomic::AtomicBool,
@@ -1225,6 +1228,7 @@ impl<C: DohClient + Sync> AppState<C> {
             plain_dns_resolve: std::sync::OnceLock::new(),
             server_edition: std::sync::atomic::AtomicBool::new(false),
             plain_dns_counters: Arc::default(),
+            cert_sha256: std::sync::OnceLock::new(),
             lan_active: std::sync::atomic::AtomicBool::new(runtime.lan_active),
             #[cfg(feature = "server")]
             lan: std::sync::OnceLock::new(),
@@ -2013,6 +2017,14 @@ impl<C: DohClient + Sync> AppState<C> {
             .store(server, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// T-305 batch 6 — records the served certificate's fingerprint; a
+    /// second call keeps the first (it is the same certificate).
+    #[cfg(feature = "server")]
+    pub(crate) fn set_cert_sha256(&self, fingerprint: String) {
+        // Already set: the certificate doesn't change while the process runs.
+        let _ = self.cert_sha256.set(fingerprint);
+    }
+
     /// T-305 batch 5b — [`AdminStatusResponse::edition`].
     pub(crate) fn edition(&self) -> crate::admin::EditionView {
         if self
@@ -2416,6 +2428,7 @@ fn admin_status<C: DohClient + Sync>(state: &AppState<C>, persisted: bool) -> Ad
         cctld_block: cctld_block_status_view(state),
         plain_dns,
         edition: state.edition(),
+        cert_sha256: state.cert_sha256.get().cloned(),
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         startup_task: crate::startup_task::read_startup_task(),
     }
@@ -2522,6 +2535,7 @@ fn apply_admin_config<C: DohClient + Sync>(
         cctld_block: cctld_block_status_view(state),
         plain_dns,
         edition: state.edition(),
+        cert_sha256: state.cert_sha256.get().cloned(),
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         startup_task: crate::startup_task::read_startup_task(),
     }
@@ -10231,6 +10245,7 @@ pub(crate) mod tests {
         };
         state.serve_lan(sockets, vec![parse("127.0.0.0/8")]);
         assert!(state.resolver_mode().is_bootstrap());
+        state.set_cert_sha256("AB:CD".to_owned());
 
         plain_dns_post(Arc::clone(&state), true).await;
         let off = plain_dns_post(Arc::clone(&state), false).await;
@@ -10242,6 +10257,7 @@ pub(crate) mod tests {
             panic!("the status must show the LAN listeners");
         };
         assert_eq!(view.allow_from, ["127.0.0.0/8"]);
+        assert_eq!(off.cert_sha256.as_deref(), Some("AB:CD"));
         assert!(!view.listening_on.is_empty());
 
         let consent =
