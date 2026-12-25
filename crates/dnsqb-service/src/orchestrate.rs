@@ -155,26 +155,12 @@ pub async fn run(mode: RunMode) {
 
     let resolver_config = load_resolver_config(app_data.as_deref());
 
-    let listener = match bind_listener(resolver_config.port).await {
-        Ok(listener) => listener,
-        Err(BindError::AddrInUse(port)) => {
-            // SPEC.md §1: an already-used port is an explicit error, never a
-            // silent fallback to a different port.
-            tracing::error!(
-                "port {port} is already in use - not falling back to a different port \
-                 (SPEC.md §1); stop the conflicting process, or edit resolver_config.toml"
-            );
-            fail_startup(app_data.as_deref(), StartupFailure::PortInUse { port });
-        }
-        Err(err) => {
-            tracing::error!("failed to bind the DoH listener: {err}");
-            fail_startup(app_data.as_deref(), StartupFailure::from_bind_error(&err));
-        }
-    };
+    let listener = bind_doh_listener(app_data.as_deref(), resolver_config.port).await;
 
     let admin = bind_admin_listener(&mode, &resolver_config).await;
+    let lan = bind_lan_listeners(&mode, &resolver_config);
 
-    let resolver_mode = initial_resolver_mode(&resolver_config);
+    let resolver_mode = initial_resolver_mode(&resolver_config, lan.is_some());
     let client = build_doh_client(app_data.as_deref(), &resolver_mode);
 
     let (overrides, invalid_overrides) = load_overrides(app_data.as_deref());
@@ -190,6 +176,7 @@ pub async fn run(mode: RunMode) {
         domain_sharing_consent: resolver_config.domain_sharing_consent,
         resolver_mode,
         plain_dns_port: crate::plain_dns::PLAIN_DNS_PORT,
+        lan_active: lan.is_some(),
     };
     // T-52/T-149: the admin channel persists a config change back to
     // whichever path it was loaded from - see `build_persist_target`'s own
@@ -303,6 +290,7 @@ pub async fn run(mode: RunMode) {
     // Nothing is listening yet, so nothing can be stopped here.
     state.install_plain_dns_resolver();
     drop(state.apply_plain_dns(resolver_config.plain_dns.enabled));
+    serve_lan_listeners(&state, lan);
 
     serve_listeners(listener, admin, acceptor, state, resolver_config.limits).await;
     await_final_flushes(persisters, FINAL_FLUSH_LIMIT).await;
@@ -348,6 +336,88 @@ struct ServerAdmin {
 /// No admin listener without the `server` feature.
 #[cfg(not(feature = "server"))]
 enum ServerAdmin {}
+
+/// T-305 batch 6: the server edition's LAN listeners, bound but not yet
+/// served.
+#[cfg(feature = "server")]
+struct LanListeners {
+    sockets: crate::plain_dns::Sockets,
+    allow_from: Vec<crate::ip_prefix::IpPrefix>,
+}
+
+/// The `DoH` listener on `127.0.0.1:port`; a failure ends startup.
+async fn bind_doh_listener(app_data: Option<&Path>, port: u16) -> tokio::net::TcpListener {
+    match bind_listener(port).await {
+        Ok(listener) => listener,
+        Err(BindError::AddrInUse(port)) => {
+            // SPEC.md §1: an already-used port is an explicit error, never a
+            // silent fallback to a different port.
+            tracing::error!(
+                "port {port} is already in use - not falling back to a different port \
+                 (SPEC.md §1); stop the conflicting process, or edit resolver_config.toml"
+            );
+            fail_startup(app_data, StartupFailure::PortInUse { port });
+        }
+        Err(err) => {
+            tracing::error!("failed to bind the DoH listener: {err}");
+            fail_startup(app_data, StartupFailure::from_bind_error(&err));
+        }
+    }
+}
+
+/// No LAN listeners without the `server` feature.
+#[cfg(not(feature = "server"))]
+enum LanListeners {}
+
+/// T-305 batch 6: binds `[lan] listen` on port 53, next to the admin
+/// listener and before anything starts — only under `--supervised`. Any
+/// address that fails to bind ends startup, naming the address: the
+/// operator asked for it, so a silent half-listening service is worse.
+#[cfg(feature = "server")]
+fn bind_lan_listeners(mode: &RunMode, config: &ResolverConfig) -> Option<LanListeners> {
+    let RunMode::Supervised(options) = mode else {
+        return None;
+    };
+    if !config.lan.is_active() {
+        return None;
+    }
+    let port = crate::plain_dns::PLAIN_DNS_PORT;
+    match crate::plain_dns::bind_addrs(&config.lan.listen, port) {
+        Ok(sockets) => Some(LanListeners {
+            sockets,
+            allow_from: config.lan.allow_from.clone(),
+        }),
+        Err((ip, err)) => {
+            tracing::error!("[lan] listen {ip} port {port}: {err}");
+            let reason = if err.kind() == std::io::ErrorKind::AddrInUse {
+                StartupFailure::PortInUse { port }
+            } else {
+                StartupFailure::BindFailed
+            };
+            fail_startup(Some(options.data_dir()), reason);
+        }
+    }
+}
+
+#[cfg(not(feature = "server"))]
+fn bind_lan_listeners(_mode: &RunMode, _config: &ResolverConfig) -> Option<LanListeners> {
+    None
+}
+
+/// T-305 batch 6: starts serving what [`bind_lan_listeners`] bound.
+#[cfg(feature = "server")]
+fn serve_lan_listeners(state: &AppState<ReqwestDohClient>, lan: Option<LanListeners>) {
+    if let Some(lan) = lan {
+        state.serve_lan(lan.sockets, lan.allow_from);
+    }
+}
+
+#[cfg(not(feature = "server"))]
+fn serve_lan_listeners(_state: &AppState<ReqwestDohClient>, lan: Option<LanListeners>) {
+    if let Some(never) = lan {
+        match never {}
+    }
+}
 
 /// Connections the admin listener holds at once — its own gate, so a flood on
 /// the `DoH` port can't lock the operator out.
@@ -1114,9 +1184,10 @@ fn acquire_service_guard(app_data: Option<&Path>, supervised: bool) -> Option<In
 /// from the config before any client exists: with `[plain_dns]` on, the OS
 /// may already point at our port 53 (batch 3b). Batch 4: the
 /// `[local_forwarder]` travels with it.
-fn initial_resolver_mode(config: &ResolverConfig) -> ResolverMode {
+fn initial_resolver_mode(config: &ResolverConfig, lan_active: bool) -> ResolverMode {
     let resolver_mode = ResolverMode::default();
-    resolver_mode.set_bootstrap(config.plain_dns.enabled);
+    // Batch 6: the same rule as `AppState::refresh_bootstrap`.
+    resolver_mode.set_bootstrap(config.plain_dns.enabled || lan_active);
     let local_forwarder =
         crate::local_forward::LocalForwarder::from_config(&config.local_forwarder);
     if local_forwarder.active_suffixes() > 0 {
@@ -1542,5 +1613,20 @@ mod tests {
         let started = tokio::time::Instant::now();
         await_final_flushes(vec![stuck], Duration::from_secs(10)).await;
         assert_eq!(started.elapsed(), Duration::from_secs(10));
+    }
+
+    // T-305 batch 6: only `--supervised` binds `[lan]`, even in a server
+    // build — a server binary started as the desktop service never does.
+    #[cfg(feature = "server")]
+    #[tokio::test]
+    async fn without_supervised_no_lan_listener_is_bound() {
+        let config = crate::config::ResolverConfig {
+            lan: crate::config::LanConfig {
+                listen: vec![std::net::IpAddr::from([192, 168, 1, 10])],
+                allow_from: Vec::new(),
+            },
+            ..crate::config::ResolverConfig::default()
+        };
+        assert!(super::bind_lan_listeners(&crate::run_mode::RunMode::Desktop, &config).is_none());
     }
 }

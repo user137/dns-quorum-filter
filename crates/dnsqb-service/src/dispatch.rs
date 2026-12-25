@@ -367,6 +367,9 @@ pub struct RuntimeInit {
     /// T-305 batch 3b — the port the plain-DNS listener binds when enabled
     /// (53; tests use 0).
     pub plain_dns_port: u16,
+    /// T-305 batch 6 — whether LAN listeners were bound for this start
+    /// (server edition): bootstrap mode stays on whatever `[plain_dns]` says.
+    pub lan_active: bool,
 }
 
 impl Default for RuntimeInit {
@@ -378,6 +381,7 @@ impl Default for RuntimeInit {
             providers: ProviderEntry::default_active_set(),
             resolver_mode: ResolverMode::default(),
             plain_dns_port: crate::plain_dns::PLAIN_DNS_PORT,
+            lan_active: false,
         }
     }
 }
@@ -1064,6 +1068,12 @@ pub struct AppState<C: DohClient + Sync> {
     /// T-305 batch 5b — set once by a supervised start, before any request.
     server_edition: std::sync::atomic::AtomicBool,
     plain_dns_counters: Arc<crate::plain_dns::Counters>,
+    /// T-305 batch 6 — whether the LAN listeners run (set once, at start).
+    /// Bootstrap mode follows `[plain_dns] enabled || this`.
+    lan_active: std::sync::atomic::AtomicBool,
+    /// T-305 batch 6 — the LAN listeners, set once by a supervised start.
+    #[cfg(feature = "server")]
+    lan: std::sync::OnceLock<LanListening>,
     /// T-277 — per-topic change versions behind `GET /admin/events`. Bumped
     /// centrally in [`serve`] after every accepted write route
     /// ([`route_topics`]) and by the setters of state that changes without a
@@ -1215,6 +1225,9 @@ impl<C: DohClient + Sync> AppState<C> {
             plain_dns_resolve: std::sync::OnceLock::new(),
             server_edition: std::sync::atomic::AtomicBool::new(false),
             plain_dns_counters: Arc::default(),
+            lan_active: std::sync::atomic::AtomicBool::new(runtime.lan_active),
+            #[cfg(feature = "server")]
+            lan: std::sync::OnceLock::new(),
             cache: RwLock::new(Arc::new(cache)),
             geoip: RwLock::new(Arc::new(geoip.database)),
             geoip_countries: RwLock::new(Arc::new(geoip.blocked_countries)),
@@ -1893,13 +1906,13 @@ impl<C: DohClient + Sync> AppState<C> {
                 PlainDnsListener::Listening { tasks, .. } => Some(tasks),
                 PlainDnsListener::Off | PlainDnsListener::BindFailed(_) => None,
             };
-            self.resolver_mode.set_bootstrap(false);
+            self.refresh_bootstrap(false);
             return stopped;
         }
         if matches!(runtime.listener, PlainDnsListener::Listening { .. }) {
             return None;
         }
-        self.resolver_mode.set_bootstrap(true);
+        self.refresh_bootstrap(true);
         let Some(resolve) = self.plain_dns_resolve.get() else {
             tracing::warn!("plain DNS: no resolver installed, not listening");
             runtime.listener = PlainDnsListener::BindFailed(crate::plain_dns::BindFailure::Other);
@@ -1908,20 +1921,70 @@ impl<C: DohClient + Sync> AppState<C> {
         runtime.listener = match crate::plain_dns::bind(runtime.port) {
             Ok(sockets) => {
                 let addrs = sockets.local_addrs();
-                let tasks = crate::plain_dns::spawn(sockets, resolve, &self.plain_dns_counters);
+                let tasks =
+                    crate::plain_dns::spawn(sockets, resolve, &self.plain_dns_counters, &None);
                 tracing::info!("plain DNS: listening on {} address(es)", addrs.len());
-                let providers = Arc::clone(&self.providers.read());
-                let hosts: Vec<&str> = providers
-                    .iter()
-                    .filter(|entry| entry.enabled)
-                    .filter_map(|entry| crate::upstream::https_url_host(&entry.spec.doh_url))
-                    .collect();
-                self.client.prewarm(&hosts);
+                self.prewarm_providers();
                 PlainDnsListener::Listening { tasks, addrs }
             }
             Err(failure) => PlainDnsListener::BindFailed(failure),
         };
         None
+    }
+
+    /// T-305 batch 6 — the one place bootstrap mode is decided: on while
+    /// any plain-DNS listener may be the OS's resolver, the loopback one
+    /// (`plain_dns_enabled`) or the LAN ones.
+    fn refresh_bootstrap(&self, plain_dns_enabled: bool) {
+        let lan = self.lan_active.load(std::sync::atomic::Ordering::Relaxed);
+        self.resolver_mode.set_bootstrap(plain_dns_enabled || lan);
+    }
+
+    /// One bootstrap lookup per enabled voter's host, so the first query
+    /// after a listener starts doesn't wait on it (batch 3b, 10a).
+    fn prewarm_providers(&self) {
+        let providers = Arc::clone(&self.providers.read());
+        let hosts: Vec<&str> = providers
+            .iter()
+            .filter(|entry| entry.enabled)
+            .filter_map(|entry| crate::upstream::https_url_host(&entry.spec.doh_url))
+            .collect();
+        self.client.prewarm(&hosts);
+    }
+
+    /// T-305 batch 6 — serves the LAN listeners bound at startup, behind a
+    /// [`crate::lan_gate::LanGate`] for `allow_from`. Call once, after
+    /// [`Self::install_plain_dns_resolver`]; `RuntimeInit::lan_active` must
+    /// already have been `true`, so bootstrap mode was on before any client
+    /// was built. A second call, or one without a resolver, serves nothing.
+    #[cfg(feature = "server")]
+    pub(crate) fn serve_lan(
+        &self,
+        sockets: crate::plain_dns::Sockets,
+        allow_from: Vec<crate::ip_prefix::IpPrefix>,
+    ) {
+        let Some(resolve) = self.plain_dns_resolve.get() else {
+            tracing::error!("LAN listeners: no resolver installed, not serving");
+            return;
+        };
+        self.lan_active
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.refresh_bootstrap(self.plain_dns_enabled());
+        let addrs = sockets.local_addrs();
+        let gate = Arc::new(crate::lan_gate::LanGate::new(allow_from.clone()));
+        let dyn_gate: crate::plain_dns::Gate = Some(gate.clone());
+        let tasks = crate::plain_dns::spawn(sockets, resolve, &self.plain_dns_counters, &dyn_gate);
+        tracing::info!("LAN listeners: plain DNS on {} address(es)", addrs.len());
+        self.prewarm_providers();
+        let listening = LanListening {
+            _tasks: tasks,
+            addrs,
+            allow_from,
+            gate,
+        };
+        if self.lan.set(listening).is_err() {
+            tracing::error!("LAN listeners started twice; the second set was dropped");
+        }
     }
 
     /// T-305 batch 3b — the resolve function the plain-DNS listener calls:
@@ -2246,6 +2309,37 @@ fn plain_dns_status_view<C: DohClient + Sync>(state: &AppState<C>) -> PlainDnsSt
             }
             PlainDnsListener::Off | PlainDnsListener::BindFailed(_) => Vec::new(),
         },
+        lan: lan_status_view(state),
+    }
+}
+
+/// T-305 batch 6 — the LAN listeners, alive as long as the state.
+#[cfg(feature = "server")]
+struct LanListening {
+    /// Dropping it stops the listeners.
+    _tasks: tokio::task::JoinSet<()>,
+    addrs: Vec<std::net::SocketAddr>,
+    allow_from: Vec<crate::ip_prefix::IpPrefix>,
+    gate: Arc<crate::lan_gate::LanGate>,
+}
+
+/// T-305 batch 6 — [`crate::admin::LanStatusView`] of `state`.
+fn lan_status_view<C: DohClient + Sync>(
+    state: &AppState<C>,
+) -> Option<crate::admin::LanStatusView> {
+    #[cfg(feature = "server")]
+    {
+        state.lan.get().map(|lan| crate::admin::LanStatusView {
+            listening_on: lan.addrs.iter().map(ToString::to_string).collect(),
+            allow_from: lan.allow_from.iter().map(ToString::to_string).collect(),
+            acl_dropped: lan.gate.acl_dropped(),
+            rate_limited: lan.gate.rate_limited(),
+        })
+    }
+    #[cfg(not(feature = "server"))]
+    {
+        let _ = state; // no LAN listeners without the `server` feature
+        None
     }
 }
 
@@ -10090,6 +10184,74 @@ pub(crate) mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         assert!(state.plain_dns_addrs().is_empty());
         assert!(!state.resolver_mode().is_bootstrap());
+    }
+
+    // T-305 batch 6: with LAN listeners up, the loopback toggle never turns
+    // bootstrap mode off; every config rewrite keeps `[lan]`; the status
+    // shows the LAN listeners.
+    #[cfg(feature = "server")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn lan_listeners_keep_bootstrap_on_and_survive_config_rewrites() {
+        let _store_guard = store_test_guard();
+        let Ok(dir) = tempfile::tempdir() else {
+            panic!("temp dir");
+        };
+        let path = dir.path().join("resolver_config.toml");
+        let parse = |text: &str| match text.parse::<crate::ip_prefix::IpPrefix>() {
+            Ok(prefix) => prefix,
+            Err(err) => panic!("{text}: {err}"),
+        };
+        let lan = crate::config::LanConfig {
+            listen: vec![std::net::IpAddr::from([192, 168, 1, 10])],
+            allow_from: vec![parse("192.168.1.0/24")],
+        };
+        let state = state_with_persist(
+            no_op_client(),
+            PersistTarget {
+                port: 8443,
+                persist_query_log: false,
+                query_log_retention: LogRetention::Day,
+                persist_cache: false,
+                rating_filter: RatingFilterConfig::default(),
+                limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
+                lan: lan.clone(),
+                paths: Some(PersistPaths {
+                    config: path.clone(),
+                    overrides: dir.path().join("overrides.toml"),
+                }),
+            },
+        );
+        state.set_plain_dns_port(0);
+        state.install_plain_dns_resolver();
+        // The real listeners bind `[lan] listen`; a test binds loopback.
+        let sockets = match crate::plain_dns::bind(0) {
+            Ok(sockets) => sockets,
+            Err(err) => panic!("bind: {err:?}"),
+        };
+        state.serve_lan(sockets, vec![parse("127.0.0.0/8")]);
+        assert!(state.resolver_mode().is_bootstrap());
+
+        plain_dns_post(Arc::clone(&state), true).await;
+        let off = plain_dns_post(Arc::clone(&state), false).await;
+        assert!(
+            state.resolver_mode().is_bootstrap(),
+            "the LAN listeners still need bootstrap mode"
+        );
+        let Some(view) = off.plain_dns.lan else {
+            panic!("the status must show the LAN listeners");
+        };
+        assert_eq!(view.allow_from, ["127.0.0.0/8"]);
+        assert!(!view.listening_on.is_empty());
+
+        let consent =
+            consent_post(Arc::clone(&state), &serde_json::json!({ "granted": true })).await;
+        assert_eq!(consent.status(), StatusCode::OK);
+        let loaded = match ResolverConfig::load(&path) {
+            Ok(loaded) => loaded,
+            Err(err) => panic!("saved file must load: {err}"),
+        };
+        assert_eq!(loaded.lan, lan, "a config rewrite must keep [lan]");
     }
 
     // Interaction: off → on right away on the *same* fixed port (as the

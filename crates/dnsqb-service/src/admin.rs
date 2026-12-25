@@ -54,7 +54,7 @@ use std::time::SystemTime;
 /// every other cross-process contract in the repo already follows
 /// (`watchdog::frame::FRAME_VERSION`, `watchdog::state::STATE_SCHEMA_VERSION`,
 /// `persist_dto::PersistedFileV1`, `encrypted_file`'s header byte).
-pub const ADMIN_DTO_SCHEMA_VERSION: u32 = 14;
+pub const ADMIN_DTO_SCHEMA_VERSION: u32 = 15;
 
 /// [`AdminStatusResponse::domain_sharing_consent`]'s serde default.
 const fn consent_absent_reads_as_granted() -> crate::config::DomainSharingConsent {
@@ -590,6 +590,24 @@ pub struct PlainDnsStatusView {
     /// is on); empty unless `LISTENING`.
     #[serde(default)]
     pub listening_on: Vec<String>,
+    /// T-305 batch 6 — the server edition's LAN listeners; `None` when there
+    /// are none (always on the desktop).
+    #[serde(default)]
+    pub lan: Option<LanStatusView>,
+}
+
+/// T-305 batch 6 — [`PlainDnsStatusView::lan`]: the LAN listeners bound at
+/// startup from `[lan]`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct LanStatusView {
+    /// The addresses listened on (`192.168.1.10:53`).
+    pub listening_on: Vec<String>,
+    /// The source networks answered (`192.168.1.0/24`).
+    pub allow_from: Vec<String>,
+    /// Queries dropped since start because the source was not allowed.
+    pub acl_dropped: u64,
+    /// Queries dropped, and TCP connections closed, over a source's limit.
+    pub rate_limited: u64,
 }
 
 /// T-305 batch 3b — the plain-DNS listener state.

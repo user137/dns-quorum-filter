@@ -153,6 +153,8 @@ mod http_client;
 mod install_region;
 mod ip_prefix;
 mod key_store;
+#[cfg(feature = "server")]
+mod lan_gate;
 mod lifecycle;
 mod listener;
 mod local_forward;

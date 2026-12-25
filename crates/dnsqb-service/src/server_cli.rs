@@ -290,6 +290,15 @@ async fn status(command: &CliCommand, json: bool) -> ExitCode {
         ));
         say(&format!("DoH: https://127.0.0.1:{}/dns-query", status.port));
         say(&format!("port 53: {}", wire_name(&status.plain_dns.state)));
+        if let Some(lan) = &status.plain_dns.lan {
+            say(&format!(
+                "LAN: {} (allow_from {}); dropped: {} not allowed, {} over the rate limit",
+                lan.listening_on.join(", "),
+                lan.allow_from.join(", "),
+                lan.acl_dropped,
+                lan.rate_limited
+            ));
+        }
     }
     if is_protected(status.hero_state) {
         ExitCode::SUCCESS

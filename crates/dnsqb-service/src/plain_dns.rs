@@ -54,6 +54,21 @@ const UDP_EDNS_LIMIT: u16 = 1232;
 /// socket can't spin the loop.
 const SOCKET_ERROR_BACKOFF: Duration = Duration::from_millis(50);
 
+/// Who may use a listener (T-305 batch 6: the server's LAN listeners).
+/// Loopback listeners have none. Asked before anything else is done with a
+/// datagram or a connection; a refusal sends nothing.
+pub(crate) trait SourceGate: Send + Sync {
+    /// One query from `peer` — a UDP datagram, or each query on an admitted
+    /// TCP connection. `false`: drop it (TCP: close the connection).
+    fn admit_query(&self, peer: IpAddr) -> bool;
+    /// A new TCP connection from `peer`. `None`: close it. The returned
+    /// value holds the source's slot until the connection ends.
+    fn admit_connection(&self, peer: IpAddr) -> Option<Box<dyn Send>>;
+}
+
+/// The optional gate every serving loop carries.
+pub(crate) type Gate = Option<Arc<dyn SourceGate>>;
+
 /// Runs one decoded query through the pipeline. `None`: send nothing.
 pub(crate) type Resolve = Arc<dyn Fn(Message) -> BoxFuture<'static, Option<Message>> + Send + Sync>;
 
@@ -128,6 +143,23 @@ pub(crate) fn bind(port: u16) -> Result<Sockets, BindFailure> {
     Ok(sockets)
 }
 
+/// Binds UDP and TCP on each of `ips` at `port` (T-305 batch 6, the LAN
+/// listeners). Every address must bind; the first failure names its
+/// address. Must run inside a Tokio runtime.
+#[cfg(feature = "server")]
+pub(crate) fn bind_addrs(ips: &[IpAddr], port: u16) -> Result<Sockets, (IpAddr, io::Error)> {
+    let mut sockets = Sockets {
+        udp: Vec::new(),
+        tcp: Vec::new(),
+    };
+    for &ip in ips {
+        let (udp, tcp) = bind_one(SocketAddr::new(ip, port)).map_err(|err| (ip, err))?;
+        sockets.udp.push(udp);
+        sockets.tcp.push(tcp);
+    }
+    Ok(sockets)
+}
+
 /// Attempts at a free UDP+TCP port pair when port 0 (tests) is asked for.
 const ANY_PORT_ATTEMPTS: u64 = 64;
 
@@ -170,14 +202,25 @@ pub(crate) struct Counters {
     pub(crate) udp_dropped: AtomicU64,
 }
 
-/// Serves `sockets` until the returned set is dropped or aborted.
-pub(crate) fn spawn(sockets: Sockets, resolve: &Resolve, counters: &Arc<Counters>) -> JoinSet<()> {
+/// Serves `sockets` until the returned set is dropped or aborted. `gate`
+/// screens every source (the LAN listeners); `None` admits all (loopback).
+pub(crate) fn spawn(
+    sockets: Sockets,
+    resolve: &Resolve,
+    counters: &Arc<Counters>,
+    gate: &Gate,
+) -> JoinSet<()> {
     let mut tasks = JoinSet::new();
     for socket in sockets.udp {
-        tasks.spawn(serve_udp(socket, Arc::clone(resolve), Arc::clone(counters)));
+        tasks.spawn(serve_udp(
+            socket,
+            Arc::clone(resolve),
+            Arc::clone(counters),
+            gate.clone(),
+        ));
     }
     for listener in sockets.tcp {
-        tasks.spawn(serve_tcp(listener, Arc::clone(resolve)));
+        tasks.spawn(serve_tcp(listener, Arc::clone(resolve), gate.clone()));
     }
     tasks
 }
@@ -197,7 +240,7 @@ fn is_per_datagram(err: &io::Error) -> bool {
         || matches!(err.raw_os_error(), Some(10040 | 10054))
 }
 
-async fn serve_udp(socket: UdpSocket, resolve: Resolve, counters: Arc<Counters>) {
+async fn serve_udp(socket: UdpSocket, resolve: Resolve, counters: Arc<Counters>, gate: Gate) {
     let mut queries: JoinSet<(Option<Vec<u8>>, SocketAddr)> = JoinSet::new();
     let mut buf = vec![0u8; UDP_RECV_BUFFER];
     let mut throttle = WarnThrottle::default();
@@ -214,6 +257,11 @@ async fn serve_udp(socket: UdpSocket, resolve: Resolve, counters: Arc<Counters>)
                         continue;
                     }
                 };
+                // The gate first: an unlisted or flooding source touches no
+                // other state, not even the in-flight count.
+                if gate.as_ref().is_some_and(|gate| !gate.admit_query(peer.ip())) {
+                    continue;
+                }
                 if queries.len() >= UDP_IN_FLIGHT {
                     counters.udp_dropped.fetch_add(1, Ordering::Relaxed);
                     continue;
@@ -234,19 +282,34 @@ async fn serve_udp(socket: UdpSocket, resolve: Resolve, counters: Arc<Counters>)
     }
 }
 
-async fn serve_tcp(listener: TcpListener, resolve: Resolve) {
+async fn serve_tcp(listener: TcpListener, resolve: Resolve, gate: Gate) {
     let mut connections: JoinSet<()> = JoinSet::new();
     let mut throttle = WarnThrottle::default();
     loop {
         tokio::select! {
             accepted = listener.accept() => {
                 match accepted {
-                    Ok((stream, _peer)) => {
+                    Ok((stream, peer)) => {
+                        let slot = if let Some(gate) = &gate {
+                            let Some(slot) = gate.admit_connection(peer.ip()) else {
+                                drop(stream);
+                                continue;
+                            };
+                            Some(slot)
+                        } else {
+                            None
+                        };
                         if connections.len() >= TCP_CONNECTIONS {
                             drop(stream);
                             continue;
                         }
-                        connections.spawn(serve_tcp_connection(stream, Arc::clone(&resolve)));
+                        let resolve = Arc::clone(&resolve);
+                        let gate = gate.clone();
+                        connections.spawn(async move {
+                            serve_tcp_connection(stream, resolve, gate.as_deref(), peer.ip()).await;
+                            // The source's slot is held for the whole connection.
+                            drop(slot);
+                        });
                     }
                     // A peer that reset before we accepted is its own
                     // problem; only a listener-level error backs off.
@@ -267,13 +330,22 @@ async fn serve_tcp(listener: TcpListener, resolve: Resolve) {
 
 /// RFC 7766: length-prefixed messages, answered in order. Closes on EOF, a
 /// zero length, a message not read within [`TCP_MESSAGE_TIMEOUT`], a failed
-/// write, or after [`TCP_QUERIES_PER_CONNECTION`] queries.
-async fn serve_tcp_connection(mut stream: TcpStream, resolve: Resolve) {
+/// write, after [`TCP_QUERIES_PER_CONNECTION`] queries, or when `gate`
+/// refuses a query (over the source's rate).
+async fn serve_tcp_connection(
+    mut stream: TcpStream,
+    resolve: Resolve,
+    gate: Option<&dyn SourceGate>,
+    peer: IpAddr,
+) {
     for _ in 0..TCP_QUERIES_PER_CONNECTION {
         let read = tokio::time::timeout(TCP_MESSAGE_TIMEOUT, read_message(&mut stream)).await;
         let Ok(Ok(Some(wire))) = read else {
             return;
         };
+        if gate.is_some_and(|gate| !gate.admit_query(peer)) {
+            return;
+        }
         let Some(reply) = answer(&wire, &resolve, false).await else {
             continue;
         };
@@ -503,7 +575,11 @@ mod tests {
             panic!("127.0.0.1 is always bound");
         };
         let counters = Arc::new(Counters::default());
-        (spawn(sockets, &answering(1), &counters), addr, counters)
+        (
+            spawn(sockets, &answering(1), &counters, &None),
+            addr,
+            counters,
+        )
     }
 
     #[tokio::test]
@@ -661,7 +737,7 @@ mod tests {
             panic!("127.0.0.1 is always bound");
         };
         let counters = Arc::new(Counters::default());
-        let _tasks = spawn(sockets, &stuck, &counters);
+        let _tasks = spawn(sockets, &stuck, &counters, &None);
         let client = match tokio::net::UdpSocket::bind("127.0.0.1:0").await {
             Ok(client) => client,
             Err(err) => panic!("client bind: {err}"),
@@ -722,5 +798,154 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert!(rebound.is_some(), "port {} still held", addr.port());
+    }
+
+    // T-305 batch 6: the source gate of the LAN listeners.
+
+    /// Admits connections when `connect`, and `queries` queries in all.
+    struct CountingGate {
+        connect: bool,
+        queries: AtomicUsize,
+    }
+
+    impl super::SourceGate for CountingGate {
+        fn admit_query(&self, _peer: std::net::IpAddr) -> bool {
+            self.queries
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                    left.checked_sub(1)
+                })
+                .is_ok()
+        }
+
+        fn admit_connection(&self, _peer: std::net::IpAddr) -> Option<Box<dyn Send>> {
+            self.connect.then(|| Box::new(()) as Box<dyn Send>)
+        }
+    }
+
+    fn served_behind(gate: &super::Gate) -> (tokio::task::JoinSet<()>, SocketAddr) {
+        let sockets = match bind(0) {
+            Ok(sockets) => sockets,
+            Err(err) => panic!("bind port 0: {err:?}"),
+        };
+        let Some(addr) = sockets.local_addrs().into_iter().find(SocketAddr::is_ipv4) else {
+            panic!("127.0.0.1 is always bound");
+        };
+        let counters = Arc::new(Counters::default());
+        (spawn(sockets, &answering(1), &counters, gate), addr)
+    }
+
+    async fn udp_reply(addr: SocketAddr) -> Option<Message> {
+        let client = match tokio::net::UdpSocket::bind("127.0.0.1:0").await {
+            Ok(client) => client,
+            Err(err) => panic!("client bind: {err}"),
+        };
+        if let Err(err) = client.send_to(&wire(&query(None)), addr).await {
+            panic!("send: {err}");
+        }
+        let mut buf = [0u8; 1500];
+        match tokio::time::timeout(Duration::from_millis(500), client.recv(&mut buf)).await {
+            Ok(Ok(len)) => Some(decoded(buf.get(..len).unwrap_or_default())),
+            _ => None,
+        }
+    }
+
+    async fn closed_without_a_reply(stream: &mut tokio::net::TcpStream) -> bool {
+        let mut probe = [0u8; 64];
+        let read = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut probe)).await;
+        matches!(read, Ok(Ok(0) | Err(_)))
+    }
+
+    #[tokio::test]
+    async fn a_refused_source_gets_silence_on_udp_and_a_closed_tcp_connection() {
+        let gate = Arc::new(CountingGate {
+            connect: false,
+            queries: AtomicUsize::new(0),
+        });
+        let (_tasks, addr) = served_behind(&Some(gate));
+        assert!(udp_reply(addr).await.is_none());
+        let mut stream = match tokio::net::TcpStream::connect(addr).await {
+            Ok(stream) => stream,
+            Err(err) => panic!("connect: {err}"),
+        };
+        // The query may or may not be written before the close lands.
+        let mut framed = vec![0u8, 0];
+        framed.extend_from_slice(&wire(&query(None)));
+        drop(stream.write_all(&framed).await);
+        assert!(closed_without_a_reply(&mut stream).await);
+    }
+
+    #[tokio::test]
+    async fn a_source_over_its_rate_loses_udp_answers_and_its_tcp_connection() {
+        let gate = Arc::new(CountingGate {
+            connect: true,
+            queries: AtomicUsize::new(3),
+        });
+        let (_tasks, addr) = served_behind(&Some(gate));
+        assert!(udp_reply(addr).await.is_some());
+        let mut stream = match tokio::net::TcpStream::connect(addr).await {
+            Ok(stream) => stream,
+            Err(err) => panic!("connect: {err}"),
+        };
+        tcp_exchange(&mut stream, &wire(&query(None))).await;
+        tcp_exchange(&mut stream, &wire(&query(None))).await;
+        // The budget is spent: the next query closes the connection.
+        let Ok(len) = u16::try_from(wire(&query(None)).len()) else {
+            panic!("fixture fits");
+        };
+        let mut framed = len.to_be_bytes().to_vec();
+        framed.extend_from_slice(&wire(&query(None)));
+        if let Err(err) = stream.write_all(&framed).await {
+            panic!("write: {err}");
+        }
+        assert!(closed_without_a_reply(&mut stream).await);
+        assert!(udp_reply(addr).await.is_none());
+    }
+
+    // The LAN listener speaks DNS only: an HTTP request on TCP 53 gets no
+    // HTTP answer (its first two bytes read as a DNS length, never met).
+    #[tokio::test(start_paused = true)]
+    async fn http_on_the_dns_port_gets_no_http_answer() {
+        let gate = Arc::new(CountingGate {
+            connect: true,
+            queries: AtomicUsize::new(usize::MAX),
+        });
+        let (_tasks, addr) = served_behind(&Some(gate));
+        let mut stream = match tokio::net::TcpStream::connect(addr).await {
+            Ok(stream) => stream,
+            Err(err) => panic!("connect: {err}"),
+        };
+        if let Err(err) = stream
+            .write_all(b"GET /admin/status HTTP/1.1\r\nHost: 192.168.1.10\r\n\r\n")
+            .await
+        {
+            panic!("write: {err}");
+        }
+        let mut reply = Vec::new();
+        let read = tokio::time::timeout(
+            super::TCP_MESSAGE_TIMEOUT + Duration::from_secs(1),
+            stream.read_to_end(&mut reply),
+        )
+        .await;
+        assert!(matches!(read, Ok(Ok(_) | Err(_)) | Err(_)));
+        assert!(reply.is_empty(), "{reply:?}");
+    }
+
+    #[cfg(feature = "server")]
+    #[tokio::test]
+    async fn the_lan_gate_on_a_real_listener_drops_unlisted_sources() {
+        let parse = |text: &str| match text.parse::<crate::ip_prefix::IpPrefix>() {
+            Ok(prefix) => prefix,
+            Err(err) => panic!("{text}: {err}"),
+        };
+        let outside = Arc::new(crate::lan_gate::LanGate::new(vec![parse("10.0.0.0/8")]));
+        let gate: super::Gate = Some(outside.clone());
+        let (_tasks, addr) = served_behind(&gate);
+        assert!(udp_reply(addr).await.is_none());
+        assert_eq!(outside.acl_dropped(), 1);
+        let inside = Arc::new(crate::lan_gate::LanGate::new(vec![parse("127.0.0.0/8")]));
+        let gate: super::Gate = Some(inside.clone());
+        let (_tasks, addr) = served_behind(&gate);
+        assert!(udp_reply(addr).await.is_some());
+        assert_eq!(inside.acl_dropped(), 0);
     }
 }
