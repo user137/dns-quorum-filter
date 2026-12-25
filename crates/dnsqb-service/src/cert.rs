@@ -183,7 +183,7 @@ pub(crate) fn write_cert_and_key(
     fs::write(&cert_path, cert.pem()).map_err(CertError::Io)?;
 
     let key_der = Zeroizing::new(signing_key.serialize_der());
-    key_store::store_secret(&key_store::tls_key_entry(dir), &key_der)?;
+    key_store::store_tls_key(dir, &key_der)?;
     signing_key.zeroize();
 
     Ok(CertFiles { cert_path })
@@ -203,9 +203,8 @@ pub(crate) fn write_cert_and_key(
 /// [`CertError::LegacyKeyDecode`] if `key.pem` exists but doesn't parse (left
 /// in place); [`CertError::Io`] if reading the file fails.
 pub(crate) fn migrate_legacy_key_into_store(dir: &Path) -> Result<MigrationOutcome, CertError> {
-    let entry = key_store::tls_key_entry(dir);
     let legacy = dir.join("key.pem");
-    let store_has_key = key_store::load_secret(&entry)?.is_some();
+    let store_has_key = key_store::load_tls_key(dir)?.is_some();
 
     match migration_action(store_has_key, legacy.exists()) {
         MigrationAction::Nothing => {
@@ -227,7 +226,7 @@ pub(crate) fn migrate_legacy_key_into_store(dir: &Path) -> Result<MigrationOutco
             let Ok(PrivateKeyDer::Pkcs8(key_der)) = PrivateKeyDer::from_pem_slice(&pem) else {
                 return Err(CertError::LegacyKeyDecode);
             };
-            key_store::store_secret(&entry, key_der.secret_pkcs8_der())?;
+            key_store::store_tls_key(dir, key_der.secret_pkcs8_der())?;
             tracing::info!("copied the TLS private key from key.pem into the OS credential store");
             Ok(MigrationOutcome::Migrated)
         }

@@ -124,7 +124,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// # Errors
 ///
 /// As [`write_atomic`], plus a failure to remove a stale temp file.
-#[cfg_attr(not(feature = "server"), allow(dead_code))]
+#[cfg_attr(all(windows, not(feature = "server")), allow(dead_code))]
 pub(crate) fn write_private_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");

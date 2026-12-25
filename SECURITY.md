@@ -137,7 +137,8 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   authentication, so every local account can drive it — the reason no server artifact is published. Off
   Windows there is no OS secret store: keys are read only from systemd credentials in an absolute
   `$CREDENTIALS_DIRECTORY` (≤ 4096 bytes each, never written or deleted by us — a delete of a present one is an
-  error), the TLS key stays in memory, and `trust_store` returns `Unsupported` without spawning anything. The
+  error), the TLS key is `tls-key.pem` in the data directory (PKCS#8 PEM, written owner-only 0600 through a
+  temporary file; readable by others → a warning; one that doesn't fit `cert.pem` → a new pair), and `trust_store` returns `Unsupported` without spawning anything. The
   CLI (`status`, `consent`) only talks to the running service over the cert-pinned admin channel with a 10 s
   limit; it creates no file and takes no lock in the data directory, so running it as root leaves nothing the
   service account can't open. A new data directory is 0700 and the instance lock 0600 (a readable lock lets

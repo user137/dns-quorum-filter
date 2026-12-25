@@ -137,6 +137,16 @@ pub enum KeyStoreError {
     #[cfg(any(not(windows), test))]
     #[error("the systemd credential is larger than {MAX_CREDENTIAL_BYTES} bytes")]
     CredentialTooLarge,
+    /// The TLS key file (`tls-key.pem`, off Windows) can't be read or
+    /// written.
+    #[cfg(any(not(windows), test))]
+    #[error("cannot read or write the TLS key file: {0}")]
+    KeyFile(#[source] std::io::Error),
+    /// The TLS key file is not one PKCS#8 PEM private key of at most
+    /// 16 KiB. Payload-free: the file holds key material.
+    #[cfg(any(not(windows), test))]
+    #[error("the TLS key file is not a PKCS#8 private key")]
+    KeyFileInvalid,
     /// A delete of a secret that comes from a systemd credential.
     #[cfg(any(not(windows), test))]
     #[error("the secret is a systemd credential; remove it from the service unit instead")]
@@ -168,6 +178,118 @@ fn entry_name(prefix: &str, app_data_dir: &Path) -> String {
 /// (T-67) for the install rooted at `app_data_dir`.
 pub(crate) fn tls_key_entry(app_data_dir: &Path) -> String {
     entry_name("doh-tls-private-key", app_data_dir)
+}
+
+/// The TLS key's file in the data directory off Windows (T-305 batch 5b,
+/// DECISIONS.md 2026-12-25): there is no OS secret store, and a per-run key
+/// would change the certificate an operator pinned on every restart.
+#[cfg(any(not(windows), test))]
+pub(crate) const TLS_KEY_FILE: &str = "tls-key.pem";
+
+/// A P-256 PKCS#8 key is ~240 bytes of PEM.
+#[cfg(any(not(windows), test))]
+const MAX_TLS_KEY_FILE_BYTES: u64 = 16 * 1024;
+
+/// The TLS private key (PKCS#8 DER) of the install at `app_data_dir`, or
+/// `Ok(None)` if none is kept yet: the OS secret store on Windows, else
+/// `tls-key.pem`.
+///
+/// # Errors
+///
+/// A store failure ([`load_secret`]); off Windows an unreadable or invalid
+/// key file.
+pub(crate) fn load_tls_key(
+    app_data_dir: &Path,
+) -> Result<Option<Zeroizing<Vec<u8>>>, KeyStoreError> {
+    #[cfg(windows)]
+    {
+        load_secret(&tls_key_entry(app_data_dir))
+    }
+    #[cfg(not(windows))]
+    {
+        read_tls_key_file(&app_data_dir.join(TLS_KEY_FILE))
+    }
+}
+
+/// Keeps `pkcs8_der` as the install's TLS private key, replacing any other
+/// (see [`load_tls_key`] for where).
+///
+/// # Errors
+///
+/// A store failure ([`store_secret`]); off Windows a failed write.
+pub(crate) fn store_tls_key(app_data_dir: &Path, pkcs8_der: &[u8]) -> Result<(), KeyStoreError> {
+    #[cfg(windows)]
+    {
+        store_secret(&tls_key_entry(app_data_dir), pkcs8_der)
+    }
+    #[cfg(not(windows))]
+    {
+        write_tls_key_file(&app_data_dir.join(TLS_KEY_FILE), pkcs8_der)
+    }
+}
+
+/// Reads a key file written by [`write_tls_key_file`]. Missing is `Ok(None)`.
+/// Readable by other accounts is a warning, not a refusal: refusing would
+/// replace the certificate an operator trusts, and the mode is theirs to fix.
+#[cfg(any(not(windows), test))]
+fn read_tls_key_file(path: &Path) -> Result<Option<Zeroizing<Vec<u8>>>, KeyStoreError> {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::PrivateKeyDer;
+    use std::io::Read;
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(KeyStoreError::KeyFile(err)),
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = file
+            .metadata()
+            .map_err(KeyStoreError::KeyFile)?
+            .permissions()
+            .mode();
+        if mode & 0o077 != 0 {
+            tracing::warn!(
+                "{} is readable by other accounts (mode {:o}); chmod 600 it",
+                path.display(),
+                mode & 0o777
+            );
+        }
+    }
+    let mut pem = Zeroizing::new(Vec::with_capacity(
+        usize::try_from(MAX_TLS_KEY_FILE_BYTES + 64).unwrap_or_default(),
+    ));
+    file.take(MAX_TLS_KEY_FILE_BYTES + 1)
+        .read_to_end(&mut pem)
+        .map_err(KeyStoreError::KeyFile)?;
+    if u64::try_from(pem.len()).map_or(true, |len| len > MAX_TLS_KEY_FILE_BYTES) {
+        return Err(KeyStoreError::KeyFileInvalid);
+    }
+    match PrivateKeyDer::from_pem_slice(&pem) {
+        Ok(PrivateKeyDer::Pkcs8(der)) => Ok(Some(Zeroizing::new(der.secret_pkcs8_der().to_vec()))),
+        _ => Err(KeyStoreError::KeyFileInvalid),
+    }
+}
+
+/// Writes `pkcs8_der` as a `PRIVATE KEY` PEM, owner-only
+/// ([`crate::paths::write_private_atomic`]).
+#[cfg(any(not(windows), test))]
+fn write_tls_key_file(path: &Path, pkcs8_der: &[u8]) -> Result<(), KeyStoreError> {
+    use base64::Engine as _;
+    // Sized up front so neither buffer reallocates and leaves an unwiped copy.
+    let encoded_len = pkcs8_der.len().div_ceil(3) * 4;
+    let mut encoded = Zeroizing::new(String::with_capacity(encoded_len));
+    base64::engine::general_purpose::STANDARD.encode_string(pkcs8_der, &mut encoded);
+    let mut pem = Zeroizing::new(String::with_capacity(encoded_len + encoded_len / 64 + 64));
+    pem.push_str("-----BEGIN PRIVATE KEY-----\n");
+    for line in encoded.as_bytes().chunks(64) {
+        // Base64 output is ASCII, so every 64-byte chunk is valid UTF-8.
+        pem.push_str(std::str::from_utf8(line).map_err(|_| KeyStoreError::KeyFileInvalid)?);
+        pem.push('\n');
+    }
+    pem.push_str("-----END PRIVATE KEY-----\n");
+    crate::paths::write_private_atomic(path, pem.as_bytes()).map_err(KeyStoreError::KeyFile)
 }
 
 /// Credential-store entry holding the optional `MaxMind GeoLite2` download
@@ -347,9 +469,9 @@ pub(crate) fn delete_secret(entry: &str) -> Result<(), KeyStoreError> {
 /// Off Windows (T-305 batch 5, the server edition): the secret comes from a
 /// systemd credential — `$CREDENTIALS_DIRECTORY/<name>`, see
 /// [`credential_name`]. No variable, no credential of that name, or an entry
-/// with no credential name (the TLS key) is `Ok(None)`; the caller then
-/// tries to store a fresh secret, gets [`KeyStoreError::Unavailable`], and
-/// keeps that feature off for the run.
+/// with no credential name is `Ok(None)`; the caller then tries to store a
+/// fresh secret, gets [`KeyStoreError::Unavailable`], and keeps that feature
+/// off for the run. (The TLS key is a file here, [`load_tls_key`].)
 ///
 /// # Errors
 ///
@@ -372,8 +494,8 @@ pub(crate) fn load_secret(entry: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Key
 const MAX_CREDENTIAL_BYTES: u64 = 4096;
 
 /// The systemd credential name for a key-store entry, by its kind (the part
-/// of [`entry_name`] before `:`). The TLS key has none: it is per-run until
-/// the server's admin certificate (T-305 batch 5b).
+/// of [`entry_name`] before `:`). The TLS key has none: it is a file,
+/// `tls-key.pem`.
 #[cfg(any(not(windows), test))]
 fn credential_name(entry: &str) -> Option<&'static str> {
     match entry.split_once(':')?.0 {
@@ -483,7 +605,8 @@ mod tests {
         credential_name, delete_credential, delete_secret, erase_and_remove,
         load_or_create_persistence_key, load_secret, maxmind_credentials_entry,
         overwrite_with_zeros, persistence_key_entry, personal_zone_key_entry, read_credential,
-        store_secret, tls_key_entry, KeyStoreError, MAX_CREDENTIAL_BYTES,
+        read_tls_key_file, store_secret, tls_key_entry, write_tls_key_file, KeyStoreError,
+        MAX_CREDENTIAL_BYTES, TLS_KEY_FILE,
     };
     use std::path::Path;
     #[cfg(windows)]
@@ -554,6 +677,58 @@ mod tests {
             read_credential(Path::new("relative"), "key"),
             Err(KeyStoreError::Credential(_))
         ));
+    }
+
+    #[test]
+    fn the_tls_key_file_round_trips_and_is_owner_only() {
+        let Ok(dir) = tempfile::tempdir() else {
+            panic!("tempdir");
+        };
+        let path = dir.path().join(TLS_KEY_FILE);
+        assert!(matches!(read_tls_key_file(&path), Ok(None)));
+        let Ok(key) = rcgen::KeyPair::generate() else {
+            panic!("key");
+        };
+        let der = key.serialize_der();
+        if let Err(err) = write_tls_key_file(&path, &der) {
+            panic!("write: {err}");
+        }
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(text.starts_with("-----BEGIN PRIVATE KEY-----\n"), "{text}");
+        assert!(text.lines().all(|line| line.len() <= 64));
+        match read_tls_key_file(&path) {
+            Ok(Some(read)) => assert_eq!(read.as_slice(), der.as_slice()),
+            other => panic!("read back: {other:?}"),
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).map(|meta| meta.permissions().mode() & 0o777);
+            assert_eq!(mode.ok(), Some(0o600));
+        }
+    }
+
+    #[test]
+    fn a_tls_key_file_that_is_not_one_pkcs8_key_is_refused() {
+        let Ok(dir) = tempfile::tempdir() else {
+            panic!("tempdir");
+        };
+        let path = dir.path().join(TLS_KEY_FILE);
+        let Ok(key) = rcgen::KeyPair::generate() else {
+            panic!("key");
+        };
+        let certificate = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+        let oversized = format!("{}{}", key.serialize_pem(), "#".repeat(20 * 1024));
+        for content in ["not a key", certificate, oversized.as_str()] {
+            if let Err(err) = std::fs::write(&path, content) {
+                panic!("write: {err}");
+            }
+            assert!(
+                matches!(read_tls_key_file(&path), Err(KeyStoreError::KeyFileInvalid)),
+                "{}",
+                &content[..content.len().min(40)]
+            );
+        }
     }
 
     #[cfg(not(windows))]

@@ -122,8 +122,7 @@ pub(crate) fn load_server_config_from_dir(dir: &Path) -> Result<ServerConfig, Tl
         source,
     })?;
 
-    let key_bytes =
-        key_store::load_secret(&key_store::tls_key_entry(dir))?.ok_or(TlsError::NoStoredKey)?;
+    let key_bytes = key_store::load_tls_key(dir)?.ok_or(TlsError::NoStoredKey)?;
     // The store always holds PKCS#8 DER: `write_cert_and_key_to_app_data` writes
     // `rcgen`'s `serialize_der()` output, and `migrate_legacy_key_into_store`
     // only accepts a PKCS#8 `key.pem` — so tagging the bytes directly is sound,
@@ -211,8 +210,7 @@ pub fn load_or_generate_server_config(dir: &Path) -> Result<ServerConfig, TlsErr
     }
 
     let existing_files_present = dir.join("cert.pem").exists()
-        && key_store::load_secret(&key_store::tls_key_entry(dir))
-            .is_ok_and(|stored| stored.is_some());
+        && key_store::load_tls_key(dir).is_ok_and(|stored| stored.is_some());
     let load_result = load_server_config_from_dir(dir);
 
     match cert_origin(existing_files_present, load_result.is_ok()) {
@@ -237,21 +235,8 @@ pub fn load_or_generate_server_config(dir: &Path) -> Result<ServerConfig, TlsErr
     } else {
         let certified_key = cert::generate_self_signed_cert()?;
         let config = server_config_from_certified_key(&certified_key)?;
-        match cert::write_cert_and_key(dir, certified_key) {
-            Ok(_) => Ok(config),
-            // T-305 batch 5: no OS secret store here (the server edition off
-            // Windows). `cert.pem` is already written; the key lives only in
-            // this process, so every start serves a new certificate.
-            #[cfg(not(windows))]
-            Err(CertError::KeyStore(key_store::KeyStoreError::Unavailable)) => {
-                tracing::warn!(
-                    "no OS secret store: serving a new TLS certificate for this run only \
-                     (cert.pem is rewritten on every start)"
-                );
-                Ok(config)
-            }
-            Err(err) => Err(err.into()),
-        }
+        cert::write_cert_and_key(dir, certified_key)?;
+        Ok(config)
     }
 }
 
@@ -299,6 +284,51 @@ mod tests {
     impl Drop for StoredKeyGuard {
         fn drop(&mut self) {
             let _ = key_store::delete_secret(&self.entry);
+        }
+    }
+
+    // T-305 batch 5b: off Windows the key is a file in the data directory, so
+    // the whole load-or-generate path runs without an OS store.
+    #[cfg(not(windows))]
+    #[test]
+    fn off_windows_the_certificate_survives_a_restart_and_a_foreign_key_is_replaced() {
+        let Ok(dir) = tempfile::tempdir() else {
+            panic!("tempdir");
+        };
+        let cert = |dir: &std::path::Path| std::fs::read(dir.join("cert.pem")).unwrap_or_default();
+        if let Err(err) = super::load_or_generate_server_config(dir.path()) {
+            panic!("first run: {err}");
+        }
+        let first = cert(dir.path());
+        assert!(!first.is_empty());
+        if let Err(err) = super::load_or_generate_server_config(dir.path()) {
+            panic!("restart: {err}");
+        }
+        assert_eq!(
+            cert(dir.path()),
+            first,
+            "a restart must keep the certificate"
+        );
+
+        let Ok(other) = rcgen::KeyPair::generate() else {
+            panic!("key");
+        };
+        if let Err(err) = std::fs::write(
+            dir.path().join(key_store::TLS_KEY_FILE),
+            other.serialize_pem(),
+        ) {
+            panic!("write: {err}");
+        }
+        if let Err(err) = super::load_or_generate_server_config(dir.path()) {
+            panic!("foreign key: {err}");
+        }
+        assert_ne!(
+            cert(dir.path()),
+            first,
+            "a key that doesn't fit is replaced"
+        );
+        if let Err(err) = load_server_config_from_dir(dir.path()) {
+            panic!("the replacement pair must load: {err}");
         }
     }
 

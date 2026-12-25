@@ -451,6 +451,8 @@ async fn consent_then_filtering_then_restart_keeps_the_log() {
     );
     assert!(blocked, "{after:?}");
 
+    let cert_before = fs::read(dir.path().join("cert.pem")).unwrap_or_default();
+    assert_eq!(mode(&dir.path().join("tls-key.pem")).ok(), Some(0o600));
     let first = sigterm(&mut child);
     assert!(first.is_some_and(|status| status.success()), "{first:?}");
     assert_eq!(cli_code(&["status"], dir.path(), cwd.path()), Some(2));
@@ -466,6 +468,11 @@ async fn consent_then_filtering_then_restart_keeps_the_log() {
     assert!(
         wait_healthy(dir.path(), port).await,
         "no /health after restart"
+    );
+    assert_eq!(
+        fs::read(dir.path().join("cert.pem")).unwrap_or_default(),
+        cert_before,
+        "a restart must keep the certificate"
     );
     let second = sigterm(&mut child);
     assert!(second.is_some_and(|status| status.success()), "{second:?}");

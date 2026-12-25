@@ -160,8 +160,7 @@ TASKS-DONE.md, never here.
 - **Server edition, supervised mode (T-305 batch 5, not released)** — the TCP `/admin/*` still has no
   authentication (5b is in progress: the Unix admin socket and the password exist, the separate signed-in
   admin listener does not yet), so no server artifact is published. Windows Server has no local admin
-  socket (7b): there the CLI still uses the TLS channel, and `admin password set` is refused. Off Windows the TLS key is per-run:
-  `cert.pem` changes on every start. Only SIGTERM/SIGINT stop it — no Windows SCM stop (7b). Linux is
+  socket (7b): there the CLI still uses the TLS channel, and `admin password set` is refused. Only SIGTERM/SIGINT stop it — no Windows SCM stop (7b). Linux is
   checked only in CI (no Linux VM yet, T-309). Consent can be given or withdrawn only while the service runs
   (`consent grant` against a stopped one exits 2); no `selftest` yet (T-310).
 - **Bootstrap addresses are hard-coded (T-305 batch 3a)** — with the plain-DNS listener on, the
