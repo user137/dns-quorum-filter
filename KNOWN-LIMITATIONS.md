@@ -157,9 +157,9 @@ TASKS-DONE.md, never here.
   error reply without a question section is not accepted (the question must match), so such a server's
   FORMERR/REFUSED becomes SERVFAIL after 4 s. The additional section (SRV glue) is not passed on. Each
   `/admin/reset` starts a fresh 64-forward limit while older forwards finish.
-- **Server edition, supervised mode (T-305 batch 5, not released)** — 5b is in progress: the signed-in admin
-  listener exists, but `/admin/ui` has no sign-in page yet (slice 4), so a browser sees only 401s; no server
-  artifact is published. The sign-in wait after 5 failures is global: any local account can keep it at 60 s
+- **Server edition, supervised mode (T-305 batch 5, not released)** — 5b is in progress (sign-in page done,
+  docs and smoke left); no server artifact is published. The session token lives in the tab's
+  `sessionStorage`: a new tab or a closed browser means signing in again. The sign-in wait after 5 failures is global: any local account can keep it at 60 s
   (the socket and the setup link are outside it). Windows Server has no local admin socket (7b): there the CLI
   has no channel at all (exit 2), so no password, setup link or consent can be given. Only SIGTERM/SIGINT stop it — no Windows SCM stop (7b). Linux is
   checked only in CI (no Linux VM yet, T-309). Consent can be given or withdrawn only while the service runs

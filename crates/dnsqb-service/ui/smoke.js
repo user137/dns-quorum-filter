@@ -113,13 +113,16 @@ const ctx = {
   document: doc, console: { log() {}, error() {}, warn() {} },
   navigator: { language: "en", userAgent: "Chrome/1 Test", clipboard: null },
   localStorage: { getItem: () => null, setItem() {} },
+  sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  location: { hash: "", pathname: "/admin/ui", search: "" },
+  history: { replaceState() {} },
   setTimeout: () => 0, setInterval: (fn) => { intervals.push(fn); return 0; }, clearTimeout() {},
   fetch: async (url) => {
     const m = /\/admin\/ui\/i18n\/(.+)\.json$/.exec(url);
     if (m) return { ok: true, json: async () => dicts[m[1]] };
     return { ok: false, status: 599, json: async () => ({}) };
   },
-  URLSearchParams, Intl, Date, Math, JSON, Object, Array, Set, Map, Number, String, Promise, Error, RegExp, Infinity, isFinite,
+  URLSearchParams, Headers, Intl, Date, Math, JSON, Object, Array, Set, Map, Number, String, Promise, Error, RegExp, Infinity, isFinite,
 };
 ctx.window = ctx;
 const html = fs.readFileSync(path.join(UI, "index.html"), "utf8");
@@ -198,9 +201,13 @@ const calls = [
   ["relTime", `blocklistRelativeTime(Date.now()); blocklistRelativeTime(Date.now()-3*3600e3); blocklistRelativeTime(Date.now()-72*3600e3)`],
   ["zones", `["ua","us","global","edu","gov-ua","gov-gb","zz","weird-x","gov-abc","gov-","gov-1","ABC","gov-UA"].forEach(ratingFilterZoneLabel)`],
   ["cctldSu", `cctldLabel("su"); cctldLabel("ru")`],
+  // T-305 batch 5b: the sign-in dialog in each of its forms, the session notice.
+  ["signInDialogs", `["LOGIN_REQUIRED", "WRONG_PASSWORD", "NO_PASSWORD", "PASSWORD_FILE_INVALID", "SETUP_LINK_INVALID"].forEach((reason) => showSignInDialog({ reason, hostname: "srv" }, () => {})); setupToken = "t"; showSignInDialog({ reason: "NO_PASSWORD", hostname: null }, () => {}); setupToken = null; ["TOO_SHORT", "TOO_LONG", "COMMON", "OTHER"].forEach(passwordProblemText); t("signIn.wait", { secs: "3" })`],
+  ["sessionNotice", `currentSession = { token: "x", idleMs: 900e3, endsAt: Date.now() + 8 * 3600e3, lastWrite: Date.now() - 14 * 60e3 }; renderSessionControls(); currentSession.endsAt = Date.now() + 60e3; renderSessionControls(); currentSession = null; renderSessionControls()`],
+  ["serverEditionTexts", `lastStatus = { edition: "SERVER" }; renderProtectionHero(heroPresentation("SERVICE_UNREACHABLE")); errorMessage(new TypeError("Failed to fetch")); lastStatus = null`],
 ];
 
-const RAW_KEY = /^(hero|consent|startupTask|error|app|warning|common|timeoutConfig|overrides|cacheConfig|cctldBlock|geoip|maxmind|log|providers|filterControls|browserSetup|advanced|danger|rating|blocklist|footer|fieldHelp|localeSwitcher)\.[A-Za-z0-9.]+$/;
+const RAW_KEY = /^(hero|consent|startupTask|error|app|warning|common|timeoutConfig|overrides|cacheConfig|cctldBlock|geoip|maxmind|log|providers|filterControls|browserSetup|advanced|danger|rating|blocklist|footer|fieldHelp|localeSwitcher|signIn|session|access)\.[A-Za-z0-9.]+$/;
 const TOKEN = /\{[A-Za-z_][A-Za-z0-9_]*\}/;
 let failures = 0;
 // Wave 25 (T-285): the project-site link in the footer opens a new tab, so it must carry noopener.
@@ -841,6 +848,43 @@ for (const [fn, data] of xssCalls) {
   guard("backoff did not grow", fire(10000) === 1);
   run("pushLost(false); stopPolling()");
   timers.length = 0;
+
+  // T-305 batch 5b: a 401 naming a sign-in reason waits for the sign-in and
+  // sends the request again with the session; any other 401 is the caller's.
+  {
+    const sent = [];
+    const answers = [
+      { ok: false, status: 401, headers: { get: () => "application/json" }, clone() { return { json: async () => ({ reason: "LOGIN_REQUIRED", hostname: "srv" }) }; } },
+      { ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({}) },
+    ];
+    ctx.fetch = async (url, init) => { sent.push([url, init.headers.get("Authorization")]); return answers.shift(); };
+    let dialogs = 0;
+    ctx.showSignInDialog = (body, done) => { dialogs++; vm.runInContext(`saveSession({ token: "tok", idle_timeout_secs: 900, max_lifetime_secs: 28800 })`, ctx); done(); };
+    const response = await vm.runInContext(`adminFetch("/admin/status")`, ctx);
+    guard("sign-in: request not sent again", sent.length === 2 && response.status === 200);
+    guard("sign-in: one dialog", dialogs === 1);
+    guard("sign-in: retry without the session", sent[0][1] === null && sent[1][1] === "Bearer tok");
+    guard("sign-in: no edition switch", vm.runInContext("serverEdition()", ctx) === true);
+    ctx.fetch = async () => ({ ok: false, status: 401, headers: { get: () => "text/plain" } });
+    const plain = await vm.runInContext(`adminFetch("/admin/status")`, ctx);
+    guard("plain 401 opened a sign-in", plain.status === 401 && dialogs === 1);
+    run("forgetSession()");
+  }
+
+  // The server's event stream read through fetch: frames split across chunks.
+  {
+    const chunks = ["event: status\ndata: {\"a\"", ":1}\n\nevent: ping\ndata: \n\nevent: overrides\ndata: 3\n\n"];
+    ctx.TextDecoderStream = class {};
+    ctx.AbortController = class { constructor() { this.signal = {}; } abort() {} };
+    ctx.fetch = async () => ({ ok: true, body: { pipeThrough: () => ({ getReader: () => ({ read: async () => (chunks.length ? { value: chunks.shift(), done: false } : { done: true }) }) }) } });
+    const seen = [];
+    await new Promise((resolve) => {
+      const es = vm.runInContext(`new FetchEventSource("/admin/events")`, ctx);
+      ["open", "status", "ping", "overrides"].forEach((type) => es.addEventListener(type, (e) => seen.push(`${type}:${e.data === undefined ? "" : e.data}`)));
+      es.addEventListener("error", () => { seen.push(`error:${es.readyState}`); resolve(); });
+    });
+    guard("fetch stream frames", seen.join("|") === 'open:|status:{"a":1}|ping:|overrides:3|error:2');
+  }
 
   // No EventSource at all: the old poll.
   delete ctx.EventSource;

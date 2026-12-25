@@ -672,7 +672,7 @@ mod tests {
     #[test]
     fn main_js_hero_presentation_uses_the_t_helper_for_text() {
         assert!(
-            MAIN_JS.contains("t(`hero.${key}.detail`)")
+            MAIN_JS.contains("tEdition(`hero.${key}.detail`)")
                 && MAIN_JS.contains("t(`hero.${key}.state`)"),
             "heroPresentation must look up state/detail text through t(), not a \
              literal string in HERO_PRESENTATION"
@@ -1298,7 +1298,7 @@ mod tests {
     #[test]
     fn blocklist_bundles_posts_to_the_documented_route() {
         assert!(
-            MAIN_JS.contains("fetch(\"/admin/blocklist-bundles\""),
+            MAIN_JS.contains("adminFetch(\"/admin/blocklist-bundles\""),
             "must POST to the route dispatch.rs registers"
         );
     }
@@ -1508,7 +1508,7 @@ mod tests {
     #[test]
     fn cctld_block_posts_to_the_documented_route() {
         assert!(
-            MAIN_JS.contains("fetch(\"/admin/cctld-block\""),
+            MAIN_JS.contains("adminFetch(\"/admin/cctld-block\""),
             "must POST to the route dispatch.rs registers"
         );
     }

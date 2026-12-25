@@ -194,7 +194,7 @@ mod zone_removal_persist;
 pub use admin::{
     AdminClient, AdminClientError, AdminConfigUpdate, AdminStats, AdminStatusResponse,
     BaselineEndpointView, BlocklistBundlesStatusView, BlocklistSourceStatusView,
-    CctldBlockStatusView, ConsentStorageView, EncryptedPersistenceView, HeroStateView,
+    CctldBlockStatusView, ConsentStorageView, EditionView, EncryptedPersistenceView, HeroStateView,
     NetworkStatusView, PlainDnsBindFailureView, PlainDnsConfigUpdate, PlainDnsStateView,
     PlainDnsStatusView, ProviderStatusView, QueryLogDiskView, RatingFilterStatusView,
     StartupTaskView, ADMIN_DTO_SCHEMA_VERSION,

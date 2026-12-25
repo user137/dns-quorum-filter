@@ -128,6 +128,20 @@ input:not([type]), select {
   button { min-height: 36px; }
 }
 
+/* T-305 batch 5b: the server edition's sign-in. */
+.sign-in-dialog {
+  max-width: 26rem; width: calc(100% - 2rem);
+  border: 1px solid var(--control-border); border-radius: var(--r-md);
+  background: var(--paper); color: var(--text); padding: var(--s4);
+}
+.sign-in-dialog::backdrop { background: rgb(0 0 0 / 0.55); }
+.sign-in-dialog form, .access-form { display: grid; gap: var(--s3); }
+.sign-in-field { display: grid; gap: 0.25rem; font-size: var(--fs-sm); }
+.sign-in-message:empty { display: none; }
+.sign-in-command { display: block; margin-block: var(--s3); overflow-wrap: anywhere; }
+#session-notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+#session-notice[hidden] { display: none; }
+
 /* T-151 Батч 5.2 */
 #locale-switcher {
   display: flex;

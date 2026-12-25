@@ -248,6 +248,7 @@ pub async fn run(mode: RunMode) {
         query_log,
         persist,
     ));
+    state.set_server_edition(supervised);
 
     // T-97: seed the cache from `cache.enc` before the listener accepts
     // traffic, then start its persister (no-op when `persist_cache` is off).

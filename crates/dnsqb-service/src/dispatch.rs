@@ -1058,6 +1058,8 @@ pub struct AppState<C: DohClient + Sync> {
     /// [`AppState::install_plain_dns_resolver`] after the state is in its
     /// `Arc`. Unset (tests that don't need it): enabling fails as `OTHER`.
     plain_dns_resolve: std::sync::OnceLock<crate::plain_dns::Resolve>,
+    /// T-305 batch 5b — set once by a supervised start, before any request.
+    server_edition: std::sync::atomic::AtomicBool,
     plain_dns_counters: Arc<crate::plain_dns::Counters>,
     /// T-277 — per-topic change versions behind `GET /admin/events`. Bumped
     /// centrally in [`serve`] after every accepted write route
@@ -1208,6 +1210,7 @@ impl<C: DohClient + Sync> AppState<C> {
                 listener: PlainDnsListener::Off,
             }),
             plain_dns_resolve: std::sync::OnceLock::new(),
+            server_edition: std::sync::atomic::AtomicBool::new(false),
             plain_dns_counters: Arc::default(),
             cache: RwLock::new(Arc::new(cache)),
             geoip: RwLock::new(Arc::new(geoip.database)),
@@ -1937,6 +1940,24 @@ impl<C: DohClient + Sync> AppState<C> {
         let _ = self.plain_dns_resolve.set(resolve);
     }
 
+    /// T-305 batch 5b — whether this process is the server edition.
+    pub(crate) fn set_server_edition(&self, server: bool) {
+        self.server_edition
+            .store(server, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// T-305 batch 5b — [`AdminStatusResponse::edition`].
+    pub(crate) fn edition(&self) -> crate::admin::EditionView {
+        if self
+            .server_edition
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            crate::admin::EditionView::Server
+        } else {
+            crate::admin::EditionView::Desktop
+        }
+    }
+
     /// T-305 batch 3b — tests bind port 0, never the real 53.
     #[cfg(test)]
     pub(crate) fn set_plain_dns_port(&self, port: u16) {
@@ -2296,6 +2317,7 @@ fn admin_status<C: DohClient + Sync>(state: &AppState<C>, persisted: bool) -> Ad
         blocklist_bundles: blocklist_bundles_status_view(state),
         cctld_block: cctld_block_status_view(state),
         plain_dns,
+        edition: state.edition(),
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         startup_task: crate::startup_task::read_startup_task(),
     }
@@ -2401,6 +2423,7 @@ fn apply_admin_config<C: DohClient + Sync>(
         blocklist_bundles: blocklist_bundles_status_view(state),
         cctld_block: cctld_block_status_view(state),
         plain_dns,
+        edition: state.edition(),
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         startup_task: crate::startup_task::read_startup_task(),
     }
@@ -10588,6 +10611,29 @@ pub(crate) mod tests {
         match serve(admin_post_json("/admin/query-log-policy", body), state).await {
             Ok(response) => response,
             Err(err) => match err {},
+        }
+    }
+
+    #[tokio::test]
+    async fn the_status_names_the_edition_and_an_older_service_reads_as_desktop() {
+        let state = state_with(no_op_client());
+        let Ok(desktop) = serve(admin_get("/admin/status"), Arc::clone(&state)).await;
+        assert_eq!(
+            status_body(desktop).await.edition,
+            crate::admin::EditionView::Desktop
+        );
+        state.set_server_edition(true);
+        let Ok(server) = serve(admin_get("/admin/status"), Arc::clone(&state)).await;
+        let bytes = body_bytes(server).await;
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
+        assert_eq!(json["edition"], "SERVER");
+        let mut older = json;
+        if let Some(map) = older.as_object_mut() {
+            map.remove("edition");
+        }
+        match serde_json::from_value::<AdminStatusResponse>(older) {
+            Ok(status) => assert_eq!(status.edition, crate::admin::EditionView::Desktop),
+            Err(err) => panic!("{err}"),
         }
     }
 

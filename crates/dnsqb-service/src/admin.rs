@@ -54,7 +54,7 @@ use std::time::SystemTime;
 /// every other cross-process contract in the repo already follows
 /// (`watchdog::frame::FRAME_VERSION`, `watchdog::state::STATE_SCHEMA_VERSION`,
 /// `persist_dto::PersistedFileV1`, `encrypted_file`'s header byte).
-pub const ADMIN_DTO_SCHEMA_VERSION: u32 = 13;
+pub const ADMIN_DTO_SCHEMA_VERSION: u32 = 14;
 
 /// [`AdminStatusResponse::domain_sharing_consent`]'s serde default.
 const fn consent_absent_reads_as_granted() -> crate::config::DomainSharingConsent {
@@ -360,6 +360,11 @@ pub struct AdminStatusResponse {
     /// zero is "off".
     #[serde(default)]
     pub plain_dns: PlainDnsStatusView,
+    /// T-305 batch 5b — which build answers: the page hides what the server
+    /// edition has no route for. `#[serde(default)]`: an older service is
+    /// the desktop one.
+    #[serde(default)]
+    pub edition: EditionView,
     /// T-204 (finding 3-B) — the `/admin/ui` protection-hero state, computed
     /// server-side by [`compute_hero_state`] so its priority ladder is
     /// Rust-tested. `main.js` renders it; it does not re-derive the ordering.
@@ -554,6 +559,17 @@ pub struct CctldBlockStatusView {
     /// deduplicated) exactly as `crate::config::validate_cctld_codes` returns
     /// them.
     pub blocked_codes: Vec<String>,
+}
+
+/// T-305 batch 5b — [`AdminStatusResponse::edition`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EditionView {
+    /// The MSIX app: tray, watcher, certificate actions.
+    #[default]
+    Desktop,
+    /// `--supervised`: signed-in admin pages, no tray.
+    Server,
 }
 
 /// T-305 batch 3b — [`AdminStatusResponse::plain_dns`].

@@ -21,6 +21,9 @@
     <label id="locale-switcher-label" for="locale-select">Мова</label>
     <select id="locale-select"></select>
   </div>
+  <!-- T-305 batch 5b: server edition only (shown once signed in). -->
+  <button type="button" id="sign-out-btn" data-i18n="session.signOut" hidden>Вийти</button>
+  <div id="session-notice" class="notice warn" role="status" hidden></div>
   </header>
 
   <!-- T-176: the one big element of the basic view - a computed
@@ -342,6 +345,25 @@
            (T-268): the button asks the tray to run its own «Повністю
            видалити», so both places do the one same thing. Static markup
            (no fetch/render cycle - only a button and its one-shot answer). -->
+      <!-- T-305 batch 5b: the server edition's password; static markup, its
+           one form handled by main.js. -->
+      <div id="access-body" class="card" hidden>
+        <h2 data-i18n="access.heading">Доступ</h2>
+        <p data-i18n="access.intro">Змініть пароль адміністратора. Решту браузерів, де виконано вхід, буде виведено.</p>
+        <form id="access-form" class="access-form">
+          <label class="sign-in-field"><span data-i18n="access.current">Поточний пароль</span>
+            <input type="password" id="access-current" autocomplete="current-password" maxlength="128" required></label>
+          <label class="sign-in-field"><span data-i18n="signIn.newPassword">Новий пароль</span>
+            <input type="password" id="access-new" autocomplete="new-password" maxlength="128" required></label>
+          <label class="sign-in-field"><span data-i18n="signIn.repeatPassword">Повторіть новий пароль</span>
+            <input type="password" id="access-repeat" autocomplete="new-password" maxlength="128" required></label>
+          <button type="submit" id="access-submit" data-i18n="access.submit">Змінити пароль</button>
+        </form>
+        <div id="access-result" role="status"></div>
+        <p><span data-i18n="access.forgot">Забули пароль? Створіть одноразове посилання на сервері:</span>
+          <code>dnsqb-service admin setup-link --data-dir &lt;dir&gt;</code></p>
+      </div>
+
       <div id="danger-zone-body" class="card danger-zone">
         <h2 data-i18n="danger.heading">Повне видалення</h2>
         <p class="notice warn" data-i18n-html="danger.warning">
@@ -355,7 +377,7 @@
   <!-- UX-3: removal lives at the end of "Розширені"; this line finds it
        without the user having to guess where. main.js opens the disclosure
        and scrolls to the card. -->
-  <p class="uninstall-link-row">
+  <p class="uninstall-link-row" id="uninstall-jump-row">
     <button type="button" id="uninstall-jump" class="link-button" data-i18n="danger.jumpLink">Видалити застосунок…</button>
   </p>
 

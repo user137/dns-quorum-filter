@@ -796,6 +796,7 @@ mod tests {
             // this field either.
             cctld_block: dnsqb_service::CctldBlockStatusView::default(),
             plain_dns: dnsqb_service::PlainDnsStatusView::default(),
+            edition: dnsqb_service::EditionView::Desktop,
             // T-241 follow-up: `/admin/ui`-only display field, same reasoning
             // as `blocklist_bundles`/`cctld_block` above.
             app_version: String::new(),

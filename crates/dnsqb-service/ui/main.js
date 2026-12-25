@@ -138,7 +138,7 @@ const CACHE_FIELD_LABEL_KEYS = {
 // resource." Firefox, "Load failed" Safari.)
 function errorMessage(err) {
   if (err && err.name === "TypeError" && /fetch|load failed/i.test(err.message)) {
-    return t("error.serviceUnreachable");
+    return tEdition("error.serviceUnreachable");
   }
   return (err && err.message) || String(err);
 }
@@ -149,7 +149,7 @@ function errorMessage(err) {
 async function responseError(response) {
   // UX-4: a 5xx says what to do, not "HTTP 500".
   const fallback = new Error(
-    response.status >= 500 ? t("error.serviceUnreachable") : `HTTP ${response.status}`,
+    response.status >= 500 ? tEdition("error.serviceUnreachable") : `HTTP ${response.status}`,
   );
   let body;
   try {
@@ -177,6 +177,507 @@ async function responseError(response) {
   const field = labelKey ? t(labelKey) : body.field;
   return new Error(t(key, { field, max: String(body.max) }));
 }
+
+// T-305 batch 5b: the server edition signs the browser in. Every /admin/*
+// request goes through adminFetch(): with a session it sends the Bearer token;
+// a 401 that names a sign-in reason opens one sign-in dialog over the page
+// (nothing typed underneath is lost) and the request is sent again once
+// signed in. The desktop never has a token and never gets that 401.
+const SESSION_STORAGE_KEY = "dnsqb.session";
+const SESSION_WARN_MS = 2 * 60 * 1000;
+const SIGN_IN_REASONS = [
+  "LOGIN_REQUIRED", "NO_PASSWORD", "PASSWORD_FILE_INVALID", "WRONG_PASSWORD", "SETUP_LINK_INVALID",
+];
+// Read once, then dropped from the address bar and history: the token sets
+// the password, so it must not stay where a screenshot or a bookmark keeps it.
+let setupToken = null;
+if (window.location.hash.startsWith("#setup=")) {
+  setupToken = window.location.hash.slice("#setup=".length) || null;
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+}
+
+function loadSession() {
+  try {
+    const session = JSON.parse(sessionStorage.getItem(SESSION_STORAGE_KEY) || "null");
+    return session && typeof session.token === "string" ? session : null;
+  } catch (_err) {
+    // Storage off or a value this page did not write: no session.
+    return null;
+  }
+}
+
+function storeSession() {
+  try {
+    sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(currentSession));
+  } catch (_err) {
+    // Storage off: the session lives as long as this page.
+  }
+}
+
+function saveSession(answer) {
+  const now = Date.now();
+  currentSession = {
+    token: answer.token,
+    idleMs: answer.idle_timeout_secs * 1000,
+    endsAt: now + answer.max_lifetime_secs * 1000,
+    lastWrite: now,
+  };
+  storeSession();
+  renderSessionControls();
+}
+
+function forgetSession() {
+  currentSession = null;
+  try {
+    sessionStorage.removeItem(SESSION_STORAGE_KEY);
+  } catch (_err) {
+    // Nothing stored to remove.
+  }
+  renderSessionControls();
+}
+
+let currentSession = loadSession();
+
+function serverEdition() {
+  return currentSession !== null || (lastStatus !== null && lastStatus.edition === "SERVER");
+}
+
+// The server-edition wording of a key when the dictionary has one.
+function tEdition(key, vars) {
+  const serverKey = `${key}.server`;
+  return serverEdition() && Object.prototype.hasOwnProperty.call(DICT, serverKey)
+    ? t(serverKey, vars)
+    : t(key, vars);
+}
+
+async function signInRequiredBody(response) {
+  try {
+    const type = response.headers.get("Content-Type") || "";
+    if (!type.startsWith("application/json")) {
+      return null;
+    }
+    const body = await response.clone().json();
+    return body && SIGN_IN_REASONS.includes(body.reason) ? body : null;
+  } catch (_err) {
+    // Not the sign-in body: the caller sees the plain 401.
+    return null;
+  }
+}
+
+async function adminFetch(url, init = {}) {
+  const method = (init.method || "GET").toUpperCase();
+  // Loops only after a sign-in the user completed.
+  for (;;) {
+    const headers = new Headers(init.headers || {});
+    if (currentSession) {
+      headers.set("Authorization", `Bearer ${currentSession.token}`);
+    }
+    const response = await fetch(url, { ...init, headers });
+    if (response.status !== 401) {
+      // The service extends a session on every write it lets through.
+      if (currentSession && method === "POST") {
+        currentSession.lastWrite = Date.now();
+        storeSession();
+        renderSessionControls();
+      }
+      return response;
+    }
+    const body = await signInRequiredBody(response);
+    if (!body) {
+      return response;
+    }
+    forgetSession();
+    await signIn(body);
+  }
+}
+
+// One dialog for every request waiting on a sign-in.
+let signInPending = null;
+
+function signIn(body) {
+  if (!signInPending) {
+    signInPending = new Promise((resolve) => {
+      showSignInDialog(body, () => {
+        signInPending = null;
+        resolve();
+      });
+    });
+  }
+  return signInPending;
+}
+
+function retryAfterSecs(response) {
+  const secs = Number.parseInt(response.headers.get("Retry-After") || "", 10);
+  return Number.isFinite(secs) && secs > 0 ? secs : 1;
+}
+
+function authField(labelKey, input) {
+  const label = document.createElement("label");
+  label.className = "sign-in-field";
+  const text = document.createElement("span");
+  text.textContent = t(labelKey);
+  label.append(text, input);
+  return label;
+}
+
+function authPasswordInput(autocomplete, name) {
+  const input = document.createElement("input");
+  input.type = "password";
+  input.name = name;
+  input.required = true;
+  input.autocomplete = autocomplete;
+  input.maxLength = 128;
+  return input;
+}
+
+function passwordProblemText(problem) {
+  const key = `signIn.problem.${problem}`;
+  return Object.prototype.hasOwnProperty.call(DICT, key) ? t(key) : t("signIn.failed");
+}
+
+function showSignInDialog(body, done) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "sign-in-dialog";
+  dialog.setAttribute("aria-labelledby", "sign-in-heading");
+  // Nothing on this page works without a session: Escape does not close it.
+  dialog.addEventListener("cancel", (event) => event.preventDefault());
+  const heading = document.createElement("h2");
+  heading.id = "sign-in-heading";
+  const message = document.createElement("p");
+  message.className = "sign-in-message";
+  message.setAttribute("role", "alert");
+  dialog.append(heading, message);
+  const finish = (answer) => {
+    saveSession(answer);
+    dialog.close();
+    dialog.remove();
+    done();
+  };
+  const host = typeof body.hostname === "string" && body.hostname ? body.hostname : "";
+  const username = host ? `dnsqb@${host}` : "dnsqb";
+
+  if (setupToken) {
+    heading.textContent = t("signIn.setupHeading");
+    message.textContent = t("signIn.setupIntro");
+    const form = document.createElement("form");
+    const user = document.createElement("input");
+    user.type = "text";
+    user.name = "username";
+    user.autocomplete = "username";
+    user.value = username;
+    user.readOnly = true;
+    const first = authPasswordInput("new-password", "new-password");
+    const second = authPasswordInput("new-password", "repeat-password");
+    const submit = document.createElement("button");
+    submit.type = "submit";
+    submit.textContent = t("signIn.setupSubmit");
+    form.append(
+      authField("signIn.username", user), authField("signIn.newPassword", first),
+      authField("signIn.repeatPassword", second), submit,
+    );
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (first.value !== second.value) {
+        message.textContent = t("signIn.mismatch");
+        return;
+      }
+      submit.disabled = true;
+      try {
+        const response = await fetch(ADMIN_SETUP_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token: setupToken, password: first.value }),
+        });
+        if (response.ok) {
+          setupToken = null;
+          finish(await response.json());
+          return;
+        }
+        if (response.status === 400) {
+          const refused = await response.json().catch(() => ({}));
+          message.textContent = passwordProblemText(refused.problem);
+        } else if (response.status === 401) {
+          // Used, replaced or older than 10 minutes: sign in instead.
+          setupToken = null;
+          dialog.close();
+          dialog.remove();
+          showSignInDialog({ reason: "SETUP_LINK_INVALID", hostname: body.hostname }, done);
+          return;
+        } else {
+          message.textContent = t("signIn.failed");
+        }
+      } catch (err) {
+        message.textContent = errorMessage(err);
+      }
+      submit.disabled = false;
+    });
+    dialog.append(form);
+  } else if (body.reason === "NO_PASSWORD" || body.reason === "PASSWORD_FILE_INVALID") {
+    heading.textContent = t("signIn.noPasswordHeading");
+    message.textContent = t(`signIn.reason.${body.reason}`);
+    const command = document.createElement("code");
+    command.className = "sign-in-command";
+    command.textContent = "dnsqb-service admin setup-link --data-dir <dir>";
+    const again = document.createElement("button");
+    again.type = "button";
+    again.textContent = t("signIn.checkAgain");
+    again.addEventListener("click", () => {
+      dialog.close();
+      dialog.remove();
+      done();
+    });
+    dialog.append(command, again);
+  } else {
+    heading.textContent = t("signIn.heading");
+    message.textContent = body.reason === "LOGIN_REQUIRED" ? "" : t(`signIn.reason.${body.reason}`);
+    const form = document.createElement("form");
+    const user = document.createElement("input");
+    user.type = "text";
+    user.name = "username";
+    user.autocomplete = "username";
+    user.value = username;
+    user.readOnly = true;
+    const password = authPasswordInput("current-password", "password");
+    const submit = document.createElement("button");
+    submit.type = "submit";
+    submit.textContent = t("signIn.submit");
+    form.append(authField("signIn.username", user), authField("signIn.password", password), submit);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      submit.disabled = true;
+      try {
+        const response = await fetch(ADMIN_LOGIN_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: password.value }),
+        });
+        if (response.ok) {
+          finish(await response.json());
+          return;
+        }
+        if (response.status === 429) {
+          message.textContent = t("signIn.wait", { secs: String(retryAfterSecs(response)) });
+        } else if (response.status === 401) {
+          const refused = await signInRequiredBody(response);
+          message.textContent = refused && refused.reason !== "LOGIN_REQUIRED"
+            ? t(`signIn.reason.${refused.reason}`)
+            : t("signIn.reason.WRONG_PASSWORD");
+          password.value = "";
+        } else {
+          message.textContent = t("signIn.failed");
+        }
+      } catch (err) {
+        message.textContent = errorMessage(err);
+      }
+      submit.disabled = false;
+      password.focus();
+    });
+    dialog.append(form);
+  }
+  document.body.appendChild(dialog);
+  dialog.showModal();
+}
+
+const ADMIN_LOGIN_URL = "/admin/login";
+const ADMIN_SETUP_URL = "/admin/setup";
+
+// WCAG 2.2.1: two minutes before the session ends, say so; an idle end can be
+// pushed back, the 8-hour end cannot.
+const sessionNotice = document.getElementById("session-notice");
+const signOutButton = document.getElementById("sign-out-btn");
+
+function renderSessionControls() {
+  signOutButton.hidden = currentSession === null;
+  if (!currentSession) {
+    sessionNotice.hidden = true;
+    return;
+  }
+  const now = Date.now();
+  const idleEnd = currentSession.lastWrite + currentSession.idleMs;
+  const end = Math.min(idleEnd, currentSession.endsAt);
+  const left = end - now;
+  if (left > SESSION_WARN_MS) {
+    sessionNotice.hidden = true;
+    return;
+  }
+  const minutes = String(Math.max(1, Math.ceil(left / 60000)));
+  sessionNotice.textContent = "";
+  const text = document.createElement("span");
+  const extendable = idleEnd < currentSession.endsAt;
+  text.textContent = t(extendable ? "session.endingIdle" : "session.endingMax", { minutes });
+  sessionNotice.appendChild(text);
+  if (extendable) {
+    const stay = document.createElement("button");
+    stay.type = "button";
+    stay.textContent = t("session.stay");
+    stay.addEventListener("click", async () => {
+      stay.disabled = true;
+      try {
+        await adminFetch("/admin/session/extend", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        });
+      } catch (_err) {
+        // The next status answer shows the service state.
+      }
+      renderSessionControls();
+    });
+    sessionNotice.appendChild(stay);
+  }
+  sessionNotice.hidden = false;
+}
+
+setInterval(renderSessionControls, 15000);
+
+signOutButton.addEventListener("click", async () => {
+  signOutButton.disabled = true;
+  try {
+    await adminFetch("/admin/logout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+  } catch (_err) {
+    // Signed out here either way; the session ends on its own.
+  }
+  forgetSession();
+  window.location.reload();
+});
+
+// The server edition's event stream: EventSource cannot send the token, so
+// the same `text/event-stream` is read with fetch. Same surface as the
+// EventSource connectEvents() uses (addEventListener, close, readyState).
+const STREAM_BUFFER_MAX = 1024 * 1024;
+
+class FetchEventSource {
+  constructor(url) {
+    this.readyState = 0;
+    this.listeners = {};
+    this.controller = new AbortController();
+    this.read(url);
+  }
+
+  addEventListener(type, handler) {
+    (this.listeners[type] = this.listeners[type] || []).push(handler);
+  }
+
+  emit(type, data) {
+    (this.listeners[type] || []).forEach((handler) => handler({ type, data }));
+  }
+
+  close() {
+    this.readyState = 2;
+    this.controller.abort();
+  }
+
+  async read(url) {
+    let ended = false;
+    try {
+      const headers = currentSession ? { Authorization: `Bearer ${currentSession.token}` } : {};
+      const response = await fetch(url, { headers, signal: this.controller.signal });
+      if (!response.ok || !response.body) {
+        // 401: the poll that takes over asks for a sign-in.
+        ended = true;
+      } else {
+        this.readyState = 1;
+        this.emit("open");
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) {
+            ended = true;
+            break;
+          }
+          buffer += value;
+          let end = buffer.indexOf("\n\n");
+          while (end >= 0) {
+            const frame = buffer.slice(0, end);
+            buffer = buffer.slice(end + 2);
+            let type = "message";
+            const data = [];
+            frame.split("\n").forEach((line) => {
+              if (line.startsWith("event:")) {
+                type = line.slice(6).trim();
+              } else if (line.startsWith("data:")) {
+                data.push(line.slice(5).replace(/^ /, ""));
+              }
+            });
+            this.emit(type, data.join("\n"));
+            end = buffer.indexOf("\n\n");
+          }
+          if (buffer.length > STREAM_BUFFER_MAX) {
+            break;
+          }
+        }
+      }
+    } catch (_err) {
+      // Network failure: CONNECTING below, like EventSource.
+    }
+    if (this.readyState === 2) {
+      return;
+    }
+    // A stream the service ended (sign-out, session over, shutdown) is
+    // CLOSED: the poll's answer says which, not a guess here.
+    this.readyState = ended ? 2 : 0;
+    this.emit("error");
+  }
+}
+
+function openEventStream(url) {
+  return serverEdition() ? new FetchEventSource(url) : new EventSource(url);
+}
+
+// The server edition has no tray and no removal route: its card and link go;
+// the password card comes.
+function applyEdition() {
+  const server = serverEdition();
+  document.getElementById("danger-zone-body").hidden = server;
+  document.getElementById("uninstall-jump-row").hidden = server;
+  document.getElementById("access-body").hidden = !server;
+}
+
+const accessForm = document.getElementById("access-form");
+const accessResult = document.getElementById("access-result");
+accessForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const current = document.getElementById("access-current");
+  const fresh = document.getElementById("access-new");
+  const repeat = document.getElementById("access-repeat");
+  const submit = document.getElementById("access-submit");
+  accessResult.textContent = "";
+  if (fresh.value !== repeat.value) {
+    accessResult.textContent = t("signIn.mismatch");
+    return;
+  }
+  submit.disabled = true;
+  try {
+    const response = await adminFetch("/admin/password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ current: current.value, new: fresh.value }),
+    });
+    if (response.ok) {
+      saveSession(await response.json());
+      accessForm.reset();
+      accessResult.textContent = t("access.saved");
+    } else if (response.status === 403) {
+      accessResult.textContent = t("access.wrongCurrent");
+      current.value = "";
+    } else if (response.status === 429) {
+      accessResult.textContent = t("signIn.wait", { secs: String(retryAfterSecs(response)) });
+    } else if (response.status === 400) {
+      const refused = await response.json().catch(() => ({}));
+      accessResult.textContent = passwordProblemText(refused.problem);
+    } else {
+      accessResult.textContent = t("signIn.failed");
+    }
+  } catch (err) {
+    accessResult.textContent = errorMessage(err);
+  }
+  submit.disabled = false;
+});
 
 // Lists only SUPPORTED_LOCALES - deliberately not a broader "every language"
 // list: a selector entry for a locale with no dictionary would silently snap
@@ -627,7 +1128,7 @@ function heroPresentation(heroState, stats) {
   let detail =
     key === "PROTECTED" && blocked > 0
       ? t("hero.PROTECTED.detailWithBlocked", { blocked })
-      : t(`hero.${key}.detail`);
+      : tEdition(`hero.${key}.detail`);
   // T-305 batch 3c: with port 53 on, a dead service also means no DNS for
   // the programs pointed at 127.0.0.1 - from the last status that said so.
   if ((key === "SERVICE_UNREACHABLE" || key === "WATCHDOG_GAVE_UP") && plainDnsOn()) {
@@ -851,7 +1352,7 @@ let consentNotSaved = null;
 let consentError = null;
 
 async function postConsent(granted) {
-  const response = await fetch("/admin/consent", {
+  const response = await adminFetch("/admin/consent", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ granted }),
@@ -1029,7 +1530,7 @@ async function installCertFromHero(button) {
   button.disabled = true;
   button.textContent = t("hero.installingLabel");
   try {
-    const response = await fetch("/admin/install-cert", {
+    const response = await adminFetch("/admin/install-cert", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: "{}",
@@ -1047,7 +1548,7 @@ async function installCertFromHero(button) {
 }
 
 async function getStatus() {
-  const response = await fetch("/admin/status");
+  const response = await adminFetch("/admin/status");
   if (!response.ok) {
     throw await responseError(response);
   }
@@ -1069,7 +1570,7 @@ async function applyCurrentConfig() {
       ? baselineFallback.checked
       : false,
   };
-  const response = await fetch("/admin/config", {
+  const response = await adminFetch("/admin/config", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -1258,7 +1759,7 @@ function plainDnsOn() {
 }
 
 async function postPlainDns(enabled) {
-  const response = await fetch("/admin/plain-dns", {
+  const response = await adminFetch("/admin/plain-dns", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ enabled }),
@@ -1496,6 +1997,7 @@ function render(status) {
   renderProtectionHero(heroPresentation(status.hero_state, status.stats));
   renderLastQuery(browserLastQuery(status));
   renderStartupTask(status.startup_task);
+  applyEdition();
   // T-128: the always-visible rating-filter «bubble» badge. On the 2s poll
   // path (unlike the #rating-filter-body card) so it can't go stale; a
   // no-op empty div whenever the bubble is off, which is the common case.
@@ -1714,7 +2216,7 @@ function scheduleLogRefresh() {
 }
 
 function connectEvents() {
-  const source = new EventSource("/admin/events");
+  const source = openEventStream("/admin/events");
   eventSource = source;
   const live = (handler) => (event) => {
     if (eventSource !== source) {
@@ -1752,14 +2254,14 @@ function connectEvents() {
   source.addEventListener("ping", live(() => {}));
   source.addEventListener("error", () => {
     if (eventSource === source) {
-      pushLost(source.readyState !== EventSource.CLOSED);
+      pushLost(source.readyState !== 2);
     }
   });
   armSilenceWatchdog();
 }
 
 function startLiveUpdates() {
-  if (typeof EventSource === "function") {
+  if (serverEdition() || typeof EventSource === "function") {
     connectEvents();
   } else {
     startPolling();
@@ -1785,6 +2287,8 @@ function startLiveUpdates() {
     logBody, providersBody, ratingFilterBody, blocklistBundlesBody, cctldBlockBody,
   ].forEach(watchCard);
   renderTranslatedCards();
+  renderSessionControls();
+  applyEdition();
   // T-204: cert-trust used to be its own GET here (+ a visibilitychange
   // re-fetch). It is now a field of `status.hero_state`, computed server-side
   // from a cache the background `cert_watch` poll keeps warm (T-211), so the
@@ -1808,7 +2312,7 @@ function startLiveUpdates() {
 // add/remove action - not on a timer, since nothing else changes this list.
 
 async function getOverrides() {
-  const response = await fetch("/admin/overrides");
+  const response = await adminFetch("/admin/overrides");
   if (!response.ok) {
     throw await responseError(response);
   }
@@ -1816,7 +2320,7 @@ async function getOverrides() {
 }
 
 async function addOverride(pattern, list) {
-  const response = await fetch("/admin/overrides/add", {
+  const response = await adminFetch("/admin/overrides/add", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ pattern, list }),
@@ -1828,7 +2332,7 @@ async function addOverride(pattern, list) {
 }
 
 async function removeOverride(domain, isWildcard, list) {
-  const response = await fetch("/admin/overrides/remove", {
+  const response = await adminFetch("/admin/overrides/remove", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ domain, is_wildcard: isWildcard, list }),
@@ -2022,7 +2526,7 @@ async function refreshOverrides(mode) {
 // unrelated timer tick.
 
 async function getCacheConfig() {
-  const response = await fetch("/admin/cache-config");
+  const response = await adminFetch("/admin/cache-config");
   if (!response.ok) {
     throw await responseError(response);
   }
@@ -2030,7 +2534,7 @@ async function getCacheConfig() {
 }
 
 async function applyCacheConfig(update) {
-  const response = await fetch("/admin/cache-config/apply", {
+  const response = await adminFetch("/admin/cache-config/apply", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(update),
@@ -2274,7 +2778,7 @@ function cctldLabel(code) {
 }
 
 async function setCctldBlock(blockedCodes) {
-  const response = await fetch("/admin/cctld-block", {
+  const response = await adminFetch("/admin/cctld-block", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ blocked_codes: blockedCodes }),
@@ -2656,7 +3160,7 @@ async function refreshCctldBlock(mode) {
 // "Підтвердити додавання") is what actually sends the request.
 
 async function getGeoip() {
-  const response = await fetch("/admin/geoip");
+  const response = await adminFetch("/admin/geoip");
   if (!response.ok) {
     throw await responseError(response);
   }
@@ -2664,7 +3168,7 @@ async function getGeoip() {
 }
 
 async function addGeoipCountry(country) {
-  const response = await fetch("/admin/geoip/add", {
+  const response = await adminFetch("/admin/geoip/add", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ country }),
@@ -2676,7 +3180,7 @@ async function addGeoipCountry(country) {
 }
 
 async function removeGeoipCountry(country) {
-  const response = await fetch("/admin/geoip/remove", {
+  const response = await adminFetch("/admin/geoip/remove", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ country }),
@@ -2974,7 +3478,7 @@ const MAXMIND_CHECK_MESSAGES = {
 };
 
 async function getMaxmind() {
-  const response = await fetch("/admin/geoip/maxmind");
+  const response = await adminFetch("/admin/geoip/maxmind");
   if (!response.ok) {
     throw await responseError(response);
   }
@@ -2982,7 +3486,7 @@ async function getMaxmind() {
 }
 
 async function setMaxmind(accountId, licenseKey) {
-  const response = await fetch("/admin/geoip/maxmind", {
+  const response = await adminFetch("/admin/geoip/maxmind", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ account_id: accountId, license_key: licenseKey }),
@@ -2994,7 +3498,7 @@ async function setMaxmind(accountId, licenseKey) {
 }
 
 async function clearMaxmind() {
-  const response = await fetch("/admin/geoip/maxmind/clear", {
+  const response = await adminFetch("/admin/geoip/maxmind/clear", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: "{}",
@@ -3183,7 +3687,7 @@ async function refreshMaxmind(mode) {
 // re-fetches after a filter change or a successful "очистити лог".
 
 async function getLog(params) {
-  const response = await fetch(`/admin/log?${params.toString()}`);
+  const response = await adminFetch(`/admin/log?${params.toString()}`);
   if (!response.ok) {
     throw await responseError(response);
   }
@@ -3191,7 +3695,7 @@ async function getLog(params) {
 }
 
 async function clearLog() {
-  const response = await fetch("/admin/log/clear", {
+  const response = await adminFetch("/admin/log/clear", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: "{}",
@@ -3561,7 +4065,7 @@ let logRetentionPrompt = null;
 let logRetentionError = null;
 
 async function setLogPolicy(retention, persist) {
-  const response = await fetch("/admin/query-log-policy", {
+  const response = await adminFetch("/admin/query-log-policy", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ retention, persist }),
@@ -4111,7 +4615,7 @@ function blockSignatureLabel(signature) {
 }
 
 async function getProviders() {
-  const response = await fetch("/admin/providers");
+  const response = await adminFetch("/admin/providers");
   if (!response.ok) {
     throw await responseError(response);
   }
@@ -4119,7 +4623,7 @@ async function getProviders() {
 }
 
 async function setProviderEnabled(id, enabled) {
-  const response = await fetch("/admin/providers/set-enabled", {
+  const response = await adminFetch("/admin/providers/set-enabled", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id, enabled }),
@@ -4131,7 +4635,7 @@ async function setProviderEnabled(id, enabled) {
 }
 
 async function addProvider(spec) {
-  const response = await fetch("/admin/providers/add", {
+  const response = await adminFetch("/admin/providers/add", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(spec),
@@ -4143,7 +4647,7 @@ async function addProvider(spec) {
 }
 
 async function removeProvider(id) {
-  const response = await fetch("/admin/providers/remove", {
+  const response = await adminFetch("/admin/providers/remove", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id }),
@@ -4601,7 +5105,7 @@ const CATEGORY_META = [
 ];
 
 async function setCategoryEnabled(category, enabled) {
-  const response = await fetch("/admin/providers/set-category-enabled", {
+  const response = await adminFetch("/admin/providers/set-category-enabled", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ category, enabled }),
@@ -4750,7 +5254,7 @@ function buildFilterControls(data) {
   masterOff.dataset.pending = "";
   const masterOffNotice = document.createElement("div");
   masterOffNotice.className = "notice warn";
-  masterOffNotice.textContent = t("filterControls.masterOffConfirm");
+  masterOffNotice.textContent = tEdition("filterControls.masterOffConfirm");
   masterOff.appendChild(masterOffNotice);
   const masterOffRow = document.createElement("div");
   masterOffRow.className = "rf-confirm-row";
@@ -5096,7 +5600,7 @@ initBrowserSetup();
 // same established convention as #log-body's "Очистити лог" above.
 
 async function requestRemoveAll() {
-  const response = await fetch("/admin/request-remove-all", {
+  const response = await adminFetch("/admin/request-remove-all", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: "{}",
@@ -5231,7 +5735,7 @@ function ratingFilterZoneLabel(code) {
 }
 
 async function setRatingFilter(enabled, lists) {
-  const response = await fetch("/admin/rating-filter", {
+  const response = await adminFetch("/admin/rating-filter", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ enabled, lists }),
@@ -5834,7 +6338,7 @@ const BLOCKLIST_CLUSTER_LABEL_KEYS = {
 const BLOCKLIST_CLUSTER_ORDER = ["ads", "security"];
 
 async function setBlocklistBundles(enabled, sources) {
-  const response = await fetch("/admin/blocklist-bundles", {
+  const response = await adminFetch("/admin/blocklist-bundles", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ enabled, sources }),

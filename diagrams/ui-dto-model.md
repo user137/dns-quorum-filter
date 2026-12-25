@@ -31,6 +31,7 @@ DECISIONS.md 2026-11-13 (T-291): `AdminStatusResponse.query_log_retention`/`quer
 T-305 батч 3b/3c: `AdminStatusResponse.plain_dns: PlainDnsStatusView`, `PlainDnsConfigUpdate` — тіло
 `POST /admin/plain-dns` (schema 12); `HeroStateView.PLAIN_DNS_BIND_FAILED`, `AdminStats.doh_total`/
 `last_doh_query_unix_ms` (schema 13).
+T-305 батч 5b: `AdminStatusResponse.edition: EditionView` (`DESKTOP`|`SERVER`, schema 14).
 
 # DTO-модель каналу UI ↔ Backend
 
@@ -218,6 +219,10 @@ classDiagram
         +LogRetention query_log_retention
         +QueryLogDiskView query_log_disk
         +PlainDnsStatusView plain_dns
+        +EditionView edition
+    }
+    class EditionView {
+        <<T-305 5b. enum DESKTOP | SERVER>>
     }
     class PlainDnsStatusView {
         <<T-305 батч 3b>>
@@ -456,6 +461,7 @@ classDiagram
     AdminStatusResponse --> LogRetention
     AdminStatusResponse --> QueryLogDiskView
     AdminStatusResponse --> PlainDnsStatusView
+    AdminStatusResponse --> EditionView
     PlainDnsStatusView --> PlainDnsStateView
     PlainDnsStatusView --> PlainDnsBindFailureView
     QueryLogPolicyUpdate --> LogRetention
