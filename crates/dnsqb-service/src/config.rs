@@ -308,6 +308,14 @@ pub enum ConfigError {
         /// The limit.
         max: usize,
     },
+    /// `[admin] port` was `0` (T-305 batch 5b).
+    #[error("[admin] port must not be 0")]
+    ZeroAdminPort,
+    /// `[admin] port` equals `port` (T-305 batch 5b). Checked only where the
+    /// admin listener runs ([`ResolverConfig::check_admin_port`]): the desktop
+    /// app has none, so its `port` may be anything.
+    #[error("[admin] port {0} is also the DoH port; give the admin listener its own port")]
+    AdminPortIsDohPort(u16),
     /// `[local_forwarder] suffixes` given without a `server` (T-305 batch 4):
     /// those names would silently stay unanswerable.
     #[error("[local_forwarder] suffixes are set but server is not")]
@@ -597,6 +605,26 @@ pub struct PlainDnsConfig {
     pub enabled: bool,
 }
 
+/// The admin listener's port when `[admin] port` is absent.
+pub const DEFAULT_ADMIN_PORT: u16 = 8444;
+
+/// The `[admin]` table (T-305 batch 5b): the server edition's signed-in
+/// admin listener, on `127.0.0.1` only. The desktop app reads the table but
+/// has no such listener: its admin pages stay on the `DoH` port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AdminConfig {
+    /// The admin listener's port.
+    pub port: u16,
+}
+
+impl Default for AdminConfig {
+    fn default() -> Self {
+        Self {
+            port: DEFAULT_ADMIN_PORT,
+        }
+    }
+}
+
 /// The `[local_forwarder]` table (T-305 batch 4, `local_forward`): names at
 /// or below `suffixes` go to the LAN DNS `server`, on `DoH` and port 53
 /// alike, unfiltered. Validated at load: `server` a non-public IP (port 53
@@ -832,6 +860,9 @@ pub struct ResolverConfig {
     /// (hand-edited, picked up by `/admin/reset`); persisted live via
     /// `AppState::live_resolver_config`.
     pub local_forwarder: LocalForwarderConfig,
+    /// T-305 batch 5b — `[admin]`. Not admin-mutable (a re-bind, like
+    /// `port`), so carried through `PersistTarget`.
+    pub admin: AdminConfig,
 }
 
 impl Default for ResolverConfig {
@@ -856,11 +887,26 @@ impl Default for ResolverConfig {
             cctld_block: CctldBlockConfig::default(),
             plain_dns: PlainDnsConfig::default(),
             local_forwarder: LocalForwarderConfig::default(),
+            admin: AdminConfig::default(),
         }
     }
 }
 
 impl ResolverConfig {
+    /// The admin listener's port must differ from the `DoH` port. A separate
+    /// check, not part of [`Self::load`]: only the server edition runs that
+    /// listener (see [`ConfigError::AdminPortIsDohPort`]).
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::AdminPortIsDohPort`].
+    pub fn check_admin_port(&self) -> Result<(), ConfigError> {
+        if self.admin.port == self.port {
+            return Err(ConfigError::AdminPortIsDohPort(self.port));
+        }
+        Ok(())
+    }
+
     /// Loads the resolver config from `path`. A missing file is `Ok` with
     /// [`ResolverConfig::default`] — same "no file yet" tolerance
     /// `overrides::OverrideLists::load` already has. A present-but-malformed
@@ -909,18 +955,13 @@ impl ResolverConfig {
         if file.timeout_ms == 0 {
             return Err(ConfigError::ZeroTimeout);
         }
-        if file.limits.max_concurrent_connections == 0 {
-            return Err(ConfigError::ZeroMaxConnections);
+        let admin = AdminConfig {
+            port: file.admin.map_or(DEFAULT_ADMIN_PORT, |table| table.port),
+        };
+        if admin.port == 0 {
+            return Err(ConfigError::ZeroAdminPort);
         }
-        if file.limits.max_concurrent_connections > MAX_CONCURRENT_CONNECTIONS_CEILING {
-            return Err(ConfigError::MaxConnectionsTooLarge);
-        }
-        if file.limits.handshake_timeout_ms == 0 {
-            return Err(ConfigError::ZeroHandshakeTimeout);
-        }
-        if file.limits.idle_timeout_ms == 0 {
-            return Err(ConfigError::ZeroIdleTimeout);
-        }
+        validate_limits(&file.limits)?;
         let cache = match CacheConfig::from_secs(
             file.cache.clamp_min_secs,
             file.cache.clamp_max_secs,
@@ -1001,6 +1042,7 @@ impl ResolverConfig {
                 enabled: file.plain_dns.is_some_and(|table| table.enabled),
             },
             local_forwarder,
+            admin,
         })
     }
 
@@ -1079,10 +1121,31 @@ impl ResolverConfig {
                 handshake_timeout_ms: duration_as_millis_u32(self.limits.handshake_timeout),
                 idle_timeout_ms: duration_as_millis_u32(self.limits.idle_timeout),
             },
+            admin: (self.admin != AdminConfig::default()).then_some(AdminConfigFile {
+                port: self.admin.port,
+            }),
         };
         let toml = toml::to_string(&file).map_err(ConfigError::TomlSerialize)?;
         crate::paths::write_atomic(path, toml.as_bytes()).map_err(ConfigError::Io)
     }
+}
+
+/// The `[limits]` range checks. Split out of [`ResolverConfig::load`]
+/// (`too_many_lines`, T-305 batch 5b).
+fn validate_limits(limits: &LimitsConfigFile) -> Result<(), ConfigError> {
+    if limits.max_concurrent_connections == 0 {
+        return Err(ConfigError::ZeroMaxConnections);
+    }
+    if limits.max_concurrent_connections > MAX_CONCURRENT_CONNECTIONS_CEILING {
+        return Err(ConfigError::MaxConnectionsTooLarge);
+    }
+    if limits.handshake_timeout_ms == 0 {
+        return Err(ConfigError::ZeroHandshakeTimeout);
+    }
+    if limits.idle_timeout_ms == 0 {
+        return Err(ConfigError::ZeroIdleTimeout);
+    }
+    Ok(())
 }
 
 /// The file's text, or `None` when it does not exist (first run). Split out of
@@ -1266,6 +1329,10 @@ struct ResolverConfigFile {
     local_forwarder: LocalForwarderConfigFile,
     /// T-169 — see [`ResolverConfig::limits`].
     limits: LimitsConfigFile,
+    /// T-305 batch 5b — see [`ResolverConfig::admin`]. Written only when not
+    /// the default, so a desktop file never carries it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    admin: Option<AdminConfigFile>,
 }
 
 /// One `[[providers]]` array-of-tables entry (T-72/T-73). For a built-in
@@ -1365,6 +1432,7 @@ impl Default for ResolverConfigFile {
             plain_dns: None,
             local_forwarder: LocalForwarderConfigFile::default(),
             limits: LimitsConfigFile::default(),
+            admin: None,
         }
     }
 }
@@ -1440,6 +1508,18 @@ struct BlocklistBundlesConfigFile {
 #[serde(default, deny_unknown_fields)]
 struct PlainDnsConfigFile {
     enabled: bool,
+}
+
+/// TOML-facing shape for [`AdminConfig`] (T-305 batch 5b).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct AdminConfigFile {
+    #[serde(default = "default_admin_port")]
+    port: u16,
+}
+
+fn default_admin_port() -> u16 {
+    DEFAULT_ADMIN_PORT
 }
 
 /// TOML-facing shape for [`LocalForwarderConfig`] (T-305 batch 4).
@@ -1525,8 +1605,9 @@ impl Default for CacheConfigFile {
 #[cfg(test)]
 mod tests {
     use super::{
-        BlocklistBundlesConfig, CacheConfig, CctldBlockConfig, ConfigError, GeoipConfig,
-        LimitsConfig, PersonalZoneConfig, RatingFilterConfig, ResolverConfig,
+        AdminConfig, BlocklistBundlesConfig, CacheConfig, CctldBlockConfig, ConfigError,
+        GeoipConfig, LimitsConfig, PersonalZoneConfig, RatingFilterConfig, ResolverConfig,
+        DEFAULT_ADMIN_PORT,
     };
     use crate::query_log::LogRetention;
     use crate::timeout::TimeoutMode;
@@ -1597,6 +1678,7 @@ mod tests {
                 cctld_block: CctldBlockConfig::default(),
                 plain_dns: crate::config::PlainDnsConfig::default(),
                 local_forwarder: crate::config::LocalForwarderConfig::default(),
+                admin: AdminConfig::default(),
             }
         );
     }
@@ -1888,6 +1970,7 @@ mod tests {
             },
             plain_dns: crate::config::PlainDnsConfig { enabled: true },
             local_forwarder: crate::config::LocalForwarderConfig::default(),
+            admin: AdminConfig { port: 9000 },
         };
         if let Err(err) = config.save(&path) {
             panic!("must be able to save: {err}");
@@ -2545,6 +2628,55 @@ mod tests {
         }
         let text = fs::read_to_string(&path).unwrap_or_default();
         assert!(!text.contains("local_forwarder"), "{text}");
+    }
+
+    #[test]
+    fn the_admin_table_is_written_only_when_not_the_default() {
+        let Ok(dir) = tempfile::tempdir() else {
+            panic!("tempdir");
+        };
+        let path = dir.path().join("resolver_config.toml");
+        let mut config = ResolverConfig::default();
+        if let Err(err) = config.save(&path) {
+            panic!("save: {err}");
+        }
+        let text = fs::read_to_string(&path).unwrap_or_default();
+        assert!(!text.contains("[admin]"), "{text}");
+        config.admin.port = 9000;
+        if let Err(err) = config.save(&path) {
+            panic!("save: {err}");
+        }
+        match ResolverConfig::load(&path) {
+            Ok(loaded) => assert_eq!(loaded.admin.port, 9000),
+            Err(err) => panic!("load: {err}"),
+        }
+        for (text, expected) in [
+            ("[admin]\n", Some(DEFAULT_ADMIN_PORT)),
+            ("[admin]\nport = 0\n", None),
+            ("[admin]\nport = 8444\nhost = \"0.0.0.0\"\n", None),
+        ] {
+            if let Err(err) = fs::write(&path, text) {
+                panic!("write: {err}");
+            }
+            let loaded = ResolverConfig::load(&path)
+                .ok()
+                .map(|config| config.admin.port);
+            assert_eq!(loaded, expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_admin_port_must_differ_from_the_doh_port_only_where_checked() {
+        let mut config = ResolverConfig {
+            port: DEFAULT_ADMIN_PORT,
+            ..ResolverConfig::default()
+        };
+        assert!(matches!(
+            config.check_admin_port(),
+            Err(ConfigError::AdminPortIsDohPort(DEFAULT_ADMIN_PORT))
+        ));
+        config.admin.port = 9000;
+        assert!(config.check_admin_port().is_ok());
     }
 
     #[test]

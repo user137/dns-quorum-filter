@@ -24,11 +24,50 @@ fn free_port() -> u16 {
     }
 }
 
-fn write_config(dir: &Path, port: u16, extra: &str) {
-    let config = format!("port = {port}\n{extra}");
+/// Writes the config with a free admin port (bound at startup, fatal when
+/// taken: parallel tests must not share the default); returns that port.
+fn write_config(dir: &Path, port: u16, extra: &str) -> u16 {
+    let admin = free_port();
+    let config = format!("port = {port}\n{extra}\n[admin]\nport = {admin}\n");
     if let Err(err) = fs::write(dir.join("resolver_config.toml"), config) {
         panic!("config: {err}");
     }
+    admin
+}
+
+/// An HTTPS client pinned to the service's `cert.pem`; HTTP/1 so a test can
+/// send its own `Host`.
+fn pinned_client(dir: &Path) -> reqwest::Client {
+    let pem = fs::read(dir.join("cert.pem")).unwrap_or_default();
+    let built = reqwest::Certificate::from_pem(&pem).and_then(|cert| {
+        reqwest::Client::builder()
+            .tls_certs_only([cert])
+            .no_proxy()
+            .http1_only()
+            .timeout(Duration::from_secs(10))
+            .build()
+    });
+    match built {
+        Ok(client) => client,
+        Err(err) => panic!("client: {err}"),
+    }
+}
+
+async fn http_status(request: reqwest::RequestBuilder) -> u16 {
+    match request.send().await {
+        Ok(response) => response.status().as_u16(),
+        Err(err) => panic!("request: {err}"),
+    }
+}
+
+async fn session_token(request: reqwest::RequestBuilder) -> String {
+    let response = match request.send().await {
+        Ok(response) => response,
+        Err(err) => panic!("request: {err}"),
+    };
+    assert_eq!(response.status().as_u16(), 200);
+    let body: serde_json::Value = response.json().await.unwrap_or_default();
+    body["token"].as_str().unwrap_or_default().to_owned()
 }
 
 /// The service with its stderr (the whole log in this mode) captured; the
@@ -146,6 +185,21 @@ fn a_taken_port_fails_startup() {
     assert!(status.is_some_and(|status| !status.success()), "{status:?}");
     let log = stderr_of(&mut child);
     assert!(log.contains("already in use"), "{log}");
+}
+
+#[test]
+fn an_admin_port_equal_to_the_doh_port_fails_startup() {
+    let dir = tempdir();
+    let port = free_port();
+    let config = format!("port = {port}\n[admin]\nport = {port}\n");
+    if let Err(err) = fs::write(dir.path().join("resolver_config.toml"), config) {
+        panic!("config: {err}");
+    }
+    let mut child = start(dir.path(), None);
+    let status = wait_exit(&mut child, Duration::from_secs(20));
+    assert!(status.is_some_and(|status| !status.success()), "{status:?}");
+    let log = stderr_of(&mut child);
+    assert!(log.contains("also the DoH port"), "{log}");
 }
 
 #[test]
@@ -323,7 +377,7 @@ async fn consent_then_filtering_then_restart_keeps_the_log() {
     let port = free_port();
     // The cache persister too: every persister must end on SIGTERM well
     // inside the 15 s wait below.
-    write_config(
+    let admin_port = write_config(
         dir.path(),
         port,
         "persist_query_log = true\npersist_cache = true\n",
@@ -433,6 +487,91 @@ async fn consent_then_filtering_then_restart_keeps_the_log() {
         "{by_socket:?}"
     );
 
+    // The signed-in admin listener: its own port, loopback Host only, a
+    // session for everything but the page and sign-in; the DoH port serves
+    // no admin route.
+    let web = pinned_client(dir.path());
+    let admin_url = |path: &str| format!("https://127.0.0.1:{admin_port}{path}");
+    assert_eq!(http_status(web.get(admin_url("/admin/status"))).await, 401);
+    assert_eq!(http_status(web.get(admin_url("/admin/ui"))).await, 200);
+    assert_eq!(
+        http_status(
+            web.get(admin_url("/admin/ui"))
+                .header("host", "evil.example")
+        )
+        .await,
+        403
+    );
+    let doh_admin = format!("https://127.0.0.1:{port}/admin/status");
+    assert_eq!(http_status(web.get(doh_admin)).await, 404);
+    let signed_in = session_token(
+        web.post(admin_url("/admin/login"))
+            .json(&serde_json::json!({ "password": password })),
+    )
+    .await;
+    let bearer = format!("Bearer {signed_in}");
+    assert_eq!(
+        http_status(
+            web.get(admin_url("/admin/status"))
+                .header("authorization", &bearer)
+        )
+        .await,
+        200
+    );
+    assert_eq!(
+        http_status(
+            web.post(admin_url("/admin/shutdown"))
+                .header("authorization", &bearer)
+        )
+        .await,
+        404
+    );
+
+    // A setup link replaces the password and signs in; the old session ends.
+    let link = Command::new(BIN)
+        .args(["admin", "setup-link", "--data-dir"])
+        .arg(dir.path())
+        .current_dir(cwd.path())
+        .stdin(Stdio::null())
+        .output();
+    let link_text = match &link {
+        Ok(output) if output.status.success() => {
+            String::from_utf8_lossy(&output.stdout).into_owned()
+        }
+        other => panic!("setup-link: {other:?}"),
+    };
+    let setup_token = link_text
+        .split("#setup=")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .unwrap_or_default()
+        .to_owned();
+    assert_eq!(setup_token.len(), 43, "{link_text}");
+    assert!(link_text.contains(&format!("127.0.0.1:{admin_port}/admin/ui#setup=")));
+    let new_password = "another long enough passphrase";
+    let fresh = session_token(
+        web.post(admin_url("/admin/setup"))
+            .json(&serde_json::json!({ "token": setup_token, "password": new_password })),
+    )
+    .await;
+    assert_eq!(
+        http_status(
+            web.get(admin_url("/admin/status"))
+                .header("authorization", &bearer)
+        )
+        .await,
+        401
+    );
+    let fresh_bearer = format!("Bearer {fresh}");
+    assert_eq!(
+        http_status(
+            web.post(admin_url("/admin/logout"))
+                .header("authorization", &fresh_bearer)
+        )
+        .await,
+        204
+    );
+
     // A stopped (not dead) service still accepts TCP: the command must give up.
     let pid = child.id().to_string();
     let stopped = Command::new("/bin/kill").args(["-STOP", &pid]).status();
@@ -463,6 +602,18 @@ async fn consent_then_filtering_then_restart_keeps_the_log() {
         "{log}"
     );
     assert!(!log.contains(password), "the password reached the log");
+    assert!(!log.contains(new_password), "the password reached the log");
+    assert!(
+        !log.contains(&setup_token),
+        "the setup link reached the log"
+    );
+    assert!(
+        !log.contains(&signed_in) && !log.contains(&fresh),
+        "a session reached the log"
+    );
+    assert!(log.contains("admin POST /admin/login -> 200"), "{log}");
+    let config = fs::read_to_string(dir.path().join("resolver_config.toml")).unwrap_or_default();
+    assert!(!config.contains("argon2"), "the hash reached the config");
 
     let mut child = run(dir.path());
     assert!(

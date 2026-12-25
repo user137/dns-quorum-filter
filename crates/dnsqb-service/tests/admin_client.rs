@@ -88,6 +88,7 @@ fn test_state() -> Arc<AppState<UnusedClient>> {
             persist_cache: false,
             rating_filter: RatingFilterConfig::default(),
             limits: LimitsConfig::default(),
+            admin: dnsqb_service::AdminConfig::default(),
             paths: None,
         },
     ))

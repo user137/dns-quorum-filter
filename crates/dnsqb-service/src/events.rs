@@ -47,6 +47,11 @@ pub(crate) const STATUS_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 /// The response body type the accept loop serves.
 pub(crate) type EventBody = BoxBody<Bytes, Infallible>;
 
+/// Whether an event stream may go on (T-305 batch 5b: its sign-in session is
+/// still alive). Checked before every frame, so a stream outlives its session
+/// by at most one [`PING_INTERVAL`].
+pub(crate) type StreamGuard = Box<dyn Fn() -> bool + Send + Sync>;
+
 /// The accept loop's request handler: `GET /admin/events` here, everything
 /// else through [`dispatch::serve`].
 ///
@@ -62,8 +67,26 @@ where
     B: Body<Data = Bytes> + Send + 'static,
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
+    serve_streaming_guarded(req, state, None).await
+}
+
+/// [`serve_streaming`], with an event stream ended once `guard` says so.
+///
+/// # Errors
+///
+/// Never, as [`serve_streaming`].
+pub(crate) async fn serve_streaming_guarded<C, B>(
+    req: Request<B>,
+    state: Arc<AppState<C>>,
+    guard: Option<StreamGuard>,
+) -> Result<Response<EventBody>, Infallible>
+where
+    C: DohClient + Sync + Send + 'static,
+    B: Body<Data = Bytes> + Send + 'static,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
     if req.uri().path() == ADMIN_EVENTS_PATH && req.method() == Method::GET {
-        return Ok(open_event_stream(&state));
+        return Ok(open_event_stream(&state, guard));
     }
     let response = dispatch::serve(req, state).await?;
     Ok(response.map(BodyExt::boxed))
@@ -81,11 +104,15 @@ struct StreamState {
     shutdown: watch::Receiver<bool>,
     ping: tokio::time::Interval,
     send_status_first: bool,
+    guard: Option<StreamGuard>,
     // Held for the stream's lifetime; dropping the stream frees the slot.
     _slot: OwnedSemaphorePermit,
 }
 
-fn open_event_stream<C: DohClient + Sync>(state: &AppState<C>) -> Response<EventBody> {
+fn open_event_stream<C: DohClient + Sync>(
+    state: &AppState<C>,
+    guard: Option<StreamGuard>,
+) -> Response<EventBody> {
     let Ok(slot) = Arc::clone(state.event_slots()).try_acquire_owned() else {
         return plain_status(StatusCode::SERVICE_UNAVAILABLE);
     };
@@ -110,6 +137,7 @@ fn open_event_stream<C: DohClient + Sync>(state: &AppState<C>) -> Response<Event
         shutdown,
         ping,
         send_status_first: true,
+        guard,
         _slot: slot,
     };
     let frames = stream::unfold(initial, |mut st| async move {
@@ -124,9 +152,17 @@ fn open_event_stream<C: DohClient + Sync>(state: &AppState<C>) -> Response<Event
         .unwrap_or_else(|_| plain_status(StatusCode::INTERNAL_SERVER_ERROR))
 }
 
-/// The next SSE frame, or `None` to end the stream (shutdown, or the
-/// service's `AppState` going away).
+/// The next SSE frame, or `None` to end the stream (shutdown, the
+/// service's `AppState` going away, or the guard refusing).
 async fn next_frame(st: &mut StreamState) -> Option<Bytes> {
+    let frame = wait_frame(st).await?;
+    st.guard
+        .as_ref()
+        .is_none_or(|alive| alive())
+        .then_some(frame)
+}
+
+async fn wait_frame(st: &mut StreamState) -> Option<Bytes> {
     if st.send_status_first {
         st.send_status_first = false;
         let json = Arc::clone(&st.status.borrow_and_update());

@@ -133,14 +133,20 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   server appear in errors or logs.
 - **Server edition, supervised mode (T-305 batch 5, unreleased)** — only in a build with the `server` cargo
   feature, which no workspace crate or release workflow enables: a desktop build refuses `--supervised`/
-  `--data-dir` (exit 64), and siblings are spawned with no arguments (test). Until 5b `/admin/*` has no
-  authentication, so every local account can drive it — the reason no server artifact is published. Off
+  `--data-dir` (exit 64), and siblings are spawned with no arguments (test). No server artifact is published
+  until batch 5b is finished. The DoH port serves only `/dns-query` and `/health`; `/admin/*` is a separate
+  `127.0.0.1` listener (`[admin] port`) where every request passes, in order: a closed route table (unknown →
+  sign-in required, desktop-only routes and `/admin/local/*` → 404), a loopback `Host`/authority (both present
+  must agree, no userinfo, one header), for a write an absent or exactly same-origin `Origin` (`null` refused),
+  then a Bearer session (argon2id password; 15 min idle / 8 h; only a write extends it; an event stream ends
+  within 10 s of its session). The browser setup link (`admin setup-link`) is issued only over the 0600 Unix
+  socket, printed to the terminal, valid 10 minutes, consumed only once a password is saved, never logged. Off
   Windows there is no OS secret store: keys are read only from systemd credentials in an absolute
   `$CREDENTIALS_DIRECTORY` (≤ 4096 bytes each, never written or deleted by us — a delete of a present one is an
   error), the TLS key is `tls-key.pem` in the data directory (PKCS#8 PEM, written owner-only 0600 through a
   temporary file; readable by others → a warning; one that doesn't fit `cert.pem` → a new pair), and `trust_store` returns `Unsupported` without spawning anything. The
-  CLI (`status`, `consent`) only talks to the running service over the cert-pinned admin channel with a 10 s
-  limit; it creates no file and takes no lock in the data directory, so running it as root leaves nothing the
+  CLI only talks to the running service over the Unix admin socket with a 10 s limit (no CLI channel off
+  Unix until 7b); it creates no file and takes no lock in the data directory, so running it as root leaves nothing the
   service account can't open. A new data directory is 0700 and the instance lock 0600 (a readable lock lets
   any account `flock` it and keep the service from starting); a pre-existing shared directory is warned about.
 - **Browser silent DoH-fallback** — open, not fully closed: if `dnsqb-service` errors or times out,

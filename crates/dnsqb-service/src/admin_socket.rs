@@ -28,8 +28,10 @@ use tokio::sync::Semaphore;
 use zeroize::Zeroizing;
 
 use crate::admin::{
-    LocalPasswordOutcome, LocalPasswordResponse, LocalPasswordUpdate, ADMIN_LOCAL_PASSWORD_PATH,
+    LocalPasswordOutcome, LocalPasswordResponse, LocalPasswordUpdate, LocalSetupLinkResponse,
+    ADMIN_LOCAL_PASSWORD_PATH, ADMIN_LOCAL_SETUP_LINK_PATH,
 };
+use crate::admin_auth::SETUP_TOKEN_LIFETIME;
 use crate::admin_auth::{AdminAuth, SetOutcome};
 use crate::dispatch::{
     content_type_is_json, json_response, status_response, AppState, MAX_ADMIN_BODY_SIZE,
@@ -107,8 +109,21 @@ pub(crate) fn bind(path: &Path) -> io::Result<AdminSocket> {
 }
 
 /// Serves the socket until the service shuts down.
-pub(crate) async fn serve<C>(socket: AdminSocket, state: Arc<AppState<C>>, auth: Arc<AdminAuth>)
-where
+/// What the socket's own routes need besides the sign-in state.
+#[derive(Debug, Clone)]
+pub(crate) struct SocketInfo {
+    /// The admin listener's port, for a setup link.
+    pub(crate) admin_port: u16,
+    /// The served certificate, for its fingerprint.
+    pub(crate) cert: PathBuf,
+}
+
+pub(crate) async fn serve<C>(
+    socket: AdminSocket,
+    state: Arc<AppState<C>>,
+    auth: Arc<AdminAuth>,
+    info: SocketInfo,
+) where
     C: DohClient + Sync + Send + 'static,
 {
     let gate = Arc::new(Semaphore::new(MAX_CONNECTIONS));
@@ -136,10 +151,18 @@ where
         let uid = stream.peer_cred().ok().map(|cred| cred.uid());
         let state = Arc::clone(&state);
         let auth = Arc::clone(&auth);
+        let info = info.clone();
         tokio::spawn(async move {
             let _permit = permit;
-            let service =
-                service_fn(move |req| route(req, Arc::clone(&state), Arc::clone(&auth), uid));
+            let service = service_fn(move |req| {
+                route(
+                    req,
+                    Arc::clone(&state),
+                    Arc::clone(&auth),
+                    info.clone(),
+                    uid,
+                )
+            });
             let served = hyper::server::conn::http1::Builder::new()
                 .timer(TokioTimer::new())
                 .header_read_timeout(HEADER_READ_TIMEOUT)
@@ -156,6 +179,7 @@ async fn route<C>(
     req: Request<Incoming>,
     state: Arc<AppState<C>>,
     auth: Arc<AdminAuth>,
+    info: SocketInfo,
     uid: Option<u32>,
 ) -> Result<Response<EventBody>, Infallible>
 where
@@ -169,6 +193,16 @@ where
         } else {
             status_response(StatusCode::METHOD_NOT_ALLOWED).map(BodyExt::boxed)
         }
+    } else if path == ADMIN_LOCAL_SETUP_LINK_PATH {
+        if method == Method::POST {
+            setup_link(&auth, &info).map(BodyExt::boxed)
+        } else {
+            status_response(StatusCode::METHOD_NOT_ALLOWED).map(BodyExt::boxed)
+        }
+    } else if crate::admin_gate::desktop_only(&path) {
+        // The packaged service opens this socket to a group (batch 7a):
+        // stopping the service and the desktop's trust-store routes stay off.
+        status_response(StatusCode::NOT_FOUND).map(BodyExt::boxed)
     } else {
         serve_streaming(req, state).await?
     };
@@ -225,9 +259,46 @@ where
     json_response(&LocalPasswordResponse { outcome, problem })
 }
 
+/// A new one-time setup link, replacing an earlier one. The token goes only
+/// into this response, never into the log.
+fn setup_link(auth: &AdminAuth, info: &SocketInfo) -> Response<Full<Bytes>> {
+    let token = match auth.issue_setup_token() {
+        Ok(token) => token,
+        Err(err) => {
+            tracing::error!("cannot make a setup link: {err}");
+            return status_response(StatusCode::INTERNAL_SERVER_ERROR);
+        }
+    };
+    let mut response = json_response(&LocalSetupLinkResponse {
+        token: token.to_string(),
+        admin_port: info.admin_port,
+        expires_in_secs: SETUP_TOKEN_LIFETIME.as_secs(),
+        cert_sha256: cert_fingerprint(&info.cert),
+    });
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        http::HeaderValue::from_static("no-store"),
+    );
+    response
+}
+
+/// `AB:CD:..` SHA-256 of the certificate's DER, as browsers show it.
+fn cert_fingerprint(path: &Path) -> Option<String> {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::CertificateDer;
+    use sha2::{Digest, Sha256};
+    let pem = std::fs::read(path).ok()?;
+    let der = CertificateDer::from_pem_slice(&pem).ok()?;
+    let hex: Vec<String> = Sha256::digest(der.as_ref())
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect();
+    Some(hex.join(":"))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{bind, clear_stale};
+    use super::{bind, cert_fingerprint, clear_stale};
     use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 
     fn temp() -> tempfile::TempDir {
@@ -259,6 +330,26 @@ mod tests {
         assert_eq!(meta.permissions().mode() & 0o777, 0o600);
         drop(second);
         assert!(!path.exists(), "the socket is removed on shutdown");
+    }
+
+    #[test]
+    fn the_fingerprint_is_the_certificates_sha256_in_browser_form() {
+        let dir = temp();
+        let path = dir.path().join("cert.pem");
+        assert_eq!(cert_fingerprint(&path), None);
+        let Ok(certified) = crate::cert::generate_self_signed_cert() else {
+            panic!("cert");
+        };
+        if let Err(err) = std::fs::write(&path, certified.cert.pem()) {
+            panic!("{err}");
+        }
+        let Some(fingerprint) = cert_fingerprint(&path) else {
+            panic!("no fingerprint");
+        };
+        assert_eq!(fingerprint.len(), 32 * 3 - 1);
+        assert!(fingerprint
+            .split(':')
+            .all(|pair| pair.len() == 2 && pair.bytes().all(|b| b.is_ascii_hexdigit())));
     }
 
     #[tokio::test]

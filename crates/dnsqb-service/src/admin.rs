@@ -1983,6 +1983,38 @@ pub(crate) struct LocalPasswordResponse {
     pub problem: Option<crate::admin_auth::PasswordProblem>,
 }
 
+/// T-305 batch 5b: a one-time browser setup link (local socket only).
+#[cfg(feature = "server")]
+pub(crate) const ADMIN_LOCAL_SETUP_LINK_PATH: &str = "/admin/local/setup-link";
+
+/// Response of `POST /admin/local/setup-link`.
+#[cfg(feature = "server")]
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct LocalSetupLinkResponse {
+    /// The link's token, for `#setup=` (never logged).
+    pub token: String,
+    /// The admin listener's port, for the link.
+    pub admin_port: u16,
+    /// How long the link works.
+    pub expires_in_secs: u64,
+    /// SHA-256 of the admin certificate, `AB:CD:..`, to compare with the
+    /// browser's warning. Absent if `cert.pem` can't be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cert_sha256: Option<String>,
+}
+
+#[cfg(feature = "server")]
+impl std::fmt::Debug for LocalSetupLinkResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LocalSetupLinkResponse")
+            .field("token", &"<redacted>")
+            .field("admin_port", &self.admin_port)
+            .field("expires_in_secs", &self.expires_in_secs)
+            .field("cert_sha256", &self.cert_sha256)
+            .finish()
+    }
+}
+
 /// Errors building or using an [`AdminClient`].
 #[derive(Debug, thiserror::Error)]
 pub enum AdminClientError {
@@ -2398,6 +2430,27 @@ impl AdminClient {
             .client
             .post(format!("{}{ADMIN_LOCAL_PASSWORD_PATH}", self.base_url))
             .json(update)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(AdminClientError::Request)?;
+        response.json().await.map_err(AdminClientError::Request)
+    }
+
+    /// Asks the service for a browser setup link over the local socket
+    /// (T-305 batch 5b).
+    ///
+    /// # Errors
+    ///
+    /// [`AdminClientError::Request`] if the service isn't reachable, failed
+    /// (`5xx`), or the response doesn't decode.
+    #[cfg(feature = "server")]
+    pub(crate) async fn local_setup_link(
+        &self,
+    ) -> Result<LocalSetupLinkResponse, AdminClientError> {
+        let response = self
+            .client
+            .post(format!("{}{ADMIN_LOCAL_SETUP_LINK_PATH}", self.base_url))
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)

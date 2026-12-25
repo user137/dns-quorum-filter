@@ -106,11 +106,11 @@ use tokio::sync::{watch, Notify, Semaphore};
 /// (SPEC.md §8.1: "ліміт розміру, не необмежена алокація").
 pub(crate) const MAX_MESSAGE_SIZE: usize = 65_535;
 
-const DNS_QUERY_PATH: &str = "/dns-query";
+pub(crate) const DNS_QUERY_PATH: &str = "/dns-query";
 const DNS_MESSAGE_CONTENT_TYPE: &str = "application/dns-message";
 /// Watchdog channel 3 (T-86) — a peer of `/dns-query`, not an `/admin/*`
 /// route.
-const HEALTH_PATH: &str = "/health";
+pub(crate) const HEALTH_PATH: &str = "/health";
 /// A syntactically valid name that can never resolve (RFC 2606 `.invalid`),
 /// run through the local pipeline prefix by [`serve_health`] to prove that
 /// path executes without a network call.
@@ -119,7 +119,7 @@ const HEALTH_SENTINEL_DOMAIN: &str = "health-probe.dnsqb.invalid";
 const ADMIN_STATUS_PATH: &str = "/admin/status";
 const ADMIN_CONFIG_PATH: &str = "/admin/config";
 const ADMIN_RESET_PATH: &str = "/admin/reset";
-const ADMIN_SHUTDOWN_PATH: &str = "/admin/shutdown";
+pub(crate) const ADMIN_SHUTDOWN_PATH: &str = "/admin/shutdown";
 const ADMIN_OVERRIDES_PATH: &str = "/admin/overrides";
 const ADMIN_OVERRIDES_ADD_PATH: &str = "/admin/overrides/add";
 const ADMIN_OVERRIDES_REMOVE_PATH: &str = "/admin/overrides/remove";
@@ -143,13 +143,13 @@ const ADMIN_PROVIDERS_SET_ENABLED_PATH: &str = "/admin/providers/set-enabled";
 const ADMIN_PROVIDERS_SET_CATEGORY_ENABLED_PATH: &str = "/admin/providers/set-category-enabled";
 const ADMIN_LOG_PATH: &str = "/admin/log";
 const ADMIN_LOG_CLEAR_PATH: &str = "/admin/log/clear";
-const ADMIN_REQUEST_REMOVE_ALL_PATH: &str = "/admin/request-remove-all";
+pub(crate) const ADMIN_REQUEST_REMOVE_ALL_PATH: &str = "/admin/request-remove-all";
 const ADMIN_CERT_STATUS_PATH: &str = "/admin/cert-status";
-const ADMIN_INSTALL_CERT_PATH: &str = "/admin/install-cert";
-const ADMIN_UI_PATH: &str = "/admin/ui";
-const ADMIN_UI_JS_PATH: &str = "/admin/ui/main.js";
-const ADMIN_UI_CSS_PATH: &str = "/admin/ui/style.css";
-const ADMIN_UI_FAVICON_PATH: &str = "/admin/ui/favicon.png";
+pub(crate) const ADMIN_INSTALL_CERT_PATH: &str = "/admin/install-cert";
+pub(crate) const ADMIN_UI_PATH: &str = "/admin/ui";
+pub(crate) const ADMIN_UI_JS_PATH: &str = "/admin/ui/main.js";
+pub(crate) const ADMIN_UI_CSS_PATH: &str = "/admin/ui/style.css";
+pub(crate) const ADMIN_UI_FAVICON_PATH: &str = "/admin/ui/favicon.png";
 /// T-277 — the `/admin/ui` push stream. Served by
 /// `events::serve_streaming` before [`serve`] is reached; [`serve`]'s own
 /// arm only answers a caller that bypasses that wrapper (tests, fuzzing).
@@ -164,7 +164,7 @@ pub(crate) const ADMIN_EVENTS_PATH: &str = "/admin/events";
 /// (an independent, hand-written copy of this same table) an actual proof
 /// that the exposed surface is exactly this list, not just a test that
 /// happens to pass today.
-const ROUTES: &[(&str, &[Method])] = &[
+pub(crate) const ROUTES: &[(&str, &[Method])] = &[
     (DNS_QUERY_PATH, &[Method::GET, Method::POST]),
     (HEALTH_PATH, &[Method::GET]),
     (ADMIN_STATUS_PATH, &[Method::GET]),
@@ -218,7 +218,7 @@ const ROUTES: &[(&str, &[Method])] = &[
 /// than the two tables ever being merged into one.
 macro_rules! i18n_routes {
     ($($code:literal),+ $(,)?) => {
-        const I18N_ROUTES: &[(&str, &[Method])] = &[
+        pub(crate) const I18N_ROUTES: &[(&str, &[Method])] = &[
             $((concat!("/admin/ui/i18n/", $code, ".json"), &[Method::GET] as &[Method])),+
         ];
     };
@@ -414,6 +414,9 @@ pub struct PersistTarget {
     /// `[limits]` table on save — the same cross-field-read requirement the
     /// three fields above already have.
     pub limits: LimitsConfig,
+    /// T-305 batch 5b — the `[admin]` table: a re-bind like `port`, carried
+    /// through every config rewrite like `limits`.
+    pub admin: crate::config::AdminConfig,
     /// T-124/T-126 — the `[rating_filter]` table (SPEC.md §5.3), set once at
     /// startup. T-127 later gave it a live admin route
     /// (`POST /admin/rating-filter`), so — unlike `limits` above — every
@@ -1798,6 +1801,7 @@ impl<C: DohClient + Sync> AppState<C> {
                 enabled: self.plain_dns_enabled(),
             },
             local_forwarder: self.resolver_mode.local_forwarder().config().clone(),
+            admin: self.persist.admin,
         }
     }
 
@@ -5652,6 +5656,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: None,
             },
         )
@@ -5732,6 +5737,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: None,
             },
         ))
@@ -5771,6 +5777,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: None,
             },
         ))
@@ -6172,6 +6179,7 @@ pub(crate) mod tests {
                     max_concurrent_connections: 2,
                     ..LimitsConfig::default()
                 },
+                admin: crate::config::AdminConfig::default(),
                 paths: None,
             },
         );
@@ -6225,6 +6233,7 @@ pub(crate) mod tests {
                 persist_cache: true,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: None,
             },
         );
@@ -6543,6 +6552,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -6593,6 +6603,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -6645,6 +6656,7 @@ pub(crate) mod tests {
                 persist_cache: true,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -6702,6 +6714,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -6766,6 +6779,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -6931,6 +6945,7 @@ pub(crate) mod tests {
                 persist_cache: true,
                 rating_filter: RatingFilterConfig::default(),
                 limits,
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -7024,6 +7039,7 @@ pub(crate) mod tests {
             },
             plain_dns: crate::config::PlainDnsConfig { enabled: true },
             local_forwarder: crate::config::LocalForwarderConfig::default(),
+            admin: crate::config::AdminConfig { port: 9444 },
         };
         if let Err(err) = on_disk.save(&path) {
             panic!("must be able to save the fixture config: {err}");
@@ -7037,6 +7053,7 @@ pub(crate) mod tests {
                 persist_cache: true,
                 rating_filter: RatingFilterConfig::default(),
                 limits,
+                admin: crate::config::AdminConfig { port: 9444 },
                 paths: Some(PersistPaths {
                     config: path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -7080,6 +7097,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -7141,6 +7159,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: config_path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -7304,6 +7323,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: config_path,
                     overrides: overrides_path,
@@ -7365,6 +7385,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: config_path,
                     overrides: overrides_path,
@@ -7424,6 +7445,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: config_path,
                     overrides: overrides_path,
@@ -7539,6 +7561,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: config_path,
                     overrides: overrides_path,
@@ -7627,6 +7650,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: config_path,
                     overrides: overrides_path,
@@ -7732,6 +7756,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: None,
             },
         );
@@ -7841,6 +7866,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: None,
             },
         );
@@ -7911,6 +7937,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: dir.path().join("resolver_config.toml"),
                     overrides: overrides_path.clone(),
@@ -8022,6 +8049,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: dir.path().join("resolver_config.toml"),
                     overrides: overrides_path.clone(),
@@ -8204,6 +8232,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -8293,6 +8322,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -8339,6 +8369,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -8480,6 +8511,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: config_path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -8581,6 +8613,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: config_path.clone(),
                     overrides: overrides_path,
@@ -8814,6 +8847,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: dir.path().join("resolver_config.toml"),
                     overrides: dir.path().join("overrides.toml"),
@@ -9430,6 +9464,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -9624,6 +9659,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -9672,6 +9708,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -9907,6 +9944,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: None,
             },
         ));
@@ -9950,6 +9988,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -10161,6 +10200,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -10193,6 +10233,7 @@ pub(crate) mod tests {
             persist_cache: false,
             rating_filter: RatingFilterConfig::default(),
             limits: LimitsConfig::default(),
+            admin: crate::config::AdminConfig::default(),
             paths: Some(PersistPaths {
                 config: path,
                 overrides,
@@ -10531,6 +10572,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: app_data.map(|dir| PersistPaths {
                     config: dir.join("resolver_config.toml"),
                     overrides: dir.join("overrides.toml"),
@@ -11036,6 +11078,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -11082,6 +11125,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: path.clone(),
                     overrides: dir.path().join("overrides.toml"),
@@ -11654,6 +11698,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: dir.join("resolver_config.toml"),
                     overrides: dir.join("overrides.toml"),
@@ -12164,6 +12209,7 @@ pub(crate) mod tests {
                 persist_cache: false,
                 rating_filter: RatingFilterConfig::default(),
                 limits: LimitsConfig::default(),
+                admin: crate::config::AdminConfig::default(),
                 paths: Some(PersistPaths {
                     config: dir.path().join("resolver_config.toml"),
                     overrides: dir.path().join("overrides.toml"),

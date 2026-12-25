@@ -28,8 +28,6 @@ use crate::admin::{
     LocalPasswordUpdate,
 };
 use crate::admin_auth::PasswordProblem;
-#[cfg(not(unix))]
-use crate::config::ConfigError;
 use crate::config::{DomainSharingConsent, ResolverConfig};
 use crate::overrides::OverrideLists;
 
@@ -96,6 +94,9 @@ pub enum CliAction {
     },
     /// Withdraw consent.
     ConsentWithdraw,
+    /// Print a one-time browser link that sets the password (Unix, over the
+    /// admin socket).
+    AdminSetupLink,
     /// Set the browser password from stdin (Unix, over the admin socket).
     AdminPasswordSet {
         /// `--password-stdin` was given (the parser refuses it missing).
@@ -122,6 +123,7 @@ pub async fn run_cli(command: &CliCommand) -> ExitCode {
         CliAction::ConsentGrant { yes } => consent_set(command, true, yes).await,
         CliAction::ConsentWithdraw => consent_set(command, false, true).await,
         CliAction::AdminPasswordSet { if_unset, .. } => password_set(command, if_unset).await,
+        CliAction::AdminSetupLink => setup_link(command).await,
     }
 }
 
@@ -227,45 +229,14 @@ fn client(command: &CliCommand) -> Result<AdminClient, ExitCode> {
     })
 }
 
-/// Off Unix: the TLS admin channel, pinned to the service's `cert.pem`.
+/// Off Unix there is no local admin channel yet (Windows Server: batch 7b):
+/// the service's TCP ports serve `DoH` and the signed-in browser admin only.
 #[cfg(not(unix))]
-fn client(command: &CliCommand) -> Result<AdminClient, ExitCode> {
-    let Some(dir) = command.data_dir.as_deref() else {
-        return Err(fail(EXIT_USAGE, "this command needs --data-dir"));
-    };
-    // No port, no answer: exit 2 whatever the reason (1 means "running but
-    // not protected"). The data dir is 0700, so another account lands here.
-    let port = match ResolverConfig::load(&dir.join("resolver_config.toml")) {
-        Ok(config) => config.port,
-        Err(ConfigError::Io(io)) if io.kind() == std::io::ErrorKind::PermissionDenied => {
-            return Err(fail(
-                EXIT_UNREACHABLE,
-                &format!(
-                    "cannot read resolver_config.toml ({io}); run as the service's account or root"
-                ),
-            ))
-        }
-        Err(err) => {
-            return Err(fail(
-                EXIT_UNREACHABLE,
-                &format!("resolver_config.toml: {err}; the service's port is unknown"),
-            ))
-        }
-    };
-    AdminClient::new(dir, port).map_err(|err| {
-        let why = match &err {
-            AdminClientError::CertRead(io) if io.kind() == std::io::ErrorKind::NotFound => {
-                String::from("the service has not run here (no cert.pem)")
-            }
-            AdminClientError::CertRead(io) => {
-                format!("cannot read cert.pem ({io}); run as the service's account or root")
-            }
-            AdminClientError::ClientBuild(_) | AdminClientError::Request(_) => {
-                format!("cert.pem is not usable: {err}")
-            }
-        };
-        fail(EXIT_UNREACHABLE, &why)
-    })
+fn client(_command: &CliCommand) -> Result<AdminClient, ExitCode> {
+    Err(fail(
+        EXIT_UNREACHABLE,
+        "the command-line admin channel is Unix-only for now (Windows Server: a later version)",
+    ))
 }
 
 /// `err`, plus the hint to change accounts when the OS refused the socket.
@@ -454,6 +425,43 @@ fn read_password_stdin() -> Result<Zeroizing<String>, ExitCode> {
         Ok(text) => Ok(Zeroizing::new(text.to_owned())),
         Err(_) => Err(fail(EXIT_NEGATIVE, "the password on stdin is not UTF-8")),
     }
+}
+
+/// Prints the link to stdout only: it sets the password, so it is a secret
+/// for its 10 minutes.
+async fn setup_link(command: &CliCommand) -> ExitCode {
+    let client = match client(command) {
+        Ok(client) => client,
+        Err(code) => return code,
+    };
+    let mut link = match tokio::time::timeout(SERVICE_TIMEOUT, client.local_setup_link()).await {
+        Ok(Ok(link)) => link,
+        Ok(Err(err)) => {
+            return fail(
+                EXIT_UNREACHABLE,
+                &format!("the service does not answer: {}", explain(&err)),
+            )
+        }
+        Err(_) => return fail(EXIT_UNREACHABLE, "the service did not answer within 10 s"),
+    };
+    let port = link.admin_port;
+    let minutes = link.expires_in_secs / 60;
+    let url = Zeroizing::new(format!(
+        "https://127.0.0.1:{port}/admin/ui#setup={}",
+        link.token
+    ));
+    link.token.zeroize();
+    say(&format!(
+        "Open within {minutes} minutes, once, to set the browser password:\n  {}\n\
+         From another computer: ssh -L {port}:127.0.0.1:{port} <this server>, then open it there.",
+        url.as_str()
+    ));
+    if let Some(fingerprint) = &link.cert_sha256 {
+        say(&format!(
+            "The browser will warn about the certificate; its SHA-256 must be:\n  {fingerprint}"
+        ));
+    }
+    ExitCode::SUCCESS
 }
 
 async fn password_set(command: &CliCommand, if_unset: bool) -> ExitCode {

@@ -196,10 +196,13 @@ Server edition:
       exit 0 protected, 1 not protected, 2 not answering
   dnsqb-service consent show|grant [--yes]|withdraw --data-dir <dir>
       talks to the running service; grant asks for a typed yes unless --yes
+  dnsqb-service admin setup-link --data-dir <dir>
+      print a one-time link (10 minutes) that sets the browser password
   dnsqb-service admin password set --password-stdin [--if-unset] --data-dir <dir>
       the browser password, read from stdin (never an argument)
 Commands that talk to the service use its admin socket (Unix): <dir>/admin.sock,
 or --admin-socket <path> instead of --data-dir.
+Admin pages: https://127.0.0.1:8444/admin/ui ([admin] port), sign-in required.
 Keys come from systemd credentials ($CREDENTIALS_DIRECTORY): dnsqb-persistence-key,
 dnsqb-personal-zone-key, dnsqb-maxmind-credentials.";
 

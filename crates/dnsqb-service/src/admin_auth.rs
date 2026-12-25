@@ -13,9 +13,6 @@
 //! count would only key on ports. A local account can therefore hold the
 //! browser sign-in at the longest wait; the socket and a setup link skip it.
 
-// Slice 1 of 5b: the listener and the routes that call the rest land in slice 3.
-#![allow(dead_code)]
-
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -52,6 +49,8 @@ pub(crate) const SESSION_MAX: Duration = Duration::from_hours(8);
 /// Live sessions kept; a new sign-in past this ends the oldest.
 pub(crate) const MAX_SESSIONS: usize = 8;
 /// A setup link works this long after `admin setup-link`.
+// Only the local admin socket uses it: Unix-only until batch 7b.
+#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) const SETUP_TOKEN_LIFETIME: Duration = Duration::from_mins(10);
 
 /// Wrong passwords in a row before any wait.
@@ -308,6 +307,8 @@ pub(crate) enum SetOutcome {
     /// The current password (browser) or the setup link was wrong or expired.
     NotAuthorized,
     /// `--if-unset` and a password exists.
+    // Only the local admin socket uses it: Unix-only until batch 7b.
+    #[cfg_attr(not(unix), allow(dead_code))]
     AlreadySet,
     Wait(Duration),
     Failed(AuthError),
@@ -498,6 +499,7 @@ impl AdminAuth {
     }
 
     /// A new setup link token, replacing any earlier one. Local socket only.
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub(crate) fn issue_setup_token(&self) -> Result<Zeroizing<String>, AuthError> {
         let token = new_token()?;
         self.state.lock().setup = Some(SetupToken {
@@ -508,7 +510,8 @@ impl AdminAuth {
     }
 
     /// Sets the password from the local socket: no current password, no wait.
-    /// Ends every session.
+    /// Ends every session. Local socket only.
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub(crate) async fn set_local(&self, new: Zeroizing<String>, if_unset: bool) -> SetOutcome {
         if let Err(problem) = check_new_password(&new) {
             return SetOutcome::Rejected(problem);

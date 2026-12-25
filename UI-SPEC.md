@@ -420,6 +420,15 @@ Timeout-режим, Кеш, Списки виключень, Лог-фільтр
    degraded і бульбашкою — сегмент `— останній запит: N хв/год тому` / `— щойно` /
    `— у журналі немає запитів` з `AdminStats.last_query_unix_ms` (служба зі
    `schema_version` < 7 — без сегмента); колір іконки не змінює.
+7. **Вхід адміна (серверна редакція, T-305 батч 5b; лише адмін-порт, desktop-слухач відповідає 404).**
+   `POST /admin/login` `LoginRequest { password }` → 200 `SessionResponse { token, idle_timeout_secs,
+   max_lifetime_secs }` (`Cache-Control: no-store`) / 401 / 429 + `Retry-After`. `POST /admin/setup`
+   `SetupRequest { token, password }` (токен із `#setup=`) → той самий `SessionResponse` / 400
+   `PasswordRejected { problem: TOO_SHORT|TOO_LONG|COMMON }` / 401. `POST /admin/password`
+   `PasswordChange { current, new }` → новий `SessionResponse`, інші сесії закрито / 403 на хибний поточний.
+   `POST /admin/session/extend` → `SessionResponse`; `POST /admin/logout` → 204. Без сесії — 401
+   `SignInRequired { reason: LOGIN_REQUIRED|NO_PASSWORD|PASSWORD_FILE_INVALID|WRONG_PASSWORD|SETUP_LINK_INVALID,
+   hostname? }` + `WWW-Authenticate: Bearer`. Тіла — `deny_unknown_fields`. Екран входу — зріз 4.
 
 ---
 

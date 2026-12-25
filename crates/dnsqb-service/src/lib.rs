@@ -122,6 +122,8 @@
 mod admin;
 #[cfg(feature = "server")]
 mod admin_auth;
+#[cfg(feature = "server")]
+mod admin_gate;
 #[cfg(all(unix, feature = "server"))]
 mod admin_socket;
 mod admin_ui;
@@ -205,8 +207,8 @@ pub use cert::generate_self_signed_cert;
 pub use cert_rotation::rotate_certificate;
 pub use cli_help::{print_help_if_requested, Binary as CliHelpBinary};
 pub use config::{
-    DomainSharingConsent, LimitsConfig, LocalForwarderConfig, PlainDnsConfig, RatingFilterConfig,
-    ResolverConfig,
+    AdminConfig, DomainSharingConsent, LimitsConfig, LocalForwarderConfig, PlainDnsConfig,
+    RatingFilterConfig, ResolverConfig,
 };
 pub use dispatch::{
     serve, AppState, CacheState, GeoipInit, GeoipState, OverridesState, PersistTarget, RuntimeInit,

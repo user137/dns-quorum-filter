@@ -172,6 +172,8 @@ pub async fn run(mode: RunMode) {
         }
     };
 
+    let admin = bind_admin_listener(&mode, &resolver_config).await;
+
     let resolver_mode = initial_resolver_mode(&resolver_config);
     let client = build_doh_client(app_data.as_deref(), &resolver_mode);
 
@@ -293,7 +295,7 @@ pub async fn run(mode: RunMode) {
     tracing::info!("dns-quorum-filter listening on https://127.0.0.1:{port}/dns-query");
 
     spawn_mode_tasks(supervised, &state, app_data.as_deref());
-    spawn_admin_socket(&mode, &state);
+    spawn_admin_socket(&mode, &state, admin.as_ref());
     // T-305 batch 3b: plain DNS starts where DoH does, after the flag
     // watchers are spawned, not before them. A failed bind is a status
     // (`BIND_FAILED`), never a startup failure — `DoH` keeps working.
@@ -301,8 +303,142 @@ pub async fn run(mode: RunMode) {
     state.install_plain_dns_resolver();
     drop(state.apply_plain_dns(resolver_config.plain_dns.enabled));
 
-    serve_until_shutdown(listener, acceptor, state, resolver_config.limits).await;
+    serve_listeners(listener, admin, acceptor, state, resolver_config.limits).await;
     await_final_flushes(persisters, FINAL_FLUSH_LIMIT).await;
+}
+
+/// Which listener a connection came in on, so the right gate serves it.
+#[derive(Clone)]
+enum Channel {
+    /// The desktop app's one listener: `DoH` and `/admin/*` on one port.
+    Desktop,
+    /// The server edition's `DoH` port: `/dns-query` and `/health` only.
+    #[cfg(feature = "server")]
+    ServerDns,
+    /// The server edition's signed-in admin port.
+    #[cfg(feature = "server")]
+    ServerAdmin(Arc<crate::admin_gate::AdminGate>),
+}
+
+async fn serve_on(
+    channel: Channel,
+    req: hyper::Request<hyper::body::Incoming>,
+    state: Arc<AppState<ReqwestDohClient>>,
+) -> Result<hyper::Response<crate::events::EventBody>, std::convert::Infallible> {
+    match channel {
+        Channel::Desktop => serve_streaming(req, state).await,
+        #[cfg(feature = "server")]
+        Channel::ServerDns => crate::admin_gate::serve_dns(req, state).await,
+        #[cfg(feature = "server")]
+        Channel::ServerAdmin(gate) => crate::admin_gate::serve_admin(req, state, gate).await,
+    }
+}
+
+/// The server edition's admin listener and its sign-in state, shared with the
+/// local admin socket.
+#[cfg(feature = "server")]
+struct ServerAdmin {
+    listener: tokio::net::TcpListener,
+    #[cfg_attr(not(unix), allow(dead_code))]
+    port: u16,
+    auth: Arc<crate::admin_auth::AdminAuth>,
+}
+
+/// No admin listener without the `server` feature.
+#[cfg(not(feature = "server"))]
+enum ServerAdmin {}
+
+/// Connections the admin listener holds at once — its own gate, so a flood on
+/// the `DoH` port can't lock the operator out.
+#[cfg(feature = "server")]
+const ADMIN_MAX_CONNECTIONS: u32 = 32;
+
+/// T-305 batch 5b: a supervised service's admin listener on
+/// `127.0.0.1:[admin] port`, bound next to the `DoH` port, before anything
+/// starts. Its port must differ from `port`; a port in use ends startup, as
+/// for `DoH`.
+#[cfg(feature = "server")]
+async fn bind_admin_listener(mode: &RunMode, config: &ResolverConfig) -> Option<ServerAdmin> {
+    use crate::admin_auth::{AdminAuth, SignInUnavailable};
+    let RunMode::Supervised(options) = mode else {
+        return None;
+    };
+    let dir = Some(options.data_dir());
+    if let Err(err) = config.check_admin_port() {
+        tracing::error!("resolver_config.toml: {err}");
+        fail_startup(dir, StartupFailure::from_config_error(&err));
+    }
+    let port = config.admin.port;
+    let listener = match bind_listener(port).await {
+        Ok(listener) => listener,
+        Err(BindError::AddrInUse(port)) => {
+            tracing::error!("admin port {port} is already in use; set [admin] port");
+            fail_startup(dir, StartupFailure::PortInUse { port });
+        }
+        Err(err) => {
+            tracing::error!("failed to bind the admin listener: {err}");
+            fail_startup(dir, StartupFailure::from_bind_error(&err));
+        }
+    };
+    let auth = Arc::new(AdminAuth::load(options.data_dir()));
+    tracing::info!("admin pages at https://127.0.0.1:{port}/admin/ui (sign-in required)");
+    if auth.unavailable() == Some(SignInUnavailable::NoPassword) {
+        tracing::info!(
+            "no admin password yet: open the link `dnsqb-service admin setup-link --data-dir {}` \
+             prints, or set one with `admin password set --password-stdin`",
+            options.data_dir().display()
+        );
+    }
+    Some(ServerAdmin {
+        listener,
+        port,
+        auth,
+    })
+}
+
+#[cfg(not(feature = "server"))]
+#[allow(clippy::unused_async)]
+async fn bind_admin_listener(_mode: &RunMode, _config: &ResolverConfig) -> Option<ServerAdmin> {
+    None
+}
+
+/// Serves until shutdown: the desktop's one listener, or the server
+/// edition's `DoH` and admin listeners side by side (both drain together).
+async fn serve_listeners(
+    listener: tokio::net::TcpListener,
+    admin: Option<ServerAdmin>,
+    acceptor: TlsAcceptor,
+    state: Arc<AppState<ReqwestDohClient>>,
+    limits: LimitsConfig,
+) {
+    let Some(admin) = admin else {
+        serve_until_shutdown(listener, acceptor, state, limits, Channel::Desktop, None).await;
+        return;
+    };
+    #[cfg(feature = "server")]
+    {
+        let gate = Arc::new(crate::admin_gate::AdminGate::new(admin.auth));
+        tokio::join!(
+            serve_until_shutdown(
+                listener,
+                acceptor.clone(),
+                Arc::clone(&state),
+                limits,
+                Channel::ServerDns,
+                None,
+            ),
+            serve_until_shutdown(
+                admin.listener,
+                acceptor,
+                state,
+                limits,
+                Channel::ServerAdmin(gate),
+                Some(crate::admission::ConnectionGate::new(ADMIN_MAX_CONNECTIONS)),
+            ),
+        );
+    }
+    #[cfg(not(feature = "server"))]
+    match admin {}
 }
 
 /// Pause after a listener-level `accept` error (see `serve_until_shutdown`).
@@ -478,16 +614,29 @@ fn spawn_shutdown_on_signal(state: &Arc<AppState<ReqwestDohClient>>) {
 /// while the instance lock is held. A socket that can't be bound ends
 /// startup: on a server it is how the service is administered.
 #[cfg(all(unix, feature = "server"))]
-fn spawn_admin_socket(mode: &RunMode, state: &Arc<AppState<ReqwestDohClient>>) {
-    let RunMode::Supervised(options) = mode else {
+fn spawn_admin_socket(
+    mode: &RunMode,
+    state: &Arc<AppState<ReqwestDohClient>>,
+    admin: Option<&ServerAdmin>,
+) {
+    let (RunMode::Supervised(options), Some(admin)) = (mode, admin) else {
         return;
     };
-    let auth = Arc::new(crate::admin_auth::AdminAuth::load(options.data_dir()));
+    let auth = Arc::clone(&admin.auth);
+    let info = crate::admin_socket::SocketInfo {
+        admin_port: admin.port,
+        cert: options.data_dir().join("cert.pem"),
+    };
     let path = options.admin_socket();
     match crate::admin_socket::bind(&path) {
         Ok(socket) => {
             tracing::info!("admin socket at {}", path.display());
-            tokio::spawn(crate::admin_socket::serve(socket, Arc::clone(state), auth));
+            tokio::spawn(crate::admin_socket::serve(
+                socket,
+                Arc::clone(state),
+                auth,
+                info,
+            ));
         }
         Err(err) => {
             tracing::error!("cannot open the admin socket {}: {err}", path.display());
@@ -499,7 +648,12 @@ fn spawn_admin_socket(mode: &RunMode, state: &Arc<AppState<ReqwestDohClient>>) {
 /// No local admin socket off Unix (Windows Server: batch 7b) or without the
 /// `server` feature.
 #[cfg(not(all(unix, feature = "server")))]
-fn spawn_admin_socket(_mode: &RunMode, _state: &Arc<AppState<ReqwestDohClient>>) {}
+fn spawn_admin_socket(
+    _mode: &RunMode,
+    _state: &Arc<AppState<ReqwestDohClient>>,
+    _admin: Option<&ServerAdmin>,
+) {
+}
 
 /// No supervised mode without the `server` feature: [`RunMode::Supervised`]
 /// can't be built from the command line there.
@@ -573,6 +727,7 @@ fn build_persist_target(
         query_log_retention: resolver_config.query_log_retention,
         persist_cache: resolver_config.persist_cache,
         limits: resolver_config.limits,
+        admin: resolver_config.admin,
         rating_filter: resolver_config.rating_filter.clone(),
         paths: app_data.map(|dir| PersistPaths {
             config: dir.join("resolver_config.toml"),
@@ -1121,6 +1276,8 @@ async fn serve_until_shutdown(
     acceptor: TlsAcceptor,
     state: Arc<AppState<ReqwestDohClient>>,
     limits: LimitsConfig,
+    channel: Channel,
+    own_gate: Option<crate::admission::ConnectionGate>,
 ) {
     let mut shutdown_rx = state.shutdown_handle();
     let graceful = GracefulShutdown::new();
@@ -1155,12 +1312,14 @@ async fn serve_until_shutdown(
                 // T-169 / SPEC.md §1.1: the concurrency backstop. At the
                 // ceiling, close the TCP connection before TLS — zero bytes,
                 // zero CPU on a rejected connection, no deep queue.
-                let Some(permit) = state.connection_gate().try_admit() else {
+                let gate = own_gate.as_ref().unwrap_or_else(|| state.connection_gate());
+                let Some(permit) = gate.try_admit() else {
                     drop(stream);
                     continue;
                 };
                 let acceptor = acceptor.clone();
                 let state = Arc::clone(&state);
+                let channel = channel.clone();
                 let watcher = graceful.watcher();
                 let handshake_warn = Arc::clone(&handshake_warn);
                 tokio::spawn(async move {
@@ -1197,7 +1356,9 @@ async fn serve_until_shutdown(
                         }
                     };
                     let io = TokioIo::new(tls_stream);
-                    let service = service_fn(move |req| serve_streaming(req, Arc::clone(&state)));
+                    let service = service_fn(move |req| {
+                        serve_on(channel.clone(), req, Arc::clone(&state))
+                    });
                     // T-169: idle/read deadlines so a peer that finishes the
                     // handshake but never sends a request is reaped too —
                     // HTTP/1 header-read timeout, plus HTTP/2 keep-alive PINGs

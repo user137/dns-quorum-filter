@@ -145,6 +145,7 @@ fn split_command(
         (Some("consent"), Some("show")) => (CliAction::ConsentShow, 2),
         (Some("consent"), Some("grant")) => (CliAction::ConsentGrant { yes: false }, 2),
         (Some("consent"), Some("withdraw")) => (CliAction::ConsentWithdraw, 2),
+        (Some("admin"), Some("setup-link")) => (CliAction::AdminSetupLink, 2),
         (Some("admin"), Some("password")) if word(2) == Some("set") => (
             CliAction::AdminPasswordSet {
                 password_stdin: false,
