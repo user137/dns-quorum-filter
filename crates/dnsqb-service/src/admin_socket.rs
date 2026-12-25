@@ -65,12 +65,27 @@ impl Drop for AdminSocket {
     }
 }
 
-/// Removes `path` if it is a socket left by an earlier run (the caller holds
-/// the instance lock, so no live service owns it). Anything else there is
-/// refused, never replaced.
+/// Removes `path` if it is a socket left by an earlier run. The instance lock
+/// covers the data directory only, and `--admin-socket` may name a shared
+/// path: a socket that still answers belongs to another running service and
+/// is refused, never removed. Anything other than a socket is refused too.
 fn clear_stale(path: &Path) -> io::Result<()> {
     match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_socket() => std::fs::remove_file(path),
+        Ok(meta) if meta.file_type().is_socket() => {
+            match std::os::unix::net::UnixStream::connect(path) {
+                // Nobody listens: left by a run that ended.
+                Err(err) if err.kind() == io::ErrorKind::ConnectionRefused => {
+                    std::fs::remove_file(path)
+                }
+                Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+                Ok(_) => Err(io::Error::new(
+                    io::ErrorKind::AddrInUse,
+                    format!("{} is in use by another running service", path.display()),
+                )),
+                // Not ours to judge (another account's socket, say): refuse.
+                Err(err) => Err(err),
+            }
+        }
         Ok(_) => Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
             format!("{} exists and is not a socket", path.display()),
@@ -80,28 +95,52 @@ fn clear_stale(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Binds the socket owner-only. It is bound under a temporary name, set to
-/// 0600, then renamed into place, so it is never reachable with the umask's
-/// mode. Call only while holding the instance lock.
+/// A directory only this account can enter, next to `path`, removed on drop.
+struct Staging(PathBuf);
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        // Best effort: after the rename it is empty; a leftover only costs a
+        // directory entry, never access.
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// `<parent>/.<8 hex>`: about as long as the socket's own path once `/s` is
+/// added, so a path that fits a socket address (108 bytes) still fits.
+fn staging_dir(path: &Path) -> io::Result<Staging> {
+    use std::fmt::Write;
+    use std::os::unix::fs::DirBuilderExt;
+
+    let mut suffix = [0u8; 4];
+    getrandom::fill(&mut suffix).map_err(|err| io::Error::other(err.to_string()))?;
+    let name = suffix.iter().fold(String::from("."), |mut acc, byte| {
+        // Writing to a `String` cannot fail.
+        let _ = write!(acc, "{byte:02x}");
+        acc
+    });
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let dir = parent.join(name);
+    std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    Ok(Staging(dir))
+}
+
+/// Binds the socket owner-only. It is bound inside a fresh 0700 directory,
+/// set to 0600, then renamed into place, so no other account can connect
+/// while it still has the umask's mode. Call only while holding the instance
+/// lock.
 ///
 /// # Errors
 ///
-/// A non-socket file at `path`, or any bind, chmod or rename failure.
+/// A non-socket file or a live socket at `path`, or any bind, chmod or rename
+/// failure.
 pub(crate) fn bind(path: &Path) -> io::Result<AdminSocket> {
-    let mut staging = path.as_os_str().to_owned();
-    staging.push(".new");
-    let staging = PathBuf::from(staging);
     clear_stale(path)?;
-    clear_stale(&staging)?;
-    let listener = UnixListener::bind(&staging)?;
-    let placed = std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o600))
-        .and_then(|()| std::fs::rename(&staging, path));
-    if let Err(err) = placed {
-        // Best effort: the staging socket is useless now; the error that
-        // matters is the one returned.
-        let _ = std::fs::remove_file(&staging);
-        return Err(err);
-    }
+    let staging = staging_dir(path)?;
+    let inner = staging.0.join("s");
+    let listener = UnixListener::bind(&inner)?;
+    std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o600))?;
+    std::fs::rename(&inner, path)?;
     Ok(AdminSocket {
         listener,
         path: path.to_path_buf(),
@@ -312,12 +351,11 @@ mod tests {
     async fn the_socket_is_owner_only_and_replaces_a_stale_one() {
         let dir = temp();
         let path = dir.path().join("admin.sock");
-        let first = match bind(&path) {
-            Ok(socket) => socket,
+        // A crash leaves the file behind with nobody listening.
+        match std::os::unix::net::UnixListener::bind(&path) {
+            Ok(stale) => drop(stale),
             Err(err) => panic!("{err}"),
-        };
-        // A crash leaves the file; `forget` keeps `Drop` from removing it.
-        std::mem::forget(first);
+        }
         let second = match bind(&path) {
             Ok(socket) => socket,
             Err(err) => panic!("a stale socket must be replaced: {err}"),
@@ -328,8 +366,36 @@ mod tests {
         };
         assert!(meta.file_type().is_socket());
         assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        let entries: Vec<_> = match std::fs::read_dir(dir.path()) {
+            Ok(entries) => entries
+                .filter_map(Result::ok)
+                .map(|e| e.file_name())
+                .collect(),
+            Err(err) => panic!("{err}"),
+        };
+        assert_eq!(
+            entries,
+            vec![std::ffi::OsString::from("admin.sock")],
+            "no staging left"
+        );
         drop(second);
         assert!(!path.exists(), "the socket is removed on shutdown");
+    }
+
+    #[tokio::test]
+    async fn a_socket_another_service_listens_on_is_never_removed() {
+        let dir = temp();
+        let path = dir.path().join("admin.sock");
+        let live = match bind(&path) {
+            Ok(socket) => socket,
+            Err(err) => panic!("{err}"),
+        };
+        assert!(bind(&path).is_err(), "a live socket is refused");
+        assert!(
+            std::os::unix::net::UnixStream::connect(&path).is_ok(),
+            "and still answers"
+        );
+        drop(live);
     }
 
     #[test]
