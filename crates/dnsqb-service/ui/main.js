@@ -195,6 +195,12 @@ if (window.location.hash.startsWith("#setup=")) {
   setupToken = window.location.hash.slice("#setup=".length) || null;
   window.history.replaceState(null, "", window.location.pathname + window.location.search);
 }
+// The link pasted into a tab that is already open changes only the fragment.
+window.addEventListener("hashchange", () => {
+  if (window.location.hash.startsWith("#setup=")) {
+    window.location.reload();
+  }
+});
 
 function loadSession() {
   try {
@@ -224,6 +230,12 @@ function saveSession(answer) {
   };
   storeSession();
   renderSessionControls();
+  // The server ends a stream when the session that opened it ends: a password
+  // change must not read as "service unreachable", and a sign-in after a lost
+  // stream need not wait out the reconnect back-off.
+  if (eventSource !== null || reconnectTimer !== null) {
+    reopenEventStream();
+  }
 }
 
 function forgetSession() {
@@ -326,7 +338,6 @@ function authPasswordInput(autocomplete, name) {
   input.name = name;
   input.required = true;
   input.autocomplete = autocomplete;
-  input.maxLength = 128;
   return input;
 }
 
@@ -630,9 +641,11 @@ function openEventStream(url) {
 }
 
 // The server edition has no tray and no removal route: its card and link go;
-// the password card comes.
+// the password card comes. The browser card goes too: its 127.0.0.1 address
+// would name the admin's own PC, not the server (network DoH is batch 6).
 function applyEdition() {
   const server = serverEdition();
+  document.getElementById("browser-setup-body").hidden = server;
   document.getElementById("danger-zone-body").hidden = server;
   document.getElementById("uninstall-jump-row").hidden = server;
   document.getElementById("access-body").hidden = !server;
@@ -2193,6 +2206,17 @@ function pushLost(unreachable) {
     }, reconnectDelay);
     reconnectDelay = Math.min(reconnectDelay * 2, RECONNECT_MAX_MS);
   }
+}
+
+function reopenEventStream() {
+  clearTimeout(silenceTimer);
+  clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  reconnectDelay = RECONNECT_MIN_MS;
+  if (eventSource !== null) {
+    eventSource.close();
+  }
+  connectEvents();
 }
 
 // Throttled, not per entry: while browsing, entries arrive many times a second.

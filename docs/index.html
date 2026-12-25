@@ -266,6 +266,7 @@
       <h2>Coming later: the server edition</h2>
       <div class="prose">
         <p>A build for Linux servers is in progress and has not been released yet. It is the same filter without the tray icon: systemd starts and restarts it, and you manage it from the command line or from the same settings page, behind a password.</p>
+        <p>Run these commands on the server while the service is running, as root or as the service account: the admin socket is readable by them only.</p>
         <ol class="steps">
           <li><div>Allow sending domains to the filtering providers: <code>dnsqb-service consent grant --data-dir &lt;dir&gt;</code> shows the same text as the settings page and asks you to type yes.</div></li>
           <li><div>On the server, <code>dnsqb-service admin setup-link --data-dir &lt;dir&gt;</code> prints a one-time link (valid 10 minutes) and the certificate fingerprint.</div></li>

@@ -116,13 +116,14 @@ const ctx = {
   sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
   location: { hash: "", pathname: "/admin/ui", search: "" },
   history: { replaceState() {} },
+  addEventListener() {},
   setTimeout: () => 0, setInterval: (fn) => { intervals.push(fn); return 0; }, clearTimeout() {},
   fetch: async (url) => {
     const m = /\/admin\/ui\/i18n\/(.+)\.json$/.exec(url);
     if (m) return { ok: true, json: async () => dicts[m[1]] };
     return { ok: false, status: 599, json: async () => ({}) };
   },
-  URLSearchParams, Headers, Intl, Date, Math, JSON, Object, Array, Set, Map, Number, String, Promise, Error, RegExp, Infinity, isFinite,
+  URLSearchParams, Headers, AbortController, Intl, Date, Math, JSON, Object, Array, Set, Map, Number, String, Promise, Error, RegExp, Infinity, isFinite,
 };
 ctx.window = ctx;
 const html = fs.readFileSync(path.join(UI, "index.html"), "utf8");
