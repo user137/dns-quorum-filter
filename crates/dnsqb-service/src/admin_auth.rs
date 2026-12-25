@@ -1144,9 +1144,13 @@ mod tests {
             format!("{:?}", Stored::Set(phc.to_owned())),
             format!("{auth:?}"),
         ];
-        for text in &shown {
-            assert!(!text.contains(token.as_str()), "{text}");
-            assert!(!text.contains(phc), "{text}");
+        // Cases by index: a failure message must not print what it checked.
+        for (case, text) in shown.iter().enumerate() {
+            assert!(
+                !text.contains(token.as_str()),
+                "case {case} shows the token"
+            );
+            assert!(!text.contains(phc), "case {case} shows the hash");
         }
     }
 }
