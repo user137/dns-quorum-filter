@@ -719,14 +719,16 @@ mod tests {
         };
         let certificate = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
         let oversized = format!("{}{}", key.serialize_pem(), "#".repeat(20 * 1024));
-        for content in ["not a key", certificate, oversized.as_str()] {
+        for (case, content) in ["not a key", certificate, oversized.as_str()]
+            .into_iter()
+            .enumerate()
+        {
             if let Err(err) = std::fs::write(&path, content) {
                 panic!("write: {err}");
             }
             assert!(
                 matches!(read_tls_key_file(&path), Err(KeyStoreError::KeyFileInvalid)),
-                "{}",
-                &content[..content.len().min(40)]
+                "case {case}"
             );
         }
     }
