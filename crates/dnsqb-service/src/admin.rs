@@ -1932,6 +1932,57 @@ where
     }
 }
 
+/// T-305 batch 5b: the local admin socket's own route. Never in
+/// `dispatch::ROUTES`, so no TCP listener can reach it.
+#[cfg(feature = "server")]
+pub(crate) const ADMIN_LOCAL_PASSWORD_PATH: &str = "/admin/local/password";
+
+/// Body of `POST /admin/local/password` (local socket only).
+#[cfg(feature = "server")]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LocalPasswordUpdate {
+    /// The new browser password.
+    pub password: String,
+    /// Leave an existing password alone (`--if-unset`, for scripts).
+    #[serde(default)]
+    pub if_unset: bool,
+}
+
+#[cfg(feature = "server")]
+impl std::fmt::Debug for LocalPasswordUpdate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LocalPasswordUpdate")
+            .field("password", &"<redacted>")
+            .field("if_unset", &self.if_unset)
+            .finish()
+    }
+}
+
+/// What `POST /admin/local/password` did.
+#[cfg(feature = "server")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub(crate) enum LocalPasswordOutcome {
+    /// Saved; every browser session ended.
+    Saved,
+    /// `if_unset` and a password exists: nothing changed.
+    AlreadySet,
+    /// The password breaks the rule; `problem` says which part.
+    Rejected,
+}
+
+/// Response of `POST /admin/local/password`.
+#[cfg(feature = "server")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct LocalPasswordResponse {
+    /// What happened.
+    pub outcome: LocalPasswordOutcome,
+    /// Present only with [`LocalPasswordOutcome::Rejected`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<crate::admin_auth::PasswordProblem>,
+}
+
 /// Errors building or using an [`AdminClient`].
 #[derive(Debug, thiserror::Error)]
 pub enum AdminClientError {
@@ -1964,6 +2015,26 @@ pub struct AdminClient {
 }
 
 impl AdminClient {
+    /// T-305 batch 5b: a client for the server edition's local admin socket
+    /// (Unix). Plain HTTP: the socket file's permissions are the
+    /// authentication, so there is nothing for TLS to add.
+    ///
+    /// # Errors
+    ///
+    /// [`AdminClientError::ClientBuild`] if the HTTP client can't be built.
+    #[cfg(all(unix, feature = "server"))]
+    pub fn over_socket(socket: &Path) -> Result<Self, AdminClientError> {
+        let client = reqwest::Client::builder()
+            .unix_socket(socket)
+            .no_proxy()
+            .build()
+            .map_err(AdminClientError::ClientBuild)?;
+        Ok(Self {
+            client,
+            base_url: String::from("http://localhost"),
+        })
+    }
+
     /// Builds a client pinned to the certificate persisted at
     /// `app_data_dir/cert.pem`, targeting `https://127.0.0.1:<port>`.
     ///
@@ -2305,6 +2376,28 @@ impl AdminClient {
             .client
             .post(format!("{}/admin/install-cert", self.base_url))
             .json(&serde_json::json!({}))
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(AdminClientError::Request)?;
+        response.json().await.map_err(AdminClientError::Request)
+    }
+
+    /// Sets the browser password over the local socket (T-305 batch 5b).
+    ///
+    /// # Errors
+    ///
+    /// [`AdminClientError::Request`] if the service isn't reachable, could
+    /// not save (`5xx`), or the response doesn't decode.
+    #[cfg(feature = "server")]
+    pub(crate) async fn set_local_password(
+        &self,
+        update: &LocalPasswordUpdate,
+    ) -> Result<LocalPasswordResponse, AdminClientError> {
+        let response = self
+            .client
+            .post(format!("{}{ADMIN_LOCAL_PASSWORD_PATH}", self.base_url))
+            .json(update)
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)

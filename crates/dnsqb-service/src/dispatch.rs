@@ -233,7 +233,7 @@ i18n_routes!(
 /// exists for the same reason `MAX_MESSAGE_SIZE` does (SPEC.md §8.1: "ліміт
 /// розміру, не необмежена алокація"), just a much smaller one, since nothing
 /// legitimate ever needs more than a few dozen bytes here.
-const MAX_ADMIN_BODY_SIZE: usize = 4096;
+pub(crate) const MAX_ADMIN_BODY_SIZE: usize = 4096;
 
 /// A malformed `DoH` HTTP request — never carries the request's own bytes or
 /// the decoded message, only a closed, coarse reason (same discipline as
@@ -319,7 +319,7 @@ pub(crate) fn content_type_is_dns_message(content_type: Option<&str>) -> bool {
 /// fails TLS certificate validation before any request to this route could
 /// even complete. Widening that SAN set in the future would reopen this —
 /// don't, without re-litigating this comment.
-fn content_type_is_json(content_type: Option<&str>) -> bool {
+pub(crate) fn content_type_is_json(content_type: Option<&str>) -> bool {
     content_type_matches(content_type, "application/json")
 }
 
@@ -2406,7 +2406,7 @@ fn apply_admin_config<C: DohClient + Sync>(
 /// (not expected for these DTOs — no non-representable floats, no map keys
 /// — but `serde_json::to_vec` returns a real `Result`, so this handles it
 /// rather than unwrapping, same discipline as `config::ResolverConfig::save`).
-fn json_response<T: Serialize>(value: &T) -> Response<Full<Bytes>> {
+pub(crate) fn json_response<T: Serialize>(value: &T) -> Response<Full<Bytes>> {
     let Ok(bytes) = serde_json::to_vec(value) else {
         // Not expected for these DTOs, but a silent 500 gives an operator
         // nothing to act on. The label stays a fixed string — `T: Serialize`
@@ -11904,6 +11904,28 @@ pub(crate) mod tests {
     #[test]
     fn serve_matches_the_documented_admin_route_allowlist() {
         assert_eq!(super::ROUTES, EXPECTED_ADMIN_ROUTES);
+    }
+
+    // T-305 batch 5b: setting the password belongs to the local socket alone.
+    // It is not in `ROUTES`, so the TCP listener answers it like any unknown
+    // path, before any handler.
+    #[cfg(feature = "server")]
+    #[tokio::test]
+    async fn the_tcp_listener_never_serves_the_local_password_route() {
+        let state = state_with(MockClient {
+            baseline: MockResponse::Pending,
+            quorum: MockResponse::Pending,
+            calls: AtomicU32::new(0),
+        });
+        let request = admin_post_json(
+            crate::admin::ADMIN_LOCAL_PASSWORD_PATH,
+            &serde_json::json!({ "password": "violet kettle under the stairs" }),
+        );
+        let response = match serve(request, state).await {
+            Ok(response) => response,
+            Err(err) => match err {},
+        };
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
     /// T-236 — `I18N_ROUTES`' own independent hand-written mirror, same

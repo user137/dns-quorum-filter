@@ -26,6 +26,7 @@ pub enum RunMode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SupervisedOptions {
     data_dir: PathBuf,
+    admin_socket: Option<PathBuf>,
 }
 
 impl SupervisedOptions {
@@ -34,6 +35,15 @@ impl SupervisedOptions {
     #[must_use]
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
+    }
+
+    /// The local admin socket (Unix): `--admin-socket`, or `admin.sock` in
+    /// the data directory. Always absolute.
+    #[must_use]
+    pub fn admin_socket(&self) -> PathBuf {
+        self.admin_socket
+            .clone()
+            .unwrap_or_else(|| self.data_dir.join("admin.sock"))
     }
 }
 
@@ -56,16 +66,24 @@ pub enum ArgsError {
     /// `--supervised` without `--data-dir`, or the reverse.
     #[error("--supervised and --data-dir <absolute path> go together")]
     SupervisedNeedsDataDir,
-    /// A command (`status`, `consent`, ...) without `--data-dir`.
-    #[error("this command needs --data-dir <absolute path>")]
+    /// A command without `--data-dir` (or, for one that talks to the
+    /// service, `--admin-socket`).
+    #[error("this command needs --data-dir <absolute path> (or --admin-socket <absolute path>)")]
     CommandNeedsDataDir,
-    /// `--data-dir` with no value.
-    #[error("--data-dir needs a path")]
-    MissingDataDir,
-    /// A relative `--data-dir`: it would depend on the supervisor's working
+    /// `admin password set` without `--password-stdin`: a password never
+    /// goes on the command line.
+    #[error("admin password set reads the password from stdin: add --password-stdin")]
+    PasswordNeedsStdin,
+    /// `--admin-socket` where there are no Unix sockets.
+    #[error("--admin-socket is only available on Unix")]
+    UnixOnly,
+    /// `--data-dir` or `--admin-socket` with no value.
+    #[error("{0} needs a path")]
+    MissingPath(&'static str),
+    /// A relative path: it would depend on the supervisor's working
     /// directory.
-    #[error("--data-dir must be an absolute path")]
-    RelativeDataDir,
+    #[error("{0} must be an absolute path")]
+    RelativePath(&'static str),
     /// The same flag twice.
     #[error("{0} given twice")]
     Repeated(&'static str),
@@ -76,6 +94,8 @@ pub enum ArgsError {
 
 const SUPERVISED: &str = "--supervised";
 const DATA_DIR: &str = "--data-dir";
+#[cfg(feature = "server")]
+const ADMIN_SOCKET: &str = "--admin-socket";
 
 /// What `args` (without the program name) ask for. `--help` is handled
 /// before this, by `cli_help`.
@@ -125,7 +145,14 @@ fn split_command(
         (Some("consent"), Some("show")) => (CliAction::ConsentShow, 2),
         (Some("consent"), Some("grant")) => (CliAction::ConsentGrant { yes: false }, 2),
         (Some("consent"), Some("withdraw")) => (CliAction::ConsentWithdraw, 2),
-        (Some("config" | "consent"), _) => return Err(ArgsError::Unknown),
+        (Some("admin"), Some("password")) if word(2) == Some("set") => (
+            CliAction::AdminPasswordSet {
+                password_stdin: false,
+                if_unset: false,
+            },
+            3,
+        ),
+        (Some("config" | "consent" | "admin"), _) => return Err(ArgsError::Unknown),
         _ => return Ok((None, args)),
     };
     Ok((Some(action), args.get(used..).unwrap_or_default()))
@@ -141,6 +168,7 @@ where
     let (mut action, rest) = split_command(&all)?;
     let mut supervised = false;
     let mut data_dir: Option<PathBuf> = None;
+    let mut admin_socket: Option<PathBuf> = None;
     let mut args = rest.iter().cloned();
     while let Some(arg) = args.next() {
         if arg == "--json" {
@@ -153,6 +181,20 @@ where
                 Some(CliAction::ConsentGrant { yes }) if !*yes => *yes = true,
                 _ => return Err(ArgsError::Unknown),
             }
+        } else if arg == "--password-stdin" {
+            match &mut action {
+                Some(CliAction::AdminPasswordSet { password_stdin, .. }) if !*password_stdin => {
+                    *password_stdin = true;
+                }
+                _ => return Err(ArgsError::Unknown),
+            }
+        } else if arg == "--if-unset" {
+            match &mut action {
+                Some(CliAction::AdminPasswordSet { if_unset, .. }) if !*if_unset => {
+                    *if_unset = true;
+                }
+                _ => return Err(ArgsError::Unknown),
+            }
         } else if arg == SUPERVISED && action.is_none() {
             if supervised {
                 return Err(ArgsError::Repeated(SUPERVISED));
@@ -162,29 +204,62 @@ where
             if data_dir.is_some() {
                 return Err(ArgsError::Repeated(DATA_DIR));
             }
-            let value = args.next().ok_or(ArgsError::MissingDataDir)?;
-            if value.is_empty() {
-                return Err(ArgsError::MissingDataDir);
+            data_dir = Some(absolute_value(DATA_DIR, args.next())?);
+        } else if arg == ADMIN_SOCKET {
+            if !cfg!(unix) {
+                return Err(ArgsError::UnixOnly);
             }
-            let path = PathBuf::from(value);
-            if !path.is_absolute() {
-                return Err(ArgsError::RelativeDataDir);
+            if admin_socket.is_some() {
+                return Err(ArgsError::Repeated(ADMIN_SOCKET));
             }
-            data_dir = Some(path);
+            admin_socket = Some(absolute_value(ADMIN_SOCKET, args.next())?);
         } else {
             return Err(ArgsError::Unknown);
         }
     }
     if let Some(action) = action {
-        let data_dir = data_dir.ok_or(ArgsError::CommandNeedsDataDir)?;
-        return Ok(Invocation::Cli(CliCommand::new(data_dir, action)));
+        if matches!(
+            action,
+            CliAction::AdminPasswordSet {
+                password_stdin: false,
+                ..
+            }
+        ) {
+            return Err(ArgsError::PasswordNeedsStdin);
+        }
+        // `config check` reads files; the rest only need the socket.
+        let enough = data_dir.is_some()
+            || (admin_socket.is_some() && !matches!(action, CliAction::ConfigCheck));
+        if !enough {
+            return Err(ArgsError::CommandNeedsDataDir);
+        }
+        return Ok(Invocation::Cli(CliCommand::with_socket(
+            data_dir,
+            admin_socket,
+            action,
+        )));
     }
     match (supervised, data_dir) {
-        (false, None) => Ok(Invocation::Run(RunMode::Desktop)),
+        (false, None) if admin_socket.is_none() => Ok(Invocation::Run(RunMode::Desktop)),
         (true, Some(data_dir)) => Ok(Invocation::Run(RunMode::Supervised(SupervisedOptions {
             data_dir,
+            admin_socket,
         }))),
         _ => Err(ArgsError::SupervisedNeedsDataDir),
+    }
+}
+
+/// The value after `flag`: present, non-empty and absolute.
+#[cfg(feature = "server")]
+fn absolute_value(flag: &'static str, value: Option<OsString>) -> Result<PathBuf, ArgsError> {
+    let value = value
+        .filter(|value| !value.is_empty())
+        .ok_or(ArgsError::MissingPath(flag))?;
+    let path = PathBuf::from(value);
+    if path.is_absolute() {
+        Ok(path)
+    } else {
+        Err(ArgsError::RelativePath(flag))
     }
 }
 
@@ -264,15 +339,15 @@ mod tests {
             );
             assert_eq!(
                 parse(&["--supervised", "--data-dir"]),
-                Err(ArgsError::MissingDataDir)
+                Err(ArgsError::MissingPath("--data-dir"))
             );
             assert_eq!(
                 parse(&["--supervised", "--data-dir", ""]),
-                Err(ArgsError::MissingDataDir)
+                Err(ArgsError::MissingPath("--data-dir"))
             );
             assert_eq!(
                 parse(&["--supervised", "--data-dir", "state"]),
-                Err(ArgsError::RelativeDataDir)
+                Err(ArgsError::RelativePath("--data-dir"))
             );
             assert_eq!(
                 parse(&["--supervised", "--supervised", "--data-dir", ABSOLUTE]),
@@ -342,7 +417,107 @@ mod tests {
             );
             assert_eq!(
                 command(&["status", "--data-dir", "rel"]),
-                Err(ArgsError::RelativeDataDir)
+                Err(ArgsError::RelativePath("--data-dir"))
+            );
+        }
+
+        #[test]
+        fn the_password_comes_only_from_stdin() {
+            use crate::server_cli::{CliAction, CliCommand};
+            let dir = std::path::PathBuf::from(ABSOLUTE);
+            assert_eq!(
+                command(&[
+                    "admin",
+                    "password",
+                    "set",
+                    "--password-stdin",
+                    "--if-unset",
+                    "--data-dir",
+                    ABSOLUTE
+                ]),
+                Ok(CliCommand::new(
+                    dir,
+                    CliAction::AdminPasswordSet {
+                        password_stdin: true,
+                        if_unset: true
+                    }
+                ))
+            );
+            assert_eq!(
+                command(&["admin", "password", "set", "--data-dir", ABSOLUTE]),
+                Err(ArgsError::PasswordNeedsStdin)
+            );
+            // A password typed as an argument is just an unknown argument.
+            assert_eq!(
+                command(&[
+                    "admin",
+                    "password",
+                    "set",
+                    "--password-stdin",
+                    "hunter2hunter2hunter2",
+                    "--data-dir",
+                    ABSOLUTE
+                ]),
+                Err(ArgsError::Unknown)
+            );
+            assert_eq!(command(&["admin", "password"]), Err(ArgsError::Unknown));
+            assert_eq!(
+                command(&["status", "--if-unset", "--data-dir", ABSOLUTE]),
+                Err(ArgsError::Unknown)
+            );
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn an_admin_socket_replaces_the_data_dir_for_service_commands_only() {
+            use crate::server_cli::{CliAction, CliCommand};
+            let socket = "/run/dnsqb/admin.sock";
+            assert_eq!(
+                command(&["status", "--admin-socket", socket]),
+                Ok(CliCommand::with_socket(
+                    None,
+                    Some(std::path::PathBuf::from(socket)),
+                    CliAction::Status { json: false }
+                ))
+            );
+            assert_eq!(
+                command(&["config", "check", "--admin-socket", socket]),
+                Err(ArgsError::CommandNeedsDataDir)
+            );
+            assert_eq!(
+                command(&["status", "--admin-socket", "rel.sock"]),
+                Err(ArgsError::RelativePath("--admin-socket"))
+            );
+            let Ok(RunMode::Supervised(options)) = parse(&[
+                "--supervised",
+                "--data-dir",
+                ABSOLUTE,
+                "--admin-socket",
+                socket,
+            ]) else {
+                panic!("supervised with a socket");
+            };
+            assert_eq!(options.admin_socket(), std::path::PathBuf::from(socket));
+            let Ok(RunMode::Supervised(options)) = parse(&["--supervised", "--data-dir", ABSOLUTE])
+            else {
+                panic!("supervised");
+            };
+            assert_eq!(
+                options.admin_socket(),
+                std::path::Path::new(ABSOLUTE).join("admin.sock")
+            );
+            assert_eq!(
+                parse(&["--admin-socket", socket]),
+                Err(ArgsError::SupervisedNeedsDataDir)
+            );
+        }
+
+        #[cfg(not(unix))]
+        #[test]
+        fn there_is_no_admin_socket_off_unix() {
+            assert_eq!(
+                command(&["status", "--admin-socket", r"C:\x.sock"]),
+                Err(ArgsError::UnixOnly)
             );
         }
     }

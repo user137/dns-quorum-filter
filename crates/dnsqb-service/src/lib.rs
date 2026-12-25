@@ -122,6 +122,8 @@
 mod admin;
 #[cfg(feature = "server")]
 mod admin_auth;
+#[cfg(all(unix, feature = "server"))]
+mod admin_socket;
 mod admin_ui;
 mod admission;
 mod baseline_selector;

@@ -1,25 +1,36 @@
 //! T-305 batch 5 — the server edition's commands next to `--supervised`:
-//! `config check`, `status [--json]`, `consent show|grant [--yes]|withdraw`.
-//! Only in a `server` build.
+//! `config check`, `status [--json]`, `consent show|grant [--yes]|withdraw`,
+//! `admin password set --password-stdin [--if-unset]` (batch 5b). Only in a
+//! `server` build.
 //!
-//! Nothing here writes into the data directory itself: `status` and
-//! `consent` talk to the running service over its admin channel (pinned to
-//! the service's own `cert.pem`), and `config check` only reads. A command
-//! run as another user (root) therefore can't leave files the service
-//! account can't open. Consent while the service is stopped is not offered
-//! yet — start the service first.
+//! Nothing here writes into the data directory itself: the commands talk to
+//! the running service — on Unix over its local admin socket, whose file
+//! permissions decide who may (batch 5b); elsewhere over the TLS admin
+//! channel pinned to the service's own `cert.pem` — and `config check` only
+//! reads. A command run as another user (root) therefore can't leave files
+//! the service account can't open. Consent while the service is stopped is
+//! not offered yet — start the service first.
 //!
 //! Exit codes: 0 done / protected; 1 a negative answer (invalid config, not
-//! protected, consent not given or not saved); 2 the service doesn't answer
-//! or the data directory is missing; 64 a refused command line (`main`).
+//! protected, consent not given or not saved, password refused); 2 the
+//! service doesn't answer or the data directory is missing; 64 a refused
+//! command line (`main`, or a password on a terminal).
 
-use std::io::{BufRead, IsTerminal, Write};
+use std::io::{BufRead, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use crate::admin::{AdminClient, AdminClientError, AdminStatusResponse, HeroStateView};
-use crate::config::{ConfigError, DomainSharingConsent, ResolverConfig};
+use zeroize::{Zeroize, Zeroizing};
+
+use crate::admin::{
+    AdminClient, AdminClientError, AdminStatusResponse, HeroStateView, LocalPasswordOutcome,
+    LocalPasswordUpdate,
+};
+use crate::admin_auth::PasswordProblem;
+#[cfg(not(unix))]
+use crate::config::ConfigError;
+use crate::config::{DomainSharingConsent, ResolverConfig};
 use crate::overrides::OverrideLists;
 
 /// Where the privacy policy lives (same page the tray's consent dialog names).
@@ -31,17 +42,38 @@ const SERVICE_TIMEOUT: Duration = Duration::from_secs(10);
 
 const EXIT_NEGATIVE: u8 = 1;
 const EXIT_UNREACHABLE: u8 = 2;
+const EXIT_USAGE: u8 = 64;
 
-/// One command and the data directory it works on.
+/// A password on stdin longer than this is refused unread (the rule's limit
+/// is 128 characters, at most 512 bytes).
+const MAX_STDIN_PASSWORD_BYTES: u64 = 1024;
+
+/// One command, its data directory and, on Unix, the admin socket.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CliCommand {
-    data_dir: PathBuf,
+    data_dir: Option<PathBuf>,
+    admin_socket: Option<PathBuf>,
     action: CliAction,
 }
 
 impl CliCommand {
+    #[cfg(test)]
     pub(crate) fn new(data_dir: PathBuf, action: CliAction) -> Self {
-        Self { data_dir, action }
+        Self::with_socket(Some(data_dir), None, action)
+    }
+
+    /// The parser guarantees a data directory for `config check` and one of
+    /// the two for the rest.
+    pub(crate) fn with_socket(
+        data_dir: Option<PathBuf>,
+        admin_socket: Option<PathBuf>,
+        action: CliAction,
+    ) -> Self {
+        Self {
+            data_dir,
+            admin_socket,
+            action,
+        }
     }
 }
 
@@ -64,39 +96,51 @@ pub enum CliAction {
     },
     /// Withdraw consent.
     ConsentWithdraw,
+    /// Set the browser password from stdin (Unix, over the admin socket).
+    AdminPasswordSet {
+        /// `--password-stdin` was given (the parser refuses it missing).
+        password_stdin: bool,
+        /// Leave an existing password alone.
+        if_unset: bool,
+    },
 }
 
 /// Runs `command`; the process exit code.
 pub async fn run_cli(command: &CliCommand) -> ExitCode {
-    let dir = command.data_dir.as_path();
-    match std::fs::metadata(dir) {
-        Ok(meta) if meta.is_dir() => {}
-        Ok(_) => {
-            return fail(
-                EXIT_UNREACHABLE,
-                &format!("{} is not a directory", dir.display()),
-            )
-        }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            return fail(
-                EXIT_UNREACHABLE,
-                &format!("no data directory at {}", dir.display()),
-            )
-        }
-        // EACCES and the like: say so, not "missing".
-        Err(err) => {
-            return fail(
-                EXIT_UNREACHABLE,
-                &format!("cannot open {}: {err}", dir.display()),
-            )
+    if let Some(dir) = command.data_dir.as_deref() {
+        if let Err(code) = check_data_dir(dir) {
+            return code;
         }
     }
     match command.action {
-        CliAction::ConfigCheck => config_check(dir),
-        CliAction::Status { json } => status(dir, json).await,
-        CliAction::ConsentShow => consent_show(dir).await,
-        CliAction::ConsentGrant { yes } => consent_set(dir, true, yes).await,
-        CliAction::ConsentWithdraw => consent_set(dir, false, true).await,
+        CliAction::ConfigCheck => match command.data_dir.as_deref() {
+            Some(dir) => config_check(dir),
+            None => fail(EXIT_USAGE, "config check needs --data-dir"),
+        },
+        CliAction::Status { json } => status(command, json).await,
+        CliAction::ConsentShow => consent_show(command).await,
+        CliAction::ConsentGrant { yes } => consent_set(command, true, yes).await,
+        CliAction::ConsentWithdraw => consent_set(command, false, true).await,
+        CliAction::AdminPasswordSet { if_unset, .. } => password_set(command, if_unset).await,
+    }
+}
+
+fn check_data_dir(dir: &Path) -> Result<(), ExitCode> {
+    match std::fs::metadata(dir) {
+        Ok(meta) if meta.is_dir() => Ok(()),
+        Ok(_) => Err(fail(
+            EXIT_UNREACHABLE,
+            &format!("{} is not a directory", dir.display()),
+        )),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Err(fail(
+            EXIT_UNREACHABLE,
+            &format!("no data directory at {}", dir.display()),
+        )),
+        // EACCES and the like: say so, not "missing".
+        Err(err) => Err(fail(
+            EXIT_UNREACHABLE,
+            &format!("cannot open {}: {err}", dir.display()),
+        )),
     }
 }
 
@@ -146,7 +190,49 @@ fn config_check(dir: &Path) -> ExitCode {
 }
 
 /// The running service's admin client, or the exit code saying why not.
-fn client(dir: &Path) -> Result<AdminClient, ExitCode> {
+/// Unix: the local admin socket; whether it opens is the OS's decision.
+#[cfg(unix)]
+fn client(command: &CliCommand) -> Result<AdminClient, ExitCode> {
+    let socket = match (&command.admin_socket, &command.data_dir) {
+        (Some(socket), _) => socket.clone(),
+        (None, Some(dir)) => dir.join(crate::admin_socket::DEFAULT_SOCKET),
+        (None, None) => return Err(fail(EXIT_USAGE, "this command needs --data-dir")),
+    };
+    match std::fs::symlink_metadata(&socket) {
+        Ok(_) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(fail(
+                EXIT_UNREACHABLE,
+                &format!(
+                    "the service is not running (no admin socket at {})",
+                    socket.display()
+                ),
+            ))
+        }
+        Err(err) => {
+            return Err(fail(
+                EXIT_UNREACHABLE,
+                &format!(
+                    "cannot reach {} ({err}); run as the service's account or root",
+                    socket.display()
+                ),
+            ))
+        }
+    }
+    AdminClient::over_socket(&socket).map_err(|err| {
+        fail(
+            EXIT_UNREACHABLE,
+            &format!("cannot build the admin client: {err}"),
+        )
+    })
+}
+
+/// Off Unix: the TLS admin channel, pinned to the service's `cert.pem`.
+#[cfg(not(unix))]
+fn client(command: &CliCommand) -> Result<AdminClient, ExitCode> {
+    let Some(dir) = command.data_dir.as_deref() else {
+        return Err(fail(EXIT_USAGE, "this command needs --data-dir"));
+    };
     // No port, no answer: exit 2 whatever the reason (1 means "running but
     // not protected"). The data dir is 0700, so another account lands here.
     let port = match ResolverConfig::load(&dir.join("resolver_config.toml")) {
@@ -182,12 +268,27 @@ fn client(dir: &Path) -> Result<AdminClient, ExitCode> {
     })
 }
 
+/// `err`, plus the hint to change accounts when the OS refused the socket.
+fn explain(err: &AdminClientError) -> String {
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(err);
+    while let Some(current) = source {
+        if current
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.kind() == std::io::ErrorKind::PermissionDenied)
+        {
+            return format!("{err}; run as the service's account or root");
+        }
+        source = current.source();
+    }
+    err.to_string()
+}
+
 async fn fetch_status(client: &AdminClient) -> Result<AdminStatusResponse, ExitCode> {
     match tokio::time::timeout(SERVICE_TIMEOUT, client.status()).await {
         Ok(Ok(status)) => Ok(status),
         Ok(Err(err)) => Err(fail(
             EXIT_UNREACHABLE,
-            &format!("the service does not answer: {err}"),
+            &format!("the service does not answer: {}", explain(&err)),
         )),
         Err(_) => Err(fail(
             EXIT_UNREACHABLE,
@@ -196,8 +297,8 @@ async fn fetch_status(client: &AdminClient) -> Result<AdminStatusResponse, ExitC
     }
 }
 
-async fn status(dir: &Path, json: bool) -> ExitCode {
-    let status = match client(dir) {
+async fn status(command: &CliCommand, json: bool) -> ExitCode {
+    let status = match client(command) {
         Ok(client) => match fetch_status(&client).await {
             Ok(status) => status,
             Err(code) => return code,
@@ -242,12 +343,12 @@ fn is_protected(state: HeroStateView) -> bool {
     }
 }
 
-async fn consent_show(dir: &Path) -> ExitCode {
+async fn consent_show(command: &CliCommand) -> ExitCode {
     match consent_text() {
         Ok(text) => say(&text),
         Err(code) => return code,
     }
-    match client(dir) {
+    match client(command) {
         Ok(client) => match fetch_status(&client).await {
             Ok(status) => {
                 say(&format!(
@@ -262,8 +363,8 @@ async fn consent_show(dir: &Path) -> ExitCode {
     }
 }
 
-async fn consent_set(dir: &Path, grant: bool, confirmed: bool) -> ExitCode {
-    let client = match client(dir) {
+async fn consent_set(command: &CliCommand, grant: bool, confirmed: bool) -> ExitCode {
+    let client = match client(command) {
         Ok(client) => client,
         Err(code) => return code,
     };
@@ -289,8 +390,9 @@ async fn consent_set(dir: &Path, grant: bool, confirmed: bool) -> ExitCode {
             return fail(
                 EXIT_UNREACHABLE,
                 &format!(
-                    "the request failed ({err}); the change may or may not have been made, \
-                     check with `consent show`"
+                    "the request failed ({}); the change may or may not have been made, \
+                     check with `consent show`",
+                    explain(&err)
                 ),
             )
         }
@@ -316,6 +418,107 @@ async fn consent_set(dir: &Path, grant: bool, confirmed: bool) -> ExitCode {
         "consent withdrawn; nothing is sent any more"
     });
     ExitCode::SUCCESS
+}
+
+/// Reads the new password from stdin (never argv: other accounts can read a
+/// process's arguments). One trailing newline is dropped, so
+/// `printf '%s\n' "$P" |` and `printf %s "$P" |` both work.
+fn read_password_stdin() -> Result<Zeroizing<String>, ExitCode> {
+    let stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        return Err(fail(
+            EXIT_USAGE,
+            "stdin is a terminal and would show the password: pipe it in, e.g. \
+             `read -rs P && printf %s \"$P\" | dnsqb-service admin password set --password-stdin ...`",
+        ));
+    }
+    let mut bytes = Zeroizing::new(Vec::new());
+    if let Err(err) = stdin
+        .lock()
+        .take(MAX_STDIN_PASSWORD_BYTES + 1)
+        .read_to_end(&mut bytes)
+    {
+        return Err(fail(EXIT_NEGATIVE, &format!("cannot read stdin: {err}")));
+    }
+    if bytes.len() as u64 > MAX_STDIN_PASSWORD_BYTES {
+        return Err(fail(EXIT_NEGATIVE, "the password on stdin is too long"));
+    }
+    if bytes.last() == Some(&b'\n') {
+        bytes.pop();
+        if bytes.last() == Some(&b'\r') {
+            bytes.pop();
+        }
+    }
+    match std::str::from_utf8(&bytes) {
+        Ok("") => Err(fail(EXIT_NEGATIVE, "no password on stdin")),
+        Ok(text) => Ok(Zeroizing::new(text.to_owned())),
+        Err(_) => Err(fail(EXIT_NEGATIVE, "the password on stdin is not UTF-8")),
+    }
+}
+
+async fn password_set(command: &CliCommand, if_unset: bool) -> ExitCode {
+    if cfg!(not(unix)) {
+        return fail(
+            EXIT_UNREACHABLE,
+            "setting the password needs the local admin socket, which is Unix-only for now",
+        );
+    }
+    let password = match read_password_stdin() {
+        Ok(password) => password,
+        Err(code) => return code,
+    };
+    let client = match client(command) {
+        Ok(client) => client,
+        Err(code) => return code,
+    };
+    let mut update = LocalPasswordUpdate {
+        password: password.to_string(),
+        if_unset,
+    };
+    let answer = tokio::time::timeout(SERVICE_TIMEOUT, client.set_local_password(&update)).await;
+    update.password.zeroize();
+    let response = match answer {
+        Ok(Ok(response)) => response,
+        Ok(Err(AdminClientError::Request(err)))
+            if err.status().is_some_and(|s| s.is_server_error()) =>
+        {
+            return fail(
+                EXIT_NEGATIVE,
+                "the service could not save the password (its log says why)",
+            )
+        }
+        Ok(Err(err)) => {
+            return fail(
+                EXIT_UNREACHABLE,
+                &format!("the service does not answer: {}", explain(&err)),
+            )
+        }
+        Err(_) => {
+            return fail(
+                EXIT_UNREACHABLE,
+                "no answer within 10 s; the password may or may not have been set",
+            )
+        }
+    };
+    match (response.outcome, response.problem) {
+        (LocalPasswordOutcome::Saved, _) => {
+            say("password set; every browser session was signed out");
+            ExitCode::SUCCESS
+        }
+        (LocalPasswordOutcome::AlreadySet, _) => {
+            say("a password is already set; left unchanged (--if-unset)");
+            ExitCode::SUCCESS
+        }
+        (LocalPasswordOutcome::Rejected, problem) => fail(
+            EXIT_NEGATIVE,
+            match problem {
+                Some(PasswordProblem::TooShort) => "too short: use at least 15 characters",
+                Some(PasswordProblem::TooLong) => "too long: use at most 128 characters",
+                Some(PasswordProblem::Common) => "too common or too simple: choose another",
+                None => "refused",
+            },
+        ),
+    }
 }
 
 /// The same words the settings page shows (English), and the policy link.

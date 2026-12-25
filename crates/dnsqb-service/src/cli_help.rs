@@ -189,13 +189,17 @@ where
 #[cfg(feature = "server")]
 const SERVER_USAGE: &str = "\
 Server edition:
-  dnsqb-service --supervised --data-dir <absolute path>
+  dnsqb-service --supervised --data-dir <absolute path> [--admin-socket <path>]
       run under systemd or another supervisor; log to stderr, SIGTERM stops
   dnsqb-service config check --data-dir <dir>
   dnsqb-service status [--json] --data-dir <dir>
       exit 0 protected, 1 not protected, 2 not answering
   dnsqb-service consent show|grant [--yes]|withdraw --data-dir <dir>
       talks to the running service; grant asks for a typed yes unless --yes
+  dnsqb-service admin password set --password-stdin [--if-unset] --data-dir <dir>
+      the browser password, read from stdin (never an argument)
+Commands that talk to the service use its admin socket (Unix): <dir>/admin.sock,
+or --admin-socket <path> instead of --data-dir.
 Keys come from systemd credentials ($CREDENTIALS_DIRECTORY): dnsqb-persistence-key,
 dnsqb-personal-zone-key, dnsqb-maxmind-credentials.";
 

@@ -293,6 +293,7 @@ pub async fn run(mode: RunMode) {
     tracing::info!("dns-quorum-filter listening on https://127.0.0.1:{port}/dns-query");
 
     spawn_mode_tasks(supervised, &state, app_data.as_deref());
+    spawn_admin_socket(&mode, &state);
     // T-305 batch 3b: plain DNS starts where DoH does, after the flag
     // watchers are spawned, not before them. A failed bind is a status
     // (`BIND_FAILED`), never a startup failure — `DoH` keeps working.
@@ -472,6 +473,33 @@ fn spawn_shutdown_on_signal(state: &Arc<AppState<ReqwestDohClient>>) {
         state.request_shutdown();
     });
 }
+
+/// T-305 batch 5b: the supervised service's local admin socket (Unix), bound
+/// while the instance lock is held. A socket that can't be bound ends
+/// startup: on a server it is how the service is administered.
+#[cfg(all(unix, feature = "server"))]
+fn spawn_admin_socket(mode: &RunMode, state: &Arc<AppState<ReqwestDohClient>>) {
+    let RunMode::Supervised(options) = mode else {
+        return;
+    };
+    let auth = Arc::new(crate::admin_auth::AdminAuth::load(options.data_dir()));
+    let path = options.admin_socket();
+    match crate::admin_socket::bind(&path) {
+        Ok(socket) => {
+            tracing::info!("admin socket at {}", path.display());
+            tokio::spawn(crate::admin_socket::serve(socket, Arc::clone(state), auth));
+        }
+        Err(err) => {
+            tracing::error!("cannot open the admin socket {}: {err}", path.display());
+            std::process::exit(1);
+        }
+    }
+}
+
+/// No local admin socket off Unix (Windows Server: batch 7b) or without the
+/// `server` feature.
+#[cfg(not(all(unix, feature = "server")))]
+fn spawn_admin_socket(_mode: &RunMode, _state: &Arc<AppState<ReqwestDohClient>>) {}
 
 /// No supervised mode without the `server` feature: [`RunMode::Supervised`]
 /// can't be built from the command line there.

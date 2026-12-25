@@ -8,6 +8,7 @@
 #![cfg(unix)]
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
@@ -269,6 +270,38 @@ fn cli_code(command: &[&str], dir: &Path, cwd: &Path) -> Option<i32> {
     }
 }
 
+/// `admin password set --password-stdin` with `password` piped in; the exit
+/// code and stdout.
+fn password_set(dir: &Path, cwd: &Path, password: &str, extra: &[&str]) -> (Option<i32>, String) {
+    use std::io::Write as _;
+    let mut child = match Command::new(BIN)
+        .args(["admin", "password", "set", "--password-stdin"])
+        .args(extra)
+        .arg("--data-dir")
+        .arg(dir)
+        .current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(err) => panic!("password set: {err}"),
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        if let Err(err) = writeln!(stdin, "{password}") {
+            panic!("stdin: {err}");
+        }
+    }
+    match child.wait_with_output() {
+        Ok(output) => (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+        ),
+        Err(err) => panic!("password set: {err}"),
+    }
+}
+
 fn is_empty_dir(dir: &Path) -> bool {
     match fs::read_dir(dir) {
         Ok(mut entries) => entries.next().is_none(),
@@ -362,6 +395,44 @@ async fn consent_then_filtering_then_restart_keeps_the_log() {
 
     assert_eq!(cli_code(&["status"], dir.path(), cwd.path()), Some(0));
 
+    // T-305 batch 5b: the browser password, over the owner-only admin socket.
+    let socket = dir.path().join("admin.sock");
+    let mode = |path: &Path| fs::metadata(path).map(|meta| meta.permissions().mode() & 0o777);
+    assert_eq!(mode(&socket).ok(), Some(0o600));
+    let password = "violet kettle under the stairs";
+    assert_eq!(
+        password_set(dir.path(), cwd.path(), "too short", &[]).0,
+        Some(1)
+    );
+    assert!(!dir.path().join("admin-auth").exists());
+    let (code, out) = password_set(dir.path(), cwd.path(), password, &[]);
+    assert_eq!(code, Some(0), "{out}");
+    let auth = dir.path().join("admin-auth");
+    assert_eq!(mode(&auth).ok(), Some(0o600));
+    let stored = fs::read_to_string(&auth).unwrap_or_default();
+    assert!(stored.starts_with("$argon2id$"), "{stored}");
+    assert!(!stored.contains(password));
+    let (code, out) = password_set(
+        dir.path(),
+        cwd.path(),
+        "another long enough passphrase",
+        &["--if-unset"],
+    );
+    assert_eq!(code, Some(0));
+    assert!(out.contains("already set"), "{out}");
+    assert_eq!(fs::read_to_string(&auth).unwrap_or_default(), stored);
+    // The socket alone is enough for a command that talks to the service.
+    let by_socket = Command::new(BIN)
+        .args(["status", "--admin-socket"])
+        .arg(&socket)
+        .current_dir(cwd.path())
+        .stdin(Stdio::null())
+        .output();
+    assert!(
+        matches!(&by_socket, Ok(output) if output.status.code() == Some(0)),
+        "{by_socket:?}"
+    );
+
     // A stopped (not dead) service still accepts TCP: the command must give up.
     let pid = child.id().to_string();
     let stopped = Command::new("/bin/kill").args(["-STOP", &pid]).status();
@@ -383,7 +454,13 @@ async fn consent_then_filtering_then_restart_keeps_the_log() {
     let first = sigterm(&mut child);
     assert!(first.is_some_and(|status| status.success()), "{first:?}");
     assert_eq!(cli_code(&["status"], dir.path(), cwd.path()), Some(2));
-    drop(stderr_of(&mut child));
+    assert!(!socket.exists(), "the socket is removed on exit");
+    let log = stderr_of(&mut child);
+    assert!(
+        log.contains("admin socket POST /admin/local/password -> 200 (uid:"),
+        "{log}"
+    );
+    assert!(!log.contains(password), "the password reached the log");
 
     let mut child = run(dir.path());
     assert!(
