@@ -152,6 +152,16 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   Unix until 7b); it creates no file and takes no lock in the data directory, so running it as root leaves nothing the
   service account can't open. A new data directory is 0700 and the instance lock 0600 (a readable lock lets
   any account `flock` it and keep the service from starting); a pre-existing shared directory is warned about.
+- **LAN listeners (T-305 batch 6, server edition, unreleased)** — the first non-loopback bind. Only plain DNS
+  on port 53 (no HTTP on the network: DoH and `/admin/*` stay on `127.0.0.1`), only under `--supervised`, only on
+  `[lan] listen` addresses that are private unicast (never a wildcard). Every datagram and connection passes a
+  `SourceGate` before the in-flight cap, decoding or any other state: the source (IPv4-mapped unwrapped) must be in
+  `allow_from` — mandatory, no default, each prefix wholly inside a private block — else nothing is sent; then a
+  per-source token bucket (/32 or /64, 100/s, burst 200, a fixed 4096-slot table keyed by `RandomState`, so a
+  spoofed-source flood costs O(1) per packet and no memory); TCP at most 4 connections per source, every query
+  charged to the same bucket. The answer to an allowed but spoofed source is still bounded by that bucket and by
+  the UDP size cap (512 without OPT, 1232 with), the amplification ceiling. ANY is answered minimally (RFC 8482),
+  AXFR/IXFR refused (batch 1).
 - **Browser silent DoH-fallback** — open, not fully closed: if `dnsqb-service` errors or times out,
   the browser may silently fall back to system DNS, bypassing quorum entirely with no built-in
   mitigation in the current design (SPEC.md, Відкриті питання, п.10).

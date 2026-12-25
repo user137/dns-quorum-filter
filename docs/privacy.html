@@ -89,6 +89,13 @@
         names under those suffixes go to that server on your network, in plain DNS, and to no
         provider. They are not filtered and not kept in the query log.
       </p>
+      <p>
+        <strong>Server edition (not released yet): devices on your network.</strong> If the person
+        running a server build lists its network addresses in the configuration file, devices on
+        the networks they allow can use it as their DNS server. Their domain names then go to the
+        same providers, and the in-memory query log covers every such device, not one person.
+        Nothing reaches the server from addresses outside the allowed networks.
+      </p>
       <p>If you add a provider whose address contains your own account ID (NextDNS, Control D or a custom address), that ID goes with every query, as that provider intends.</p>
       <p>
         These providers also see your public IP address, as with any DNS service. Their own

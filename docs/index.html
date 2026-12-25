@@ -273,6 +273,11 @@
           <li><div>From your own computer, open a tunnel: <code>ssh -L 8444:127.0.0.1:8444 &lt;server&gt;</code>, then open the link. Check that the certificate's SHA-256 matches the printed fingerprint before you trust it.</div></li>
           <li><div>Choose a password of 15 to 128 characters; a long phrase is easiest to remember. Later, sign in at <code>https://127.0.0.1:8444/admin/ui</code> through the same tunnel.</div></li>
         </ol>
+        <p>To answer devices on your network, list the server's own address and the networks allowed to ask in its configuration file:</p>
+        <pre><code>[lan]
+listen = ["192.168.1.10"]
+allow_from = ["192.168.1.0/24"]</code></pre>
+        <p>Only plain DNS on port 53 is answered on the network; the server never becomes an open resolver. Other addresses get no answer at all, each address may ask 100 times a second (bursts up to 200), and <code>allow_from</code> takes private networks only. On a rented server, <code>10.0.0.0/8</code> may include other customers: list only your own subnet. If an address can't be bound, the service doesn't start, and the log names the address. <code>dnsqb-service status</code> shows the listeners and how many queries were refused.</p>
         <p>The settings page only listens on the server's own <code>127.0.0.1</code>; it is never reachable from the network. After 15 minutes without changes, or 8 hours in all, you sign in again. The service log records each change and each refused sign-in, never passwords or the domains looked up.</p>
       </div>
     </div>
