@@ -151,6 +151,7 @@ mod geoip_download;
 mod geoip_updater;
 mod http_client;
 mod install_region;
+mod ip_prefix;
 mod key_store;
 mod lifecycle;
 mod listener;
@@ -207,13 +208,14 @@ pub use cert::generate_self_signed_cert;
 pub use cert_rotation::rotate_certificate;
 pub use cli_help::{print_help_if_requested, Binary as CliHelpBinary};
 pub use config::{
-    AdminConfig, DomainSharingConsent, LimitsConfig, LocalForwarderConfig, PlainDnsConfig,
-    RatingFilterConfig, ResolverConfig,
+    AdminConfig, DomainSharingConsent, LanConfig, LimitsConfig, LocalForwarderConfig,
+    PlainDnsConfig, RatingFilterConfig, ResolverConfig,
 };
 pub use dispatch::{
     serve, AppState, CacheState, GeoipInit, GeoipState, OverridesState, PersistTarget, RuntimeInit,
 };
 pub use geoip_updater::GeoipSource;
+pub use ip_prefix::{IpPrefix, IpPrefixError};
 pub use lifecycle::{
     clear_quit_flag, clear_removing_flag, clear_stop_flag, quit_flag_is_set, removal_in_progress,
     set_quit_flag, set_removing_flag, set_reset_config_flag, set_retry_flag, set_stop_flag,

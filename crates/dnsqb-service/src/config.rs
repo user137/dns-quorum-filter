@@ -316,6 +316,39 @@ pub enum ConfigError {
     /// app has none, so its `port` may be anything.
     #[error("[admin] port {0} is also the DoH port; give the admin listener its own port")]
     AdminPortIsDohPort(u16),
+    /// A `[lan] listen` entry refused (T-305 batch 6). The entry is an
+    /// address the operator wrote, not a domain — safe to echo.
+    #[error("[lan] listen {value:?}: {reason}")]
+    InvalidLanListen {
+        /// The entry as written.
+        value: String,
+        /// Why it was refused.
+        reason: &'static str,
+    },
+    /// A `[lan] allow_from` entry refused (T-305 batch 6).
+    #[error("[lan] allow_from {value:?}: {reason}")]
+    InvalidLanAllowFrom {
+        /// The entry as written.
+        value: String,
+        /// Why it was refused.
+        reason: &'static str,
+    },
+    /// More `[lan]` entries than allowed (T-305 batch 6).
+    #[error("[lan] {field} has more than {max} entries")]
+    TooManyLanEntries {
+        /// `"listen"` or `"allow_from"`.
+        field: &'static str,
+        /// The limit.
+        max: usize,
+    },
+    /// `[lan] listen` without `allow_from` (T-305 batch 6): there is no
+    /// default, an open resolver is never the fallback.
+    #[error("[lan] listen is set but allow_from is empty; list the networks that may query")]
+    LanListenWithoutAllowFrom,
+    /// `[local_forwarder] server` is one of our own `[lan] listen` addresses
+    /// on port 53 (T-305 batch 6): it would forward to itself.
+    #[error("[local_forwarder] server is one of this service's own [lan] listen addresses")]
+    LocalForwarderIsLanListener,
     /// `[local_forwarder] suffixes` given without a `server` (T-305 batch 4):
     /// those names would silently stay unanswerable.
     #[error("[local_forwarder] suffixes are set but server is not")]
@@ -625,6 +658,159 @@ impl Default for AdminConfig {
     }
 }
 
+/// Most `[lan] listen` addresses.
+#[cfg(feature = "server")]
+const MAX_LAN_LISTEN: usize = 8;
+/// Most `[lan] allow_from` prefixes.
+#[cfg(feature = "server")]
+const MAX_LAN_ALLOW_FROM: usize = 64;
+
+/// The `[lan]` table (T-305 batch 6): the server edition's plain DNS on LAN
+/// addresses, answering only sources inside `allow_from`. Only
+/// `--supervised` binds it. The desktop build has no such file field, so
+/// its `deny_unknown_fields` refuses the table and this stays empty.
+/// `allow_from` without `listen` is inert and kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LanConfig {
+    /// Private unicast addresses of this machine to listen on, port 53.
+    pub listen: Vec<std::net::IpAddr>,
+    /// The only source networks answered; each inside a private block.
+    pub allow_from: Vec<crate::ip_prefix::IpPrefix>,
+}
+
+impl LanConfig {
+    /// Whether any LAN listener is configured.
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        !self.listen.is_empty()
+    }
+}
+
+/// The private blocks an `allow_from` prefix must lie inside: RFC 1918,
+/// shared CGNAT (RFC 6598), IPv4 link-local, ULA and IPv6 link-local.
+#[cfg(feature = "server")]
+fn private_blocks() -> [crate::ip_prefix::IpPrefix; 7] {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    let v4 = |a, b, len| (IpAddr::V4(Ipv4Addr::new(a, b, 0, 0)), len);
+    let v6 = |seg, len| (IpAddr::V6(Ipv6Addr::new(seg, 0, 0, 0, 0, 0, 0, 0)), len);
+    [
+        v4(10, 0, 8),
+        v4(172, 16, 12),
+        v4(192, 168, 16),
+        v4(100, 64, 10),
+        v4(169, 254, 16),
+        v6(0xfc00, 7),
+        v6(0xfe80, 10),
+    ]
+    .map(|(addr, len)| {
+        // Every entry above has no host bits, so `new` always accepts it;
+        // a typo there would make the block match nothing (fail closed).
+        crate::ip_prefix::IpPrefix::new(addr, len).unwrap_or(crate::ip_prefix::IpPrefix::NONE)
+    })
+}
+
+/// Why a `[lan] listen` address is refused, if it is.
+#[cfg(feature = "server")]
+fn lan_listen_rejection(ip: std::net::IpAddr) -> Option<&'static str> {
+    use std::net::IpAddr;
+    if ip.is_unspecified() {
+        return Some("a wildcard address; name this machine's LAN address");
+    }
+    if ip.is_loopback() {
+        return Some("loopback; [plain_dns] covers 127.0.0.1 and ::1");
+    }
+    if ip.is_multicast() {
+        return Some("a multicast address");
+    }
+    if let IpAddr::V6(v6) = ip {
+        if v6.to_ipv4_mapped().is_some() {
+            return Some("an IPv4-mapped address; write the IPv4 address");
+        }
+        if (v6.segments()[0] & 0xffc0) == 0xfe80 {
+            return Some("IPv6 link-local needs an interface scope; use a ULA address");
+        }
+    }
+    let private = private_blocks().iter().any(|block| block.contains(ip));
+    (!private).then_some("not a private address; the LAN listener is for private networks")
+}
+
+/// Validates `[lan]` (T-305 batch 6).
+#[cfg(feature = "server")]
+fn validate_lan(file: &LanConfigFile) -> Result<LanConfig, ConfigError> {
+    if file.listen.len() > MAX_LAN_LISTEN {
+        return Err(ConfigError::TooManyLanEntries {
+            field: "listen",
+            max: MAX_LAN_LISTEN,
+        });
+    }
+    if file.allow_from.len() > MAX_LAN_ALLOW_FROM {
+        return Err(ConfigError::TooManyLanEntries {
+            field: "allow_from",
+            max: MAX_LAN_ALLOW_FROM,
+        });
+    }
+    let mut listen = Vec::with_capacity(file.listen.len());
+    for raw in &file.listen {
+        let invalid = |reason| ConfigError::InvalidLanListen {
+            value: raw.clone(),
+            reason,
+        };
+        let ip: std::net::IpAddr = raw.parse().map_err(|_| invalid("not an IP address"))?;
+        if let Some(reason) = lan_listen_rejection(ip) {
+            return Err(invalid(reason));
+        }
+        if listen.contains(&ip) {
+            return Err(invalid("listed twice"));
+        }
+        listen.push(ip);
+    }
+    let blocks = private_blocks();
+    let mut allow_from = Vec::with_capacity(file.allow_from.len());
+    for raw in &file.allow_from {
+        let invalid = |reason| ConfigError::InvalidLanAllowFrom {
+            value: raw.clone(),
+            reason,
+        };
+        let prefix: crate::ip_prefix::IpPrefix = raw
+            .parse()
+            .map_err(|err: crate::ip_prefix::IpPrefixError| invalid(err.reason()))?;
+        if !blocks.iter().any(|block| block.covers(&prefix)) {
+            return Err(invalid(
+                "not inside a private block (10/8, 172.16/12, 192.168/16, 100.64/10, \
+                 169.254/16, fc00::/7, fe80::/10)",
+            ));
+        }
+        if !allow_from.contains(&prefix) {
+            allow_from.push(prefix);
+        }
+    }
+    if !listen.is_empty() && allow_from.is_empty() {
+        return Err(ConfigError::LanListenWithoutAllowFrom);
+    }
+    Ok(LanConfig { listen, allow_from })
+}
+
+/// `[lan]` from the file — always empty in the desktop build — and the one
+/// cross-table rule: the forwarder must not be one of our LAN listeners.
+fn lan_from_file(
+    file: &ResolverConfigFile,
+    local_forwarder: &LocalForwarderConfig,
+) -> Result<LanConfig, ConfigError> {
+    #[cfg(feature = "server")]
+    let lan = validate_lan(&file.lan)?;
+    #[cfg(not(feature = "server"))]
+    let lan = {
+        let _ = file; // the desktop file has no `[lan]` field
+        LanConfig::default()
+    };
+    if local_forwarder.server.is_some_and(|server| {
+        server.port() == crate::plain_dns::PLAIN_DNS_PORT && lan.listen.contains(&server.ip())
+    }) {
+        return Err(ConfigError::LocalForwarderIsLanListener);
+    }
+    Ok(lan)
+}
+
 /// The `[local_forwarder]` table (T-305 batch 4, `local_forward`): names at
 /// or below `suffixes` go to the LAN DNS `server`, on `DoH` and port 53
 /// alike, unfiltered. Validated at load: `server` a non-public IP (port 53
@@ -863,6 +1049,9 @@ pub struct ResolverConfig {
     /// T-305 batch 5b — `[admin]`. Not admin-mutable (a re-bind, like
     /// `port`), so carried through `PersistTarget`.
     pub admin: AdminConfig,
+    /// T-305 batch 6 — `[lan]`. Server edition only; not admin-mutable,
+    /// carried through `PersistTarget` like `admin`.
+    pub lan: LanConfig,
 }
 
 impl Default for ResolverConfig {
@@ -888,6 +1077,7 @@ impl Default for ResolverConfig {
             plain_dns: PlainDnsConfig::default(),
             local_forwarder: LocalForwarderConfig::default(),
             admin: AdminConfig::default(),
+            lan: LanConfig::default(),
         }
     }
 }
@@ -985,6 +1175,7 @@ impl ResolverConfig {
         let rating_filter_lists = validate_rating_filter_lists(&file.rating_filter.lists)?;
         let personal_zone = validate_personal_zone(&file.personal_zone)?;
         let local_forwarder = validate_local_forwarder(&file.local_forwarder)?;
+        let lan = lan_from_file(&file, &local_forwarder)?;
         // `None` (no `sources` key) skips validation entirely — it means
         // "every current source", not an empty explicit list (struct doc on
         // `BlocklistBundlesConfig`); only an explicit `Some(_)` gets the
@@ -1043,6 +1234,7 @@ impl ResolverConfig {
             },
             local_forwarder,
             admin,
+            lan,
         })
     }
 
@@ -1124,6 +1316,16 @@ impl ResolverConfig {
             admin: (self.admin != AdminConfig::default()).then_some(AdminConfigFile {
                 port: self.admin.port,
             }),
+            #[cfg(feature = "server")]
+            lan: LanConfigFile {
+                listen: self.lan.listen.iter().map(ToString::to_string).collect(),
+                allow_from: self
+                    .lan
+                    .allow_from
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect(),
+            },
         };
         let toml = toml::to_string(&file).map_err(ConfigError::TomlSerialize)?;
         crate::paths::write_atomic(path, toml.as_bytes()).map_err(ConfigError::Io)
@@ -1333,6 +1535,11 @@ struct ResolverConfigFile {
     /// the default, so a desktop file never carries it.
     #[serde(skip_serializing_if = "Option::is_none")]
     admin: Option<AdminConfigFile>,
+    /// T-305 batch 6 — see [`ResolverConfig::lan`]. Exists only in the
+    /// server build: the desktop build refuses a `[lan]` table outright.
+    #[cfg(feature = "server")]
+    #[serde(skip_serializing_if = "LanConfigFile::is_empty")]
+    lan: LanConfigFile,
 }
 
 /// One `[[providers]]` array-of-tables entry (T-72/T-73). For a built-in
@@ -1433,6 +1640,8 @@ impl Default for ResolverConfigFile {
             local_forwarder: LocalForwarderConfigFile::default(),
             limits: LimitsConfigFile::default(),
             admin: None,
+            #[cfg(feature = "server")]
+            lan: LanConfigFile::default(),
         }
     }
 }
@@ -1520,6 +1729,22 @@ struct AdminConfigFile {
 
 fn default_admin_port() -> u16 {
     DEFAULT_ADMIN_PORT
+}
+
+/// TOML-facing shape for [`LanConfig`] (T-305 batch 6).
+#[cfg(feature = "server")]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+struct LanConfigFile {
+    listen: Vec<String>,
+    allow_from: Vec<String>,
+}
+
+#[cfg(feature = "server")]
+impl LanConfigFile {
+    fn is_empty(&self) -> bool {
+        self.listen.is_empty() && self.allow_from.is_empty()
+    }
 }
 
 /// TOML-facing shape for [`LocalForwarderConfig`] (T-305 batch 4).
@@ -1679,6 +1904,7 @@ mod tests {
                 plain_dns: crate::config::PlainDnsConfig::default(),
                 local_forwarder: crate::config::LocalForwarderConfig::default(),
                 admin: AdminConfig::default(),
+                lan: crate::config::LanConfig::default(),
             }
         );
     }
@@ -1971,6 +2197,7 @@ mod tests {
             plain_dns: crate::config::PlainDnsConfig { enabled: true },
             local_forwarder: crate::config::LocalForwarderConfig::default(),
             admin: AdminConfig { port: 9000 },
+            lan: crate::config::LanConfig::default(),
         };
         if let Err(err) = config.save(&path) {
             panic!("must be able to save: {err}");
@@ -2747,6 +2974,194 @@ mod tests {
                 many.join(", ")
             )),
             Err(ConfigError::TooManyLocalForwarderSuffixes { .. })
+        ));
+    }
+
+    // T-305 batch 6: [lan].
+
+    #[cfg(feature = "server")]
+    #[test]
+    fn a_lan_table_loads_and_round_trips() {
+        let config = match load_text(
+            "[lan]\nlisten = [\"192.168.1.10\", \"fd00::10\"]\n\
+             allow_from = [\"192.168.1.0/24\", \"fd00::/64\", \"192.168.1.0/24\"]\n",
+        ) {
+            Ok(config) => config,
+            Err(err) => panic!("a valid table must load: {err}"),
+        };
+        assert!(config.lan.is_active());
+        assert_eq!(config.lan.listen.len(), 2);
+        assert_eq!(config.lan.allow_from.len(), 2, "duplicates are folded");
+        let (_dir, path) = temp_config_path();
+        if let Err(err) = config.save(&path) {
+            panic!("must be able to save: {err}");
+        }
+        match ResolverConfig::load(&path) {
+            Ok(loaded) => assert_eq!(loaded.lan, config.lan),
+            Err(err) => panic!("must reload what was saved: {err}"),
+        }
+        let (_dir, path) = temp_config_path();
+        if let Err(err) = ResolverConfig::default().save(&path) {
+            panic!("must be able to save: {err}");
+        }
+        let text = fs::read_to_string(&path).unwrap_or_default();
+        assert!(!text.contains("[lan]"), "{text}");
+    }
+
+    #[cfg(feature = "server")]
+    #[test]
+    fn allow_from_without_listen_is_inert_and_kept() {
+        let config = match load_text("[lan]\nallow_from = [\"10.0.0.0/8\"]\n") {
+            Ok(config) => config,
+            Err(err) => panic!("must load: {err}"),
+        };
+        assert!(!config.lan.is_active());
+        assert_eq!(config.lan.allow_from.len(), 1);
+    }
+
+    #[cfg(feature = "server")]
+    #[test]
+    fn a_bad_lan_listen_address_is_refused() {
+        for listen in [
+            "0.0.0.0",
+            "::",
+            "127.0.0.1",
+            "::1",
+            "8.8.8.8",
+            "2001:db8::1",
+            "224.0.0.251",
+            "ff02::fb",
+            "fe80::1",
+            "::ffff:192.168.1.10",
+            "lan.example",
+        ] {
+            let text =
+                format!("[lan]\nlisten = [\"{listen}\"]\nallow_from = [\"192.168.1.0/24\"]\n");
+            assert!(
+                matches!(load_text(&text), Err(ConfigError::InvalidLanListen { .. })),
+                "{listen} must be refused"
+            );
+        }
+        let twice =
+            "[lan]\nlisten = [\"10.0.0.2\", \"10.0.0.2\"]\nallow_from = [\"10.0.0.0/24\"]\n";
+        assert!(matches!(
+            load_text(twice),
+            Err(ConfigError::InvalidLanListen { .. })
+        ));
+        for ok in [
+            "10.1.2.3",
+            "172.16.0.5",
+            "100.64.1.1",
+            "169.254.3.4",
+            "fd12::5",
+        ] {
+            let text = format!("[lan]\nlisten = [\"{ok}\"]\nallow_from = [\"10.0.0.0/8\"]\n");
+            assert!(load_text(&text).is_ok(), "{ok} must load");
+        }
+    }
+
+    #[cfg(feature = "server")]
+    #[test]
+    fn allow_from_must_lie_wholly_inside_a_private_block() {
+        for prefix in [
+            "0.0.0.0/0",
+            "10.0.0.0/7",
+            "192.168.0.0/8",
+            "172.16.0.0/11",
+            "100.0.0.0/8",
+            "8.8.8.0/24",
+            "::/0",
+            "fc00::/6",
+            "2001:db8::/32",
+            "192.168.1.10/24",
+            "::ffff:192.168.1.0/120",
+            "192.168.1.0",
+        ] {
+            let text = format!("[lan]\nlisten = [\"192.168.1.10\"]\nallow_from = [\"{prefix}\"]\n");
+            assert!(
+                matches!(
+                    load_text(&text),
+                    Err(ConfigError::InvalidLanAllowFrom { .. })
+                ),
+                "{prefix} must be refused"
+            );
+        }
+        for prefix in [
+            "10.0.0.0/8",
+            "172.16.0.0/12",
+            "192.168.0.0/16",
+            "100.64.0.0/10",
+            "169.254.0.0/16",
+            "fc00::/7",
+            "fe80::/10",
+            "192.168.1.7/32",
+        ] {
+            let text = format!("[lan]\nlisten = [\"192.168.1.10\"]\nallow_from = [\"{prefix}\"]\n");
+            assert!(load_text(&text).is_ok(), "{prefix} must load");
+        }
+    }
+
+    #[cfg(feature = "server")]
+    #[test]
+    fn lan_listen_needs_allow_from_and_limits_hold() {
+        assert!(matches!(
+            load_text("[lan]\nlisten = [\"192.168.1.10\"]\n"),
+            Err(ConfigError::LanListenWithoutAllowFrom)
+        ));
+        let listen: Vec<String> = (1..=super::MAX_LAN_LISTEN + 1)
+            .map(|i| format!("\"10.0.0.{i}\""))
+            .collect();
+        assert!(matches!(
+            load_text(&format!(
+                "[lan]\nlisten = [{}]\nallow_from = [\"10.0.0.0/8\"]\n",
+                listen.join(", ")
+            )),
+            Err(ConfigError::TooManyLanEntries {
+                field: "listen",
+                ..
+            })
+        ));
+        let allow: Vec<String> = (0..=super::MAX_LAN_ALLOW_FROM)
+            .map(|i| format!("\"10.{i}.0.0/16\""))
+            .collect();
+        assert!(matches!(
+            load_text(&format!(
+                "[lan]\nlisten = [\"10.0.0.1\"]\nallow_from = [{}]\n",
+                allow.join(", ")
+            )),
+            Err(ConfigError::TooManyLanEntries {
+                field: "allow_from",
+                ..
+            })
+        ));
+    }
+
+    #[cfg(feature = "server")]
+    #[test]
+    fn the_local_forwarder_may_not_be_our_own_lan_listener() {
+        let lan = "[lan]\nlisten = [\"192.168.1.10\"]\nallow_from = [\"192.168.1.0/24\"]\n";
+        assert!(matches!(
+            load_text(&format!(
+                "{lan}[local_forwarder]\nserver = \"192.168.1.10\"\n"
+            )),
+            Err(ConfigError::LocalForwarderIsLanListener)
+        ));
+        assert!(load_text(&format!(
+            "{lan}[local_forwarder]\nserver = \"192.168.1.10:5353\"\n"
+        ))
+        .is_ok());
+        assert!(load_text(&format!(
+            "{lan}[local_forwarder]\nserver = \"192.168.1.1\"\n"
+        ))
+        .is_ok());
+    }
+
+    #[cfg(not(feature = "server"))]
+    #[test]
+    fn the_desktop_build_refuses_a_lan_table() {
+        assert!(matches!(
+            load_text("[lan]\nlisten = [\"192.168.1.10\"]\nallow_from = [\"192.168.1.0/24\"]\n"),
+            Err(ConfigError::Toml(_))
         ));
     }
 

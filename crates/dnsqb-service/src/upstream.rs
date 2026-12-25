@@ -326,10 +326,9 @@ impl SinkholeNet {
     }
 
     /// Whether `ip` falls inside this prefix (only same-family addresses can
-    /// match). XOR then count leading equal bits — no shift, so there is no
-    /// `<< 32` / `<< 128` overflow path and nothing about `WIDTH - prefix` to
-    /// prove safe from the line (a panic on the query-serving path would be a
-    /// watchdog restart loop). Max `prefix` ⇒ exact-address match only.
+    /// match; [`crate::ip_prefix::net_contains`], panic-free — a panic on the
+    /// query-serving path would be a watchdog restart loop). Max `prefix` ⇒
+    /// exact-address match only.
     ///
     /// # Examples
     ///
@@ -346,15 +345,7 @@ impl SinkholeNet {
     /// ```
     #[must_use]
     pub fn contains(&self, ip: IpAddr) -> bool {
-        match (self.addr, ip) {
-            (IpAddr::V4(net), IpAddr::V4(ip)) => {
-                (ip.to_bits() ^ net.to_bits()).leading_zeros() >= u32::from(self.prefix)
-            }
-            (IpAddr::V6(net), IpAddr::V6(ip)) => {
-                (ip.to_bits() ^ net.to_bits()).leading_zeros() >= u32::from(self.prefix)
-            }
-            _ => false,
-        }
+        crate::ip_prefix::net_contains(self.addr, self.prefix, ip)
     }
 }
 

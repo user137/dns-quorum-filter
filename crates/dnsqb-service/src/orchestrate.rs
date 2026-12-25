@@ -729,6 +729,7 @@ fn build_persist_target(
         persist_cache: resolver_config.persist_cache,
         limits: resolver_config.limits,
         admin: resolver_config.admin,
+        lan: resolver_config.lan.clone(),
         rating_filter: resolver_config.rating_filter.clone(),
         paths: app_data.map(|dir| PersistPaths {
             config: dir.join("resolver_config.toml"),
