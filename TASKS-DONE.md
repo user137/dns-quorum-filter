@@ -9229,6 +9229,17 @@ TASKS.md); переклади 35 локалей — машинні, без на�
   (дві копії одного exe): `0.0.0.0:0` — без запиту, `0.0.0.0:31337` — запит. Виправлено на порт від ОС (`a2d2a83`;
   Windows і Linux рандомізують ефемерний порт — RFC 5452 §9.2). Повторно на release.yml 51461488461 (`032b2cc`): ті самі
   A/SRV/PTR через DoH (35–242 мс), запиту немає, нових правил «Query User» немає. Тестові правила-блоки з досліду видалено.
+- [x] T-305 батч 5b — автентифікація адміна (2026-12-25, гілка `t305-port53`, `cc043bc`, `9ea7512`, `bb8c425`,
+  `056990e`, `bd5e94d`, `30d4667`, `c767a54`, `a6ba71f`, `3edc2ba`): `admin_auth` (argon2id m=64 MiB t=3 p=4 за
+  семафором, PHC у `admin-auth` 0600, сесії SHA-256 у пам'яті, 15 хв / 8 год, ≤ 8, глобальна затримка після 5 невдач,
+  токен налаштування 10 хв); Unix-сокет `admin.sock` 0600 + `admin password set --password-stdin`/`admin setup-link`;
+  TLS-ключ поза Windows — `tls-key.pem` 0600 (DECISIONS 2026-12-25); окремий адмін-слухач `[admin] port` 8444,
+  DoH-порт сервера — лише `/dns-query` і `/health`; `admin_gate` (Host → Origin → Bearer, аудит без секретів, SSE
+  закривається з сесією). UI: `adminFetch`, модальний вхід, fetch-потік замість `EventSource`, попередження за 2 хв,
+  «Вийти», картка «Доступ», `edition` (schema 14), 36 ключів × 37 локалей (35 — субагенти `opus`). Firefox на
+  scratch: хибний пароль, вхід, потік, «Залишитися», зміна пароля, вихід; desktop без входу й з `EventSource`.
+  Advisor після зрізу 3: `config check` ловить спільний порт, 5xx setup-link → код 1. CodeQL: тестові паролі —
+  «used in tests» (41–47), алерт 48 закрито зміною тесту. Не зроблено: Windows Server без CLI-каналу (7b).
 - [x] T-305 батч 5 — серверний рантайм (2026-12-24, гілка `t305-port53`, `c76dbf2`, `9c173ef`, `af029a2`, `0407ecc`,
   `e2b79d3`, `d92212c`, `908b4ef`, `20d717f`): збірка під Linux (`keyring` лише Windows, `key_store` → `Unavailable`,
   `instance` через `File::try_lock`, `trust_store` → `Unsupported`), CI-джоб `linux`; фіча `server` (ніхто не вмикає):

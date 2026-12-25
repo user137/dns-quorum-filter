@@ -261,6 +261,22 @@
     </div>
   </section>
 
+  <section id="server">
+    <div class="wrap rail">
+      <h2>Coming later: the server edition</h2>
+      <div class="prose">
+        <p>A build for Linux servers is in progress and has not been released yet. It is the same filter without the tray icon: systemd starts and restarts it, and you manage it from the command line or from the same settings page, behind a password.</p>
+        <ol class="steps">
+          <li><div>Allow sending domains to the filtering providers: <code>dnsqb-service consent grant --data-dir &lt;dir&gt;</code> shows the same text as the settings page and asks you to type yes.</div></li>
+          <li><div>On the server, <code>dnsqb-service admin setup-link --data-dir &lt;dir&gt;</code> prints a one-time link (valid 10 minutes) and the certificate fingerprint.</div></li>
+          <li><div>From your own computer, open a tunnel: <code>ssh -L 8444:127.0.0.1:8444 &lt;server&gt;</code>, then open the link. Check that the certificate's SHA-256 matches the printed fingerprint before you trust it.</div></li>
+          <li><div>Choose a password of 15 to 128 characters; a long phrase is easiest to remember. Later, sign in at <code>https://127.0.0.1:8444/admin/ui</code> through the same tunnel.</div></li>
+        </ol>
+        <p>The settings page only listens on the server's own <code>127.0.0.1</code>; it is never reachable from the network. After 15 minutes without changes, or 8 hours in all, you sign in again. The service log records each change and each refused sign-in, never passwords or the domains looked up.</p>
+      </div>
+    </div>
+  </section>
+
   <section id="limits">
     <div class="wrap rail">
       <h2>Known limitations</h2>
