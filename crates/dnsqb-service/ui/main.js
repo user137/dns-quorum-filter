@@ -248,7 +248,17 @@ function forgetSession() {
   renderSessionControls();
 }
 
-let currentSession = loadSession();
+// A setup link sets a new password, which ends every session anyway: this
+// tab's is dropped so the first request asks for the setup form. (Not
+// `forgetSession()`: the header controls it renders do not exist yet.)
+let currentSession = setupToken ? null : loadSession();
+if (setupToken) {
+  try {
+    sessionStorage.removeItem(SESSION_STORAGE_KEY);
+  } catch (_err) {
+    // Nothing stored to remove.
+  }
+}
 
 function serverEdition() {
   return currentSession !== null || (lastStatus !== null && lastStatus.edition === "SERVER");
@@ -276,13 +286,17 @@ async function signInRequiredBody(response) {
   }
 }
 
-async function adminFetch(url, init = {}) {
+// `signInOnRefusal: false` returns a sign-in 401 instead of asking for a
+// sign-in (signing out of a session that already ended).
+async function adminFetch(url, init = {}, { signInOnRefusal = true } = {}) {
   const method = (init.method || "GET").toUpperCase();
-  // Loops only after a sign-in the user completed.
+  // Loops only after a sign-in the user completed, or once a newer session
+  // replaced the one a refused request carried.
   for (;;) {
     const headers = new Headers(init.headers || {});
-    if (currentSession) {
-      headers.set("Authorization", `Bearer ${currentSession.token}`);
+    const sent = currentSession ? currentSession.token : null;
+    if (sent) {
+      headers.set("Authorization", `Bearer ${sent}`);
     }
     const response = await fetch(url, { ...init, headers });
     if (response.status !== 401) {
@@ -298,7 +312,15 @@ async function adminFetch(url, init = {}) {
     if (!body) {
       return response;
     }
+    // A request sent before a sign-in or a password change comes back refused
+    // with the old token; the new session is still good.
+    if (currentSession && currentSession.token !== sent) {
+      continue;
+    }
     forgetSession();
+    if (!signInOnRefusal) {
+      return response;
+    }
     await signIn(body);
   }
 }
@@ -544,11 +566,11 @@ setInterval(renderSessionControls, 15000);
 signOutButton.addEventListener("click", async () => {
   signOutButton.disabled = true;
   try {
-    await adminFetch("/admin/logout", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
+    await adminFetch(
+      "/admin/logout",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
+      { signInOnRefusal: false },
+    );
   } catch (_err) {
     // Signed out here either way; the session ends on its own.
   }
