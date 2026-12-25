@@ -369,7 +369,13 @@ where
 {
     let method = req.method().clone();
     let path = req.uri().path().to_owned();
-    let (response, session) = gated(req, state, &gate).await?;
+    let (mut response, session) = gated(req, state, &gate).await?;
+    // Every answer here is the server's private state (the query log, the
+    // settings): none may stay in the admin's browser cache.
+    response
+        .headers_mut()
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-store"));
     if !is_read(&method) {
         // A known route's path only: an unknown one is caller-chosen text.
         let shown = if ROUTES
@@ -386,14 +392,22 @@ where
             || String::from("-"),
             |key| format!("session:{}", key.tag().as_str()),
         );
+        // A known write method only: an extension method is caller-chosen text.
+        let method = if [Method::POST, Method::PUT, Method::DELETE, Method::PATCH].contains(&method)
+        {
+            method.as_str()
+        } else {
+            "<other>"
+        };
         let status = response.status();
         let refused = matches!(
             status,
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS
         );
-        // Refusals share one throttle: a local account guessing passwords
-        // must not flood the journal.
-        if !refused {
+        // Refusals, and anything else a caller without a session can provoke
+        // (404, 405, 400), share one throttle: a local account must not be
+        // able to flood the journal. A sign-in that worked is not throttled.
+        if !refused && (session.is_some() || status.is_success()) {
             tracing::info!("admin {method} {shown} -> {} ({who})", status.as_u16());
         } else if let Some(suppressed) = gate.refusals.lock().admit(Instant::now()) {
             tracing::info!(
@@ -475,7 +489,9 @@ where
     }
 }
 
-/// A JSON write body, kept in a buffer wiped on drop: it holds a password.
+/// A JSON write body. The copy parsed here is wiped on drop; hyper's own
+/// buffers and serde's are not, so a password still passes through memory
+/// this code does not clear.
 async fn json_body<B, T>(req: Request<B>) -> Result<T, StatusCode>
 where
     B: Body<Data = Bytes> + Send + 'static,
@@ -1201,5 +1217,58 @@ mod tests {
         assert_eq!(status_of(logout, &gate).await, StatusCode::NO_CONTENT);
         // Signed out: the next frame (the next ping at the latest) ends it.
         assert!(body.frame().await.is_none());
+    }
+    // Any status a caller without a session can provoke shares the refusal
+    // throttle, so it cannot flood the journal.
+    #[tokio::test]
+    async fn sessionless_404_405_and_400_lines_go_through_the_throttle() {
+        for (method, uri) in [
+            (Method::POST, "/admin/shutdown"),
+            (Method::POST, "/admin/ui"),
+            (Method::POST, ADMIN_LOGIN_PATH),
+        ] {
+            let (_dir, gate) = gate();
+            let status = status_of(request(method, uri, &[("host", HOST)]), &gate).await;
+            assert!(status.is_client_error(), "{uri}: {status}");
+            assert_eq!(
+                gate.refusals.lock().admit(std::time::Instant::now()),
+                None,
+                "{uri} must have used the throttle"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn every_admin_answer_is_no_store() {
+        let (_dir, gate) = gate();
+        assert!(matches!(
+            gate.auth
+                .set_local(Zeroizing::new(PASSWORD.to_owned()), false)
+                .await,
+            crate::admin_auth::SetOutcome::Saved(None)
+        ));
+        let token = signed_in(&gate).await;
+        let bearer = format!("Bearer {token}");
+        for path in ["/admin/status", "/admin/log", "/admin/ui"] {
+            let req = request(
+                Method::GET,
+                path,
+                &[("host", HOST), ("authorization", bearer.as_str())],
+            );
+            let state = state_with(no_op_client());
+            let response = match serve_admin(req, state, Arc::clone(&gate)).await {
+                Ok(response) => response,
+                Err(never) => match never {},
+            };
+            assert_eq!(response.status(), StatusCode::OK, "{path}");
+            assert_eq!(
+                response
+                    .headers()
+                    .get(header::CACHE_CONTROL)
+                    .and_then(|v| v.to_str().ok()),
+                Some("no-store"),
+                "{path}"
+            );
+        }
     }
 }
