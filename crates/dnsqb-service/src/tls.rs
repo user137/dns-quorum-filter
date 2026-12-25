@@ -314,7 +314,7 @@ mod tests {
             panic!("key");
         };
         if let Err(err) = std::fs::write(
-            dir.path().join(key_store::TLS_KEY_FILE),
+            dir.path().join(crate::key_store::TLS_KEY_FILE),
             other.serialize_pem(),
         ) {
             panic!("write: {err}");
