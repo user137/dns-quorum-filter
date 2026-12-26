@@ -664,6 +664,10 @@ fn result_of<'a>(report: &'a serde_json::Value, name: &str) -> &'a str {
 #[tokio::test]
 async fn selftest_names_the_missing_consent_then_passes_the_local_checks() {
     let dir = tempdir();
+    // A temporary directory follows the umask (often 0755); selftest warns about that.
+    if let Err(err) = fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)) {
+        panic!("chmod: {err}");
+    }
     let cwd = tempdir();
     let port = free_port();
     write_config(dir.path(), port, "");
