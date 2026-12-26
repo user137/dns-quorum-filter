@@ -11,8 +11,14 @@ nothing, starts nothing, and leaves `resolv.conf`, systemd-resolved and the fire
 sudo systemctl start dnsqb-service          # creates /var/lib/dns-quorum-filter
 sudo dnsqb-service consent grant --data-dir /var/lib/dns-quorum-filter
 sudo dnsqb-service status --data-dir /var/lib/dns-quorum-filter
+sudo dnsqb-service selftest --data-dir /var/lib/dns-quorum-filter
 sudo systemctl enable dnsqb-service         # optional: start at boot
 ```
+
+`selftest` checks the settings files, the service, consent, the providers (one test query), port 53
+and, if your blocklist has an entry, that it is blocked; each failure comes with what to do. Exit 0:
+nothing failed; 1: a check failed; 2: the service does not answer. `--json` for monitoring. It does
+not check the firewall or queries from other machines.
 
 Until consent is given, every query gets SERVFAIL. Consent means each queried name is sent to the
 filtering providers; `consent show` prints the text, and `consent grant` shows it before asking.

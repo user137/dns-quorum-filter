@@ -1,7 +1,7 @@
 //! T-305 batch 5 — the server edition's commands next to `--supervised`:
 //! `config check`, `status [--json]`, `consent show|grant [--yes]|withdraw`,
-//! `admin password set --password-stdin [--if-unset]` (batch 5b). Only in a
-//! `server` build.
+//! `admin password set --password-stdin [--if-unset]` (batch 5b), `selftest
+//! [--json]` (T-310, [`crate::selftest`]). Only in a `server` build.
 //!
 //! Nothing here writes into the data directory itself: the commands talk to
 //! the running service — on Unix over its local admin socket, whose file
@@ -36,11 +36,11 @@ const PRIVACY_POLICY_URL: &str = "https://user137.github.io/dns-quorum-filter/pr
 
 /// How long a command waits for the service: a stopped-but-alive process
 /// still accepts TCP in the kernel and would otherwise hang the command.
-const SERVICE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const SERVICE_TIMEOUT: Duration = Duration::from_secs(10);
 
-const EXIT_NEGATIVE: u8 = 1;
-const EXIT_UNREACHABLE: u8 = 2;
-const EXIT_USAGE: u8 = 64;
+pub(crate) const EXIT_NEGATIVE: u8 = 1;
+pub(crate) const EXIT_UNREACHABLE: u8 = 2;
+pub(crate) const EXIT_USAGE: u8 = 64;
 
 /// A password on stdin longer than this is refused unread (the rule's limit
 /// is 128 characters, at most 512 bytes).
@@ -55,6 +55,11 @@ pub struct CliCommand {
 }
 
 impl CliCommand {
+    /// The data directory, when given.
+    pub(crate) fn data_dir(&self) -> Option<&Path> {
+        self.data_dir.as_deref()
+    }
+
     #[cfg(test)]
     pub(crate) fn new(data_dir: PathBuf, action: CliAction) -> Self {
         Self::with_socket(Some(data_dir), None, action)
@@ -97,6 +102,12 @@ pub enum CliAction {
     /// Print a one-time browser link that sets the password (Unix, over the
     /// admin socket).
     AdminSetupLink,
+    /// Check the installation and the running service; read-only, one
+    /// outgoing query (T-310). A report per check, as JSON with `json`.
+    Selftest {
+        /// Print the report as JSON.
+        json: bool,
+    },
     /// Set the browser password from stdin (Unix, over the admin socket).
     AdminPasswordSet {
         /// `--password-stdin` was given (the parser refuses it missing).
@@ -108,9 +119,12 @@ pub enum CliAction {
 
 /// Runs `command`; the process exit code.
 pub async fn run_cli(command: &CliCommand) -> ExitCode {
-    if let Some(dir) = command.data_dir.as_deref() {
-        if let Err(code) = check_data_dir(dir) {
-            return code;
+    // Selftest reports a missing directory as one of its checks.
+    if !matches!(command.action, CliAction::Selftest { .. }) {
+        if let Some(dir) = command.data_dir.as_deref() {
+            if let Err(code) = check_data_dir(dir) {
+                return code;
+            }
         }
     }
     match command.action {
@@ -124,6 +138,7 @@ pub async fn run_cli(command: &CliCommand) -> ExitCode {
         CliAction::ConsentWithdraw => consent_set(command, false, true).await,
         CliAction::AdminPasswordSet { if_unset, .. } => password_set(command, if_unset).await,
         CliAction::AdminSetupLink => setup_link(command).await,
+        CliAction::Selftest { json } => crate::selftest::run(command, json).await,
     }
 }
 
@@ -146,76 +161,117 @@ fn check_data_dir(dir: &Path) -> Result<(), ExitCode> {
     }
 }
 
-/// Whether `path` exists; an unreadable directory is not "absent".
-fn present(path: &Path) -> Result<bool, ExitCode> {
-    path.try_exists()
-        .map_err(|err| fail(EXIT_NEGATIVE, &format!("{}: {err}", path.display())))
+/// Why a command can't go on: its exit code and what to tell the user.
+/// `selftest` puts the text in its report; the other commands print it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Refusal {
+    pub(crate) code: u8,
+    pub(crate) text: String,
 }
 
-fn config_check(dir: &Path) -> ExitCode {
+impl Refusal {
+    fn new(code: u8, text: impl Into<String>) -> Self {
+        Self {
+            code,
+            text: text.into(),
+        }
+    }
+
+    fn report(self) -> ExitCode {
+        fail(self.code, &self.text)
+    }
+}
+
+/// Whether `path` exists; an unreadable directory is not "absent".
+fn present(path: &Path) -> Result<bool, Refusal> {
+    path.try_exists()
+        .map_err(|err| Refusal::new(EXIT_NEGATIVE, format!("{}: {err}", path.display())))
+}
+
+/// One line per settings file and whether it is usable.
+pub(crate) fn config_report(dir: &Path) -> Result<Vec<(String, bool)>, Refusal> {
     let config_path = dir.join("resolver_config.toml");
     let overrides_path = dir.join("overrides.toml");
-    let (config_present, overrides_present) =
-        match (present(&config_path), present(&overrides_path)) {
-            (Ok(config), Ok(overrides)) => (config, overrides),
-            (Err(code), _) | (_, Err(code)) => return code,
-        };
-    let mut code = ExitCode::SUCCESS;
+    let config_present = present(&config_path)?;
+    let overrides_present = present(&overrides_path)?;
+    let mut lines = Vec::with_capacity(2);
     if config_present {
         // The admin-port check runs where the server starts, not in `load`.
         match ResolverConfig::load(&config_path).and_then(|config| config.check_admin_port()) {
-            Ok(()) => say("resolver_config.toml: ok"),
-            Err(err) => {
-                say(&format!("resolver_config.toml: {err}"));
-                code = ExitCode::from(EXIT_NEGATIVE);
-            }
+            Ok(()) => lines.push((String::from("resolver_config.toml: ok"), true)),
+            Err(err) => lines.push((format!("resolver_config.toml: {err}"), false)),
         }
     } else {
-        say("resolver_config.toml: none, defaults apply");
+        lines.push((
+            String::from("resolver_config.toml: none, defaults apply"),
+            true,
+        ));
     }
     if overrides_present {
         match OverrideLists::load(&overrides_path) {
-            Ok((_, invalid)) if invalid.is_empty() => say("overrides.toml: ok"),
-            // The service skips these lines too; the count only, no domains.
-            Ok((_, invalid)) => say(&format!(
-                "overrides.toml: ok, {} invalid line(s) skipped",
-                invalid.len()
-            )),
-            Err(err) => {
-                say(&format!("overrides.toml: {err}"));
-                code = ExitCode::from(EXIT_NEGATIVE);
+            Ok((_, invalid)) if invalid.is_empty() => {
+                lines.push((String::from("overrides.toml: ok"), true));
             }
+            // The service skips these lines too; the count only, no domains.
+            Ok((_, invalid)) => lines.push((
+                format!(
+                    "overrides.toml: ok, {} invalid line(s) skipped",
+                    invalid.len()
+                ),
+                true,
+            )),
+            Err(err) => lines.push((format!("overrides.toml: {err}"), false)),
         }
     } else {
-        say("overrides.toml: none");
+        lines.push((String::from("overrides.toml: none"), true));
+    }
+    Ok(lines)
+}
+
+fn config_check(dir: &Path) -> ExitCode {
+    let lines = match config_report(dir) {
+        Ok(lines) => lines,
+        Err(refusal) => return refusal.report(),
+    };
+    let mut code = ExitCode::SUCCESS;
+    for (line, ok) in lines {
+        say(&line);
+        if !ok {
+            code = ExitCode::from(EXIT_NEGATIVE);
+        }
     }
     code
 }
 
 /// The running service's admin client, or the exit code saying why not.
+fn client(command: &CliCommand) -> Result<AdminClient, ExitCode> {
+    admin_channel(command).map_err(Refusal::report)
+}
+
+/// [`client`] without printing.
 /// Unix: the local admin socket; whether it opens is the OS's decision.
 #[cfg(unix)]
-fn client(command: &CliCommand) -> Result<AdminClient, ExitCode> {
+pub(crate) fn admin_channel(command: &CliCommand) -> Result<AdminClient, Refusal> {
     let socket = match (&command.admin_socket, &command.data_dir) {
         (Some(socket), _) => socket.clone(),
         (None, Some(dir)) => dir.join(crate::admin_socket::DEFAULT_SOCKET),
-        (None, None) => return Err(fail(EXIT_USAGE, "this command needs --data-dir")),
+        (None, None) => return Err(Refusal::new(EXIT_USAGE, "this command needs --data-dir")),
     };
     match std::fs::symlink_metadata(&socket) {
         Ok(_) => {}
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            return Err(fail(
+            return Err(Refusal::new(
                 EXIT_UNREACHABLE,
-                &format!(
+                format!(
                     "the service is not running (no admin socket at {})",
                     socket.display()
                 ),
             ))
         }
         Err(err) => {
-            return Err(fail(
+            return Err(Refusal::new(
                 EXIT_UNREACHABLE,
-                &format!(
+                format!(
                     "cannot reach {} ({err}); run as the service's account or root",
                     socket.display()
                 ),
@@ -223,9 +279,9 @@ fn client(command: &CliCommand) -> Result<AdminClient, ExitCode> {
         }
     }
     AdminClient::over_socket(&socket).map_err(|err| {
-        fail(
+        Refusal::new(
             EXIT_UNREACHABLE,
-            &format!("cannot build the admin client: {err}"),
+            format!("cannot build the admin client: {err}"),
         )
     })
 }
@@ -234,24 +290,24 @@ fn client(command: &CliCommand) -> Result<AdminClient, ExitCode> {
 /// `<data-dir>\admin-pipe`. That directory is for administrators and the
 /// service only, so an ordinary account stops here.
 #[cfg(windows)]
-fn client(command: &CliCommand) -> Result<AdminClient, ExitCode> {
+pub(crate) fn admin_channel(command: &CliCommand) -> Result<AdminClient, Refusal> {
     use crate::admin_pipe::{is_valid_name, PIPE_NAME_FILE};
     let Some(dir) = &command.data_dir else {
-        return Err(fail(EXIT_USAGE, "this command needs --data-dir"));
+        return Err(Refusal::new(EXIT_USAGE, "this command needs --data-dir"));
     };
     let file = dir.join(PIPE_NAME_FILE);
     let name = match std::fs::read_to_string(&file) {
         Ok(name) => name,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            return Err(fail(
+            return Err(Refusal::new(
                 EXIT_UNREACHABLE,
-                &format!("the service is not running (no {})", file.display()),
+                format!("the service is not running (no {})", file.display()),
             ))
         }
         Err(err) => {
-            return Err(fail(
+            return Err(Refusal::new(
                 EXIT_UNREACHABLE,
-                &format!(
+                format!(
                     "cannot read {} ({err}); run from an administrator prompt",
                     file.display()
                 ),
@@ -260,15 +316,15 @@ fn client(command: &CliCommand) -> Result<AdminClient, ExitCode> {
     };
     let name = name.trim();
     if !is_valid_name(name) {
-        return Err(fail(
+        return Err(Refusal::new(
             EXIT_UNREACHABLE,
-            &format!("{} does not name an admin pipe", file.display()),
+            format!("{} does not name an admin pipe", file.display()),
         ));
     }
     AdminClient::over_pipe(name, dir).map_err(|err| {
-        fail(
+        Refusal::new(
             EXIT_UNREACHABLE,
-            &format!("cannot build the admin client: {}", explain(&err)),
+            format!("cannot build the admin client: {}", explain(&err)),
         )
     })
 }
@@ -276,15 +332,15 @@ fn client(command: &CliCommand) -> Result<AdminClient, ExitCode> {
 /// Neither Unix nor Windows: no local admin channel; the service's TCP ports
 /// serve `DoH` and the signed-in browser admin only.
 #[cfg(not(any(unix, windows)))]
-fn client(_command: &CliCommand) -> Result<AdminClient, ExitCode> {
-    Err(fail(
+pub(crate) fn admin_channel(_command: &CliCommand) -> Result<AdminClient, Refusal> {
+    Err(Refusal::new(
         EXIT_UNREACHABLE,
         "no command-line admin channel on this platform",
     ))
 }
 
 /// `err`, plus the hint to change accounts when the OS refused the socket.
-fn explain(err: &AdminClientError) -> String {
+pub(crate) fn explain(err: &AdminClientError) -> String {
     let mut source: Option<&(dyn std::error::Error + 'static)> = Some(err);
     while let Some(current) = source {
         if current
@@ -303,13 +359,18 @@ fn explain(err: &AdminClientError) -> String {
 }
 
 async fn fetch_status(client: &AdminClient) -> Result<AdminStatusResponse, ExitCode> {
+    status_of(client).await.map_err(Refusal::report)
+}
+
+/// [`fetch_status`] without printing.
+pub(crate) async fn status_of(client: &AdminClient) -> Result<AdminStatusResponse, Refusal> {
     match tokio::time::timeout(SERVICE_TIMEOUT, client.status()).await {
         Ok(Ok(status)) => Ok(status),
-        Ok(Err(err)) => Err(fail(
+        Ok(Err(err)) => Err(Refusal::new(
             EXIT_UNREACHABLE,
-            &format!("the service does not answer: {}", explain(&err)),
+            format!("the service does not answer: {}", explain(&err)),
         )),
-        Err(_) => Err(fail(
+        Err(_) => Err(Refusal::new(
             EXIT_UNREACHABLE,
             "the service did not answer within 10 s",
         )),
@@ -636,7 +697,7 @@ fn ask_yes(text: &str) -> bool {
 }
 
 /// A DTO enum's wire spelling (`PROTECTED`, `GIVEN`, ...).
-fn wire_name<T: serde::Serialize>(value: &T) -> String {
+pub(crate) fn wire_name<T: serde::Serialize>(value: &T) -> String {
     match serde_json::to_value(value) {
         Ok(serde_json::Value::String(name)) => name,
         _ => String::from("?"),

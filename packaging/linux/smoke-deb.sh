@@ -59,6 +59,11 @@ wait_ready
 code=0
 "$cli" status --data-dir "$data" || code=$?
 [ "$code" -eq 1 ] || fail "status before consent: expected 1, got $code"
+code=0
+"$cli" selftest --data-dir "$data" > selftest.txt || code=$?
+cat selftest.txt
+[ "$code" -eq 1 ] || fail "selftest before consent: expected 1, got $code"
+grep -q '^\[FAIL\] consent ' selftest.txt || fail "selftest does not name the missing consent"
 "$cli" consent grant --yes --data-dir "$data" || fail "consent grant"
 code=0
 "$cli" status --data-dir "$data" || code=$?
@@ -101,6 +106,19 @@ if [ -n "$lan_ip" ]; then
     [ "$(answer "$lan_ip" "$blocked")" = 0.0.0.0 ] || fail "LAN: no answer to an allowed source"
     "$cli" status --data-dir "$data" | grep -q "LAN: $lan_ip:53" || fail "status does not show the LAN listener"
 fi
+
+step "selftest: port 53 and the blocklist answer"
+code=0
+"$cli" selftest --data-dir "$data" > selftest.txt || code=$?
+cat selftest.txt
+[ "$code" -eq 0 ] || fail "selftest: expected 0, got $code"
+for check in port_53 port_53_answers block doh_listener; do
+    grep -q "^\[ ok \] $check " selftest.txt || fail "selftest: $check is not ok"
+done
+grep -q "^\[FAIL\] filtering " selftest.txt && fail "selftest: filtering failed"
+grep -q "$blocked" selftest.txt && fail "selftest printed the blocklist entry"
+"$cli" selftest --json --data-dir "$data" | grep -q '"exit": 0' || fail "selftest --json: exit is not 0"
+rm -f selftest.txt
 
 step "no domain in the service log; nothing refused by the sandbox"
 journalctl -u dnsqb-service --no-pager | grep -q -e "$blocked" -e example.com && fail "a queried name is in the log"

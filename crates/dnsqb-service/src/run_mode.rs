@@ -158,6 +158,7 @@ fn split_command(
     let (action, used) = match (word(0), word(1)) {
         (Some("config"), Some("check")) => (CliAction::ConfigCheck, 2),
         (Some("status"), _) => (CliAction::Status { json: false }, 1),
+        (Some("selftest"), _) => (CliAction::Selftest { json: false }, 1),
         (Some("consent"), Some("show")) => (CliAction::ConsentShow, 2),
         (Some("consent"), Some("grant")) => (CliAction::ConsentGrant { yes: false }, 2),
         (Some("consent"), Some("withdraw")) => (CliAction::ConsentWithdraw, 2),
@@ -191,7 +192,9 @@ where
     while let Some(arg) = args.next() {
         if arg == "--json" {
             match &mut action {
-                Some(CliAction::Status { json }) if !*json => *json = true,
+                Some(CliAction::Status { json } | CliAction::Selftest { json }) if !*json => {
+                    *json = true;
+                }
                 _ => return Err(ArgsError::Unknown),
             }
         } else if arg == "--yes" {
@@ -255,7 +258,8 @@ where
         }
         // `config check` reads files; the rest only need the socket.
         let enough = data_dir.is_some()
-            || (admin_socket.is_some() && !matches!(action, CliAction::ConfigCheck));
+            || (admin_socket.is_some()
+                && !matches!(action, CliAction::ConfigCheck | CliAction::Selftest { .. }));
         if !enough {
             return Err(ArgsError::CommandNeedsDataDir);
         }
@@ -538,6 +542,36 @@ mod tests {
             );
         }
 
+        #[test]
+        fn selftest_takes_json_once_and_needs_an_absolute_data_dir() {
+            use crate::server_cli::{CliAction, CliCommand};
+            let dir = std::path::PathBuf::from(ABSOLUTE);
+            assert_eq!(
+                command(&["selftest", "--data-dir", ABSOLUTE]),
+                Ok(CliCommand::new(
+                    dir.clone(),
+                    CliAction::Selftest { json: false }
+                ))
+            );
+            assert_eq!(
+                command(&["selftest", "--json", "--data-dir", ABSOLUTE]),
+                Ok(CliCommand::new(dir, CliAction::Selftest { json: true }))
+            );
+            assert_eq!(command(&["selftest"]), Err(ArgsError::CommandNeedsDataDir));
+            assert_eq!(
+                command(&["selftest", "--json", "--json", "--data-dir", ABSOLUTE]),
+                Err(ArgsError::Unknown)
+            );
+            assert_eq!(
+                command(&["selftest", "--yes", "--data-dir", ABSOLUTE]),
+                Err(ArgsError::Unknown)
+            );
+            assert_eq!(
+                command(&["selftest", "--data-dir", "relative"]),
+                Err(ArgsError::RelativePath("--data-dir"))
+            );
+        }
+
         #[cfg(unix)]
         #[test]
         fn an_admin_socket_replaces_the_data_dir_for_service_commands_only() {
@@ -553,6 +587,10 @@ mod tests {
             );
             assert_eq!(
                 command(&["config", "check", "--admin-socket", socket]),
+                Err(ArgsError::CommandNeedsDataDir)
+            );
+            assert_eq!(
+                command(&["selftest", "--admin-socket", socket]),
                 Err(ArgsError::CommandNeedsDataDir)
             );
             assert_eq!(

@@ -21,6 +21,7 @@ $data = "$env:ProgramData\dns-quorum-filter"
 & $exe status --data-dir $data            # 1: running, consent not given yet
 & $exe consent grant --data-dir $data     # shows the text, asks for "yes"
 & $exe status --data-dir $data            # 0: protected
+& $exe selftest --data-dir $data          # each check, and what to do if one fails
 ```
 
 What the install does, in this order:

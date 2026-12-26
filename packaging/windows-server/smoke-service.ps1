@@ -161,6 +161,10 @@ Step 'admin pipe: status and consent from an administrator'
 $exe = Join-Path $InstallDir 'dnsqb-service.exe'
 & $exe status --data-dir $DataDir
 if ($LASTEXITCODE -ne 1) { Fail "status before consent exited $LASTEXITCODE, not 1 (not protected)" }
+$said = & $exe selftest --data-dir $DataDir | Out-String
+Write-Output $said
+if ($LASTEXITCODE -ne 1) { Fail "selftest before consent exited $LASTEXITCODE, not 1" }
+if ($said -notmatch '(?m)^\[FAIL\] consent ') { Fail 'selftest does not name the missing consent' }
 & $exe consent grant --yes --data-dir $DataDir
 if ($LASTEXITCODE -ne 0) { Fail "consent grant exited $LASTEXITCODE" }
 & $exe status --data-dir $DataDir
@@ -271,6 +275,18 @@ if ($lanIp) {
     $said = & $exe status --data-dir $DataDir | Out-String
     if ($said -notmatch [regex]::Escape("LAN: ${lanIp}:53")) { Fail 'status does not show the LAN listener' }
 }
+
+Step 'selftest: port 53 and the blocklist answer'
+$said = & $exe selftest --data-dir $DataDir | Out-String
+Write-Output $said
+if ($LASTEXITCODE -ne 0) { Fail "selftest exited $LASTEXITCODE, not 0" }
+foreach ($check in @('port_53', 'port_53_answers', 'block', 'doh_listener')) {
+    if ($said -notmatch "(?m)^\[ ok \] $check ") { Fail "selftest: $check is not ok" }
+}
+if ($said -match '(?m)^\[FAIL\] filtering ') { Fail 'selftest: filtering failed' }
+if ($said -match [regex]::Escape($Blocked)) { Fail 'selftest printed the blocklist entry' }
+$report = & $exe selftest --json --data-dir $DataDir | Out-String | ConvertFrom-Json
+if ($report.exit -ne 0) { Fail "selftest --json: exit $($report.exit)" }
 
 Step 'no queried name in the service log'
 $log = Get-Content -LiteralPath (Join-Path $DataDir 'logs\dnsqb-service.log') -Raw

@@ -184,6 +184,8 @@ mod reachability;
 mod refresh_schedule;
 mod run_mode;
 #[cfg(feature = "server")]
+mod selftest;
+#[cfg(feature = "server")]
 mod server_cli;
 
 mod startup_failure;

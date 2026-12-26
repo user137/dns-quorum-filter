@@ -632,3 +632,82 @@ async fn consent_then_filtering_then_restart_keeps_the_log() {
     assert!(is_empty_dir(home.path()), "HOME written to");
     assert!(is_empty_dir(cwd.path()), "working directory written to");
 }
+
+/// `selftest --json`: the named result of every check.
+fn selftest(dir: &Path, cwd: &Path) -> (Option<i32>, serde_json::Value) {
+    match Command::new(BIN)
+        .args(["selftest", "--json", "--data-dir"])
+        .arg(dir)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .output()
+    {
+        Ok(output) => (
+            output.status.code(),
+            serde_json::from_slice(&output.stdout).unwrap_or_default(),
+        ),
+        Err(err) => panic!("selftest: {err}"),
+    }
+}
+
+fn result_of<'a>(report: &'a serde_json::Value, name: &str) -> &'a str {
+    report["checks"]
+        .as_array()
+        .and_then(|checks| checks.iter().find(|check| check["name"] == name))
+        .and_then(|check| check["result"].as_str())
+        .unwrap_or("missing")
+}
+
+/// T-310: `selftest` before and after consent. Its one live query reaches
+/// the providers, so the `filtering` result depends on the runner's network
+/// and is only required to be there; the rest are answered locally.
+#[tokio::test]
+async fn selftest_names_the_missing_consent_then_passes_the_local_checks() {
+    let dir = tempdir();
+    let cwd = tempdir();
+    let port = free_port();
+    write_config(dir.path(), port, "");
+    if let Err(err) = fs::write(
+        dir.path().join("overrides.toml"),
+        "blocklist = [\"blocked.example\", \"*.wild.example\"]\n",
+    ) {
+        panic!("overrides: {err}");
+    }
+    let mut child = start(dir.path(), None);
+    assert!(
+        wait_healthy(dir.path(), port).await,
+        "no /health within 30 s"
+    );
+
+    let (code, report) = selftest(dir.path(), cwd.path());
+    assert_eq!(code, Some(1), "{report}");
+    assert_eq!(report["exit"], 1);
+    assert_eq!(result_of(&report, "consent"), "fail");
+    assert_eq!(result_of(&report, "filtering"), "skip");
+    assert_eq!(result_of(&report, "block"), "skip");
+
+    assert_eq!(
+        cli_code(&["consent", "grant", "--yes"], dir.path(), cwd.path()),
+        Some(0)
+    );
+    let (code, report) = selftest(dir.path(), cwd.path());
+    for (name, expected) in [
+        ("data_directory", "ok"),
+        ("configuration", "ok"),
+        ("service", "ok"),
+        ("consent", "ok"),
+        ("doh_listener", "ok"),
+        ("port_53", "skip"),
+        ("block", "ok"),
+        ("browser_sign_in", "info"),
+    ] {
+        assert_eq!(result_of(&report, name), expected, "{name}: {report}");
+    }
+    assert_ne!(result_of(&report, "filtering"), "missing", "{report}");
+    assert_eq!(report["exit"].as_i64(), code.map(i64::from));
+    // The blocklist entry is never printed.
+    assert!(!report.to_string().contains("blocked.example"), "{report}");
+
+    let status = sigterm(&mut child);
+    assert!(status.is_some_and(|status| status.success()), "{status:?}");
+}

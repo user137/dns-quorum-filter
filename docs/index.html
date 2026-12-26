@@ -275,6 +275,7 @@ sudo systemctl enable dnsqb-service   # optional: start at boot</code></pre>
         <p>To change settings, stop the service, edit <code>resolver_config.toml</code> in the data directory, and start it again; an example is in <code>/usr/share/doc/dnsqb-service/</code>. Removing the package keeps the data; <code>apt purge</code> deletes it.</p>
         <ol class="steps">
           <li><div>Allow sending domains to the filtering providers: <code>dnsqb-service consent grant --data-dir &lt;dir&gt;</code> shows the same text as the settings page and asks you to type yes.</div></li>
+          <li><div>Check the installation: <code>dnsqb-service selftest --data-dir &lt;dir&gt;</code> checks the settings, the service, consent, the providers (one test query), port 53 and blocking, and says what to do about each failure. It does not check the firewall or other machines on your network.</div></li>
           <li><div>On the server, <code>dnsqb-service admin setup-link --data-dir &lt;dir&gt;</code> prints a one-time link (valid 10 minutes) and the certificate fingerprint.</div></li>
           <li><div>From your own computer, open a tunnel: <code>ssh -L 8444:127.0.0.1:8444 &lt;server&gt;</code>, then open the link. Check that the certificate's SHA-256 matches the printed fingerprint before you trust it.</div></li>
           <li><div>Choose a password of 15 to 128 characters; a long phrase is easiest to remember. Later, sign in at <code>https://127.0.0.1:8444/admin/ui</code> through the same tunnel.</div></li>
@@ -296,7 +297,8 @@ Start-Service dnsqb-service
 $exe = "$env:ProgramFiles\DNS Quorum Filter Server\dnsqb-service.exe"
 $data = "$env:ProgramData\dns-quorum-filter"
 &amp; $exe consent grant --data-dir $data
-&amp; $exe status --data-dir $data</code></pre>
+&amp; $exe status --data-dir $data
+&amp; $exe selftest --data-dir $data</code></pre>
         </figure>
       </div>
     </div>

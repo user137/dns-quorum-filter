@@ -196,6 +196,10 @@ Server edition:
   dnsqb-service config check --data-dir <dir>
   dnsqb-service status [--json] --data-dir <dir>
       exit 0 protected, 1 not protected, 2 not answering
+  dnsqb-service selftest [--json] --data-dir <dir>
+      check the installation and the service: config, port 53, providers,
+      blocking; one test query goes out, so don't run it in a loop;
+      exit 0 no failure, 1 a check failed, 2 the service is not answering
   dnsqb-service consent show|grant [--yes]|withdraw --data-dir <dir>
       talks to the running service; grant asks for a typed yes unless --yes
   dnsqb-service admin setup-link --data-dir <dir>

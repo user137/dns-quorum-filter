@@ -275,6 +275,7 @@ sudo systemctl enable dnsqb-service   # за бажанням: запуск пі
         <p>Щоб змінити налаштування, зупиніть службу, відредагуйте <code>resolver_config.toml</code> у теці даних і запустіть її знову; приклад — у <code>/usr/share/doc/dnsqb-service/</code>. Видалення пакета лишає дані; <code>apt purge</code> їх стирає.</p>
         <ol class="steps">
           <li><div>Дозвольте надсилати домени провайдерам фільтрації: <code>dnsqb-service consent grant --data-dir &lt;тека&gt;</code> показує той самий текст, що сторінка налаштувань, і просить ввести yes.</div></li>
+          <li><div>Перевірте встановлення: <code>dnsqb-service selftest --data-dir &lt;тека&gt;</code> перевіряє налаштування, службу, згоду, провайдерів (один тестовий запит), порт 53 і блокування та для кожної проблеми каже, що робити. Брандмауер та інші пристрої мережі вона не перевіряє.</div></li>
           <li><div>На сервері <code>dnsqb-service admin setup-link --data-dir &lt;тека&gt;</code> друкує одноразове посилання (діє 10 хвилин) і відбиток сертифіката.</div></li>
           <li><div>Зі свого комп'ютера відкрийте тунель: <code>ssh -L 8444:127.0.0.1:8444 &lt;сервер&gt;</code>, потім відкрийте посилання. Перш ніж довіряти сертифікату, звірте його SHA-256 з надрукованим відбитком.</div></li>
           <li><div>Оберіть пароль від 15 до 128 символів; довгу фразу найлегше запам'ятати. Надалі входьте на <code>https://127.0.0.1:8444/admin/ui</code> через той самий тунель.</div></li>
@@ -296,7 +297,8 @@ Start-Service dnsqb-service
 $exe = "$env:ProgramFiles\DNS Quorum Filter Server\dnsqb-service.exe"
 $data = "$env:ProgramData\dns-quorum-filter"
 &amp; $exe consent grant --data-dir $data
-&amp; $exe status --data-dir $data</code></pre>
+&amp; $exe status --data-dir $data
+&amp; $exe selftest --data-dir $data</code></pre>
         </figure>
       </div>
     </div>

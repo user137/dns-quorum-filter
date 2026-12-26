@@ -162,7 +162,9 @@ TASKS-DONE.md, never here.
   `sessionStorage`: a new tab or a closed browser means signing in again. The sign-in wait after 5 failures is global: any local account can keep it at 60 s
   (the socket, the Windows admin pipe and the setup link are outside it). Linux is
   checked only in CI (no Linux VM yet, T-309). Consent can be given or withdrawn only while the service runs
-  (`consent grant` against a stopped one exits 2); no `selftest` yet (T-310).
+  (`consent grant` against a stopped one exits 2). `selftest` (T-310) checks neither the firewall nor queries from
+  other machines, names the holder of a taken port 53 only as advice (`ss`/`netstat`), takes the forwarder suffixes
+  from the file rather than the running service, and its test queries stay in the query log (and the cache).
   LAN (batch 6): only plain DNS is served on the network — no DoH or DoT there (the certificate names only
   `127.0.0.1`), and no `allow_from` default from the interfaces' own subnets (std can't list them): the operator
   writes it. The rate limit is per address (and per IPv6 /64) in hashed 4096-slot tables, so two sources may share

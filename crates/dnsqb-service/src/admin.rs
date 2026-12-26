@@ -2206,6 +2206,74 @@ impl AdminClient {
         response.json().await.map_err(AdminClientError::Request)
     }
 
+    /// One DNS message to `POST /dns-query` (RFC 8484) on the same pinned
+    /// connection; the raw response. T-310's `selftest` probes the filter
+    /// this way.
+    ///
+    /// # Errors
+    ///
+    /// [`AdminClientError::Request`] if the service isn't reachable or
+    /// answers non-2xx.
+    pub async fn dns_query(&self, wire: Vec<u8>) -> Result<Vec<u8>, AdminClientError> {
+        const DNS_MESSAGE: &str = "application/dns-message";
+        let response = self
+            .client
+            .post(format!("{}/dns-query", self.base_url))
+            .header(reqwest::header::CONTENT_TYPE, DNS_MESSAGE)
+            .header(reqwest::header::ACCEPT, DNS_MESSAGE)
+            .body(wire)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(AdminClientError::Request)?;
+        let body = response.bytes().await.map_err(AdminClientError::Request)?;
+        Ok(body.to_vec())
+    }
+
+    /// The live allowlist and blocklist (`GET /admin/overrides`).
+    ///
+    /// # Errors
+    ///
+    /// [`AdminClientError::Request`] if the service isn't reachable or the
+    /// body doesn't decode.
+    pub async fn overrides(&self) -> Result<OverrideListsResponse, AdminClientError> {
+        let response = self
+            .client
+            .get(format!("{}/admin/overrides", self.base_url))
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(AdminClientError::Request)?;
+        response.json().await.map_err(AdminClientError::Request)
+    }
+
+    /// The newest `limit` query-log entries whose domain contains
+    /// `domain_contains` (`GET /admin/log`).
+    ///
+    /// # Errors
+    ///
+    /// [`AdminClientError::Request`] if the service isn't reachable, refuses
+    /// the query, or the body doesn't decode.
+    pub async fn log_matching(
+        &self,
+        domain_contains: &str,
+        limit: u32,
+    ) -> Result<LogQueryResponse, AdminClientError> {
+        let needle: String =
+            url::form_urlencoded::byte_serialize(domain_contains.as_bytes()).collect();
+        let response = self
+            .client
+            .get(format!(
+                "{}/admin/log?domain_contains={needle}&limit={limit}",
+                self.base_url
+            ))
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(AdminClientError::Request)?;
+        response.json().await.map_err(AdminClientError::Request)
+    }
+
     /// Applies `update` to the live resolver (and persists it, if the
     /// service has a config file to persist to — see [`AdminStatusResponse::
     /// persisted`]).
