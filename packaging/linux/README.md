@@ -15,13 +15,23 @@ sudo systemctl enable dnsqb-service         # optional: start at boot
 ```
 
 Until consent is given, every query gets SERVFAIL. Consent means each queried name is sent to the
-filtering providers; the text is shown by `consent show`.
+filtering providers; `consent show` prints the text, and `consent grant` shows it before asking.
 
 ## Settings
 
 The service writes `/var/lib/dns-quorum-filter/resolver_config.toml` with the defaults on its
-first start. Stop the service, edit that file, start it again: a change made while it runs is
-written over by the next settings change. `resolver_config.example.toml` here shows the server
+first start. Stop the service, edit that file, check it, start it again: a change made while it
+runs is written over by the next settings change.
+
+```sh
+sudo systemctl stop dnsqb-service
+sudoedit /var/lib/dns-quorum-filter/resolver_config.toml
+sudo dnsqb-service config check --data-dir /var/lib/dns-quorum-filter
+sudo systemctl start dnsqb-service
+```
+
+systemd allows 5 starts in 10 minutes. After a failed start (a broken setting), fix the file, then
+`sudo systemctl reset-failed dnsqb-service` before starting again. `resolver_config.example.toml` here shows the server
 tables (`[admin]`, `[plain_dns]`, `[lan]`, `[local_forwarder]`).
 
 - DoH: `https://127.0.0.1:8443/dns-query`.
@@ -34,4 +44,5 @@ tables (`[admin]`, `[plain_dns]`, `[lan]`, `[local_forwarder]`).
 ## Removal
 
 `apt remove` / `dnf remove` stops and disables the service and keeps the data;
-`apt purge` deletes `/var/lib/private/dns-quorum-filter` too.
+`apt purge` deletes `/var/lib/private/dns-quorum-filter` too. After `dnf remove` (no purge on
+Fedora), delete the data yourself: `sudo rm -rf /var/lib/private/dns-quorum-filter`.

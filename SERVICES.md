@@ -107,8 +107,8 @@ dnsqb-service --supervised --data-dir /var/lib/dnsqb   # шлях лише аб�
   `/var/lib/private/…`, 0700), лише `CAP_NET_BIND_SERVICE`, `ProtectSystem=strict`, фільтр системних викликів,
   5 стартів за 10 хв, після `network-online.target`, ключі — `ImportCredential=dnsqb-*` (`/etc/credstore`, systemd ≥ 254).
   Перший запуск: `systemctl start` → `sudo dnsqb-service consent grant --data-dir /var/lib/dns-quorum-filter`;
-  налаштування — зупинити, правити `resolver_config.toml` у теці даних, запустити (тека з'являється лише після
-  першого старту). Оновлення перезапускає працюючу службу; `remove`/`dnf remove` — зупиняє, вимикає, лишає дані;
+  налаштування — зупинити, правити `resolver_config.toml` у теці даних, `config check`, запустити (тека з'являється
+  лише після першого старту); після збою старту — `systemctl reset-failed`, бо 5 стартів за 10 хв рахують і ручні. Оновлення перезапускає працюючу службу; `remove`/`dnf remove` — зупиняє, вимикає, лишає дані;
   `apt purge` — видаляє теку. Смоук `.deb` — `packaging/linux/smoke-deb.sh` (CI, обидві архітектури).
 - Команди (лише серверна збірка; `--data-dir`, а для команд до служби на Unix можна `--admin-socket` замість
   нього; тека має існувати — команда її не створює):

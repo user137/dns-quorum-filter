@@ -1,7 +1,7 @@
 #!/bin/sh
 # Smoke test of the .deb on a throwaway Debian/Ubuntu host with systemd
 # (T-305 batch 7a): CI runners now, the T-309 VMs later. Run as root:
-#   sudo packaging/linux/smoke-deb.sh dist/dnsqb-service_<version>_<arch>.deb
+#   sudo sh packaging/linux/smoke-deb.sh dist/dnsqb-service_<version>_<arch>.deb
 # Changes the host (installs, starts, purges the package): never run it on a
 # machine you keep.
 set -eu
@@ -12,6 +12,9 @@ blocked="blocked-by-smoke.test"
 
 fail() { echo "::error::$*" >&2; journalctl -u dnsqb-service --no-pager -n 50 >&2 || true; exit 1; }
 step() { echo "== $*"; }
+
+# The service's MainPID.
+main_pid() { systemctl show -p MainPID --value dnsqb-service; }
 
 # Waits up to 20 s for `systemctl is-active` to print $1.
 wait_state() {
@@ -47,6 +50,7 @@ systemctl is-enabled dnsqb-service > /dev/null 2>&1 && fail "the package enabled
 systemctl is-active dnsqb-service > /dev/null 2>&1 && fail "the package started the service"
 [ -x /usr/bin/dnsqb-service ] || fail "no binary"
 [ -f /usr/share/doc/dnsqb-service/resolver_config.example.toml ] || fail "no example config"
+systemd-analyze verify /usr/lib/systemd/system/dnsqb-service.service || fail "the unit does not verify"
 
 step "first start, consent"
 systemctl start dnsqb-service
@@ -87,9 +91,10 @@ step "plain DNS on 127.0.0.1:53, UDP and TCP"
 [ "$(answer 127.0.0.1 "$blocked")" = 0.0.0.0 ] || fail "UDP: the blocklisted name is not 0.0.0.0"
 [ "$(answer 127.0.0.1 "$blocked" +tcp)" = 0.0.0.0 ] || fail "TCP: the blocklisted name is not 0.0.0.0"
 [ "$(answer 127.0.0.1 localhost)" = 127.0.0.1 ] || fail "localhost is not 127.0.0.1"
-# The one live upstream query; a failure here is the network, not a gate.
-live=$(answer 127.0.0.1 example.com || true)
-[ -n "$live" ] || echo "::warning::example.com got no answer (network?)"
+[ "$(answer 127.0.0.1 "$blocked" +https -p 8443)" = 0.0.0.0 ] || fail "DoH: the blocklisted name is not 0.0.0.0"
+# The one live upstream query: TLS roots and outbound access inside the sandbox.
+answer 127.0.0.1 example.com | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' \
+    || fail "example.com got no address through the providers"
 curl -sfk -o /dev/null https://127.0.0.1:8443/health || fail "/health"
 if [ -n "$lan_ip" ]; then
     step "LAN listener on $lan_ip:53"
@@ -97,14 +102,16 @@ if [ -n "$lan_ip" ]; then
     "$cli" status --data-dir "$data" | grep -q "LAN: $lan_ip:53" || fail "status does not show the LAN listener"
 fi
 
-step "no domain in the service log"
+step "no domain in the service log; nothing refused by the sandbox"
 journalctl -u dnsqb-service --no-pager | grep -q -e "$blocked" -e example.com && fail "a queried name is in the log"
+journalctl -u dnsqb-service --no-pager | grep -qi "operation not permitted" && fail "the sandbox refused a call"
+journalctl -u dnsqb-service --no-pager -n 40
 
 step "kill -9: systemd restarts it"
-pid=$(systemctl show -p MainPID --value dnsqb-service)
+pid=$(main_pid)
 kill -9 "$pid"
 i=0
-while [ "$(systemctl show -p MainPID --value dnsqb-service)" = "$pid" ] \
+while [ "$(main_pid)" = "$pid" ] \
     || [ "$(systemctl is-active dnsqb-service || true)" != active ]; do
     i=$((i + 1))
     [ "$i" -le 40 ] || fail "not restarted after kill -9"
@@ -112,9 +119,12 @@ while [ "$(systemctl show -p MainPID --value dnsqb-service)" = "$pid" ] \
 done
 wait_ready
 
-step "upgrade in place keeps data and the running service"
+step "upgrade in place keeps data and restarts the running service"
+pid=$(main_pid)
 apt-get install -y -q --reinstall "./$deb"
 wait_state active
+[ "$(main_pid)" != "$pid" ] || fail "the upgrade did not restart the service"
+wait_ready
 grep -q 'domain_sharing_consent = "given"' "$config" || fail "upgrade lost the config"
 
 if [ -n "$lan_ip" ]; then
@@ -137,17 +147,32 @@ time.sleep(30)
         [ "$i" -le 20 ] || fail "the bind failure does not name the address"
         sleep 0.5
     done
+    [ "$(systemctl is-active dnsqb-service || true)" != active ] || fail "started although its LAN address is taken"
     kill "$holder"
     wait "$holder" 2> /dev/null || true
     systemctl stop dnsqb-service || true
     systemctl reset-failed dnsqb-service || true
 fi
 
-step "remove keeps the data, purge deletes it"
+step "a broken setting: the start fails, fixing it and reset-failed recover"
+systemctl stop dnsqb-service
+wait_state inactive
+cp "$config" "$config.good"
+echo 'no_such_setting = 1' >> "$config"
+"$cli" config check --data-dir "$data" > /dev/null 2>&1 && fail "config check accepted a broken file"
+for _ in 1 2 3 4 5 6; do systemctl start dnsqb-service 2> /dev/null || true; done
+[ "$(systemctl is-active dnsqb-service || true)" != active ] || fail "started with a broken file"
+mv "$config.good" "$config"
+"$cli" config check --data-dir "$data" > /dev/null || fail "config check rejects the restored file"
+systemctl reset-failed dnsqb-service
 systemctl start dnsqb-service
 wait_state active
+
+step "remove disables and stops it and keeps the data, purge deletes it"
+systemctl enable dnsqb-service
 apt-get remove -y -q dnsqb-service
 systemctl is-active dnsqb-service > /dev/null 2>&1 && fail "still running after remove"
+[ -e /etc/systemd/system/multi-user.target.wants/dnsqb-service.service ] && fail "still enabled after remove"
 [ -d /var/lib/private/dns-quorum-filter ] || fail "remove deleted the data"
 apt-get purge -y -q dnsqb-service
 [ -e /var/lib/private/dns-quorum-filter ] && fail "purge left the data"

@@ -1,7 +1,7 @@
 Package: dnsqb-service
 Version: @VERSION@
 Architecture: @ARCH@
-Maintainer: Pavlo Rybchenko <noreply@users.noreply.github.com>
+Maintainer: DNS Quorum Filter <user137@users.noreply.github.com>
 Depends: ca-certificates, systemd
 Section: net
 Priority: optional

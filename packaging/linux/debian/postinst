@@ -4,8 +4,11 @@ set -e
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
     if [ "$1" = "configure" ] && [ -n "$2" ]; then
-        # An upgrade: a running service gets the new binary.
-        systemctl try-restart dnsqb-service.service
+        # An upgrade: a running service gets the new binary. A refused
+        # restart (start limit, a broken setting) must not fail the upgrade.
+        systemctl reset-failed dnsqb-service.service 2> /dev/null || true
+        systemctl try-restart dnsqb-service.service \
+            || echo "dnsqb-service: restart failed; see journalctl -u dnsqb-service" >&2
     fi
 fi
 exit 0
