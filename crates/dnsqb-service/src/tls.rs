@@ -209,12 +209,13 @@ pub fn load_or_generate_server_config(dir: &Path) -> Result<ServerConfig, TlsErr
         tracing::warn!("legacy key.pem migration failed, will regenerate if needed: {err}");
     }
 
-    // Off Windows the key is an operator-visible file: one that cannot be read
+    // Where the key is an operator-visible file: one that cannot be read
     // or is not our format stops startup and is left alone, never silently
     // replaced along with the certificate it pins (DECISIONS.md 2026-12-25
     // accepts replacing a mismatched key only).
-    #[cfg(not(windows))]
-    key_store::load_tls_key(dir)?;
+    if key_store::tls_key_is_file() {
+        key_store::load_tls_key(dir)?;
+    }
     let existing_files_present = dir.join("cert.pem").exists()
         && key_store::load_tls_key(dir).is_ok_and(|stored| stored.is_some());
     let load_result = load_server_config_from_dir(dir);

@@ -182,13 +182,16 @@ pub(crate) fn write_cert_and_key(
     let cert_path = dir.join("cert.pem");
     let key_der = Zeroizing::new(signing_key.serialize_der());
     signing_key.zeroize();
-    // Off Windows the key file goes first: a failed key write then leaves the
-    // old pair intact, where a new `cert.pem` beside the old key would not.
-    #[cfg(not(windows))]
-    key_store::store_tls_key(dir, &key_der)?;
+    // A key file goes first: a failed key write then leaves the old pair
+    // intact, where a new `cert.pem` beside the old key would not.
+    let key_is_file = key_store::tls_key_is_file();
+    if key_is_file {
+        key_store::store_tls_key(dir, &key_der)?;
+    }
     fs::write(&cert_path, cert.pem()).map_err(CertError::Io)?;
-    #[cfg(windows)]
-    key_store::store_tls_key(dir, &key_der)?;
+    if !key_is_file {
+        key_store::store_tls_key(dir, &key_der)?;
+    }
 
     Ok(CertFiles { cert_path })
 }

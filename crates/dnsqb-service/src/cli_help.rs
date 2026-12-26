@@ -191,6 +191,8 @@ const SERVER_USAGE: &str = "\
 Server edition:
   dnsqb-service --supervised --data-dir <absolute path> [--admin-socket <path>]
       run under systemd or another supervisor; log to stderr, SIGTERM stops
+      Windows: add --windows-service when the service manager starts it (the
+      install script does); the log is then <dir>\\logs\\dnsqb-service.log
   dnsqb-service config check --data-dir <dir>
   dnsqb-service status [--json] --data-dir <dir>
       exit 0 protected, 1 not protected, 2 not answering

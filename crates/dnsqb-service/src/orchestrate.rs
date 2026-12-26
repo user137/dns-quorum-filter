@@ -139,7 +139,25 @@ fn load_tls_acceptor(app_data: Option<&Path>) -> TlsAcceptor {
 /// never call this. Returns after a clean shutdown; a failed start exits the
 /// process with a non-zero code.
 pub async fn run(mode: RunMode) {
+    run_with(mode, None).await;
+}
+
+/// What the Windows service manager adds to a supervised run (T-305 batch
+/// 7b): its stop request, which may come before the service is up, and the
+/// "it is up" report once the listeners are bound.
+pub(crate) struct ServiceHooks {
+    pub(crate) stop: Arc<tokio::sync::Notify>,
+    pub(crate) ready: Box<dyn FnOnce() + Send>,
+}
+
+pub(crate) async fn run_with(mode: RunMode, hooks: Option<ServiceHooks>) {
     let supervised = matches!(mode, RunMode::Supervised(_));
+    // T-305 batch 7b: before any key is read.
+    #[cfg(all(windows, feature = "server"))]
+    if supervised {
+        crate::key_store::use_server_files();
+    }
+    let (stop, ready) = hooks.map(|hooks| (hooks.stop, hooks.ready)).unzip();
     let app_data = resolve_data_dir(&mode);
 
     // T-92: take the single-instance lock *before* `load_or_generate_server_config`
@@ -283,7 +301,7 @@ pub async fn run(mode: RunMode) {
     let port = resolver_config.port;
     tracing::info!("dns-quorum-filter listening on https://127.0.0.1:{port}/dns-query");
 
-    spawn_mode_tasks(supervised, &state, app_data.as_deref());
+    spawn_mode_tasks(supervised, stop, &state, app_data.as_deref());
     spawn_admin_socket(&mode, &state, admin.as_ref());
     // T-305 batch 3b: plain DNS starts where DoH does, after the flag
     // watchers are spawned, not before them. A failed bind is a status
@@ -293,6 +311,10 @@ pub async fn run(mode: RunMode) {
     drop(state.apply_plain_dns(resolver_config.plain_dns.enabled));
     serve_lan_listeners(&state, lan);
 
+    // Every listener is bound by now: a start that was going to fail has.
+    if let Some(ready) = ready {
+        ready();
+    }
     serve_listeners(listener, admin, acceptor, state, resolver_config.limits).await;
     await_final_flushes(persisters, FINAL_FLUSH_LIMIT).await;
 }
@@ -574,6 +596,17 @@ fn resolve_data_dir(mode: &RunMode) -> Option<PathBuf> {
             init_logging("dnsqb-service", app_data.as_deref());
             app_data
         }
+        RunMode::Supervised(options) if options.windows_service() => {
+            // A Windows service has no stderr: the log goes to a file in the
+            // data directory, which must exist first. Unlogged failure here
+            // is still visible: SCM records the service as stopped.
+            let dir = options.data_dir();
+            if create_private_dir(dir).is_err() {
+                std::process::exit(1);
+            }
+            init_logging("dnsqb-service", Some(dir));
+            Some(dir.to_path_buf())
+        }
         RunMode::Supervised(options) => {
             crate::logging::init_stderr();
             let dir = options.data_dir();
@@ -639,10 +672,19 @@ fn warn_if_shared(dir: &Path) {
 /// poll): the supervisor restarts the process, and SIGTERM/SIGINT end it.
 fn spawn_mode_tasks(
     supervised: bool,
+    service_stop: Option<Arc<tokio::sync::Notify>>,
     state: &Arc<AppState<ReqwestDohClient>>,
     app_data: Option<&Path>,
 ) {
-    if supervised {
+    if let Some(stop) = service_stop {
+        // `notify_one` keeps a stop that came before this task waits.
+        let state = Arc::clone(state);
+        tokio::spawn(async move {
+            stop.notified().await;
+            tracing::info!("the service manager asked to stop - shutting down");
+            state.request_shutdown();
+        });
+    } else if supervised {
         spawn_shutdown_on_signal(state);
     } else {
         spawn_watchdog_tasks(app_data);

@@ -20,7 +20,7 @@ required-features = ["server"]
 # T-305 batch 5: the server edition's supervised mode (`--supervised
 # --data-dir`), SIGTERM handling and a console-subsystem release binary. No
 # workspace crate and no release workflow turns it on: the MSIX never has it.
-server = ["tokio/signal", "dep:argon2"]
+server = ["tokio/signal", "dep:argon2", "dep:dnsqb-winsvc"]
 
 [dependencies]
 # T-305 batch 5b: the server edition's browser password (argon2id, RFC 9106).
@@ -70,6 +70,8 @@ zeroize = "1.9.0"
 # elsewhere `key_store` reports `Unavailable` and persistence stays off.
 keyring = { version = "4.2", default-features = false, features = ["v1"] }
 winreg = "0.55.0"
+# T-305 batch 7b: the server edition as a Windows service (SCM); `unsafe` stays in that crate.
+dnsqb-winsvc = { path = "../dnsqb-winsvc", version = "0.9.0", optional = true }
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }

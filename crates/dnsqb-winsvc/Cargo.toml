@@ -1,0 +1,13 @@
+[package]
+name = "dnsqb-winsvc"
+version = "0.9.0"
+edition.workspace = true
+license.workspace = true
+description = "The Windows service (SCM) wrapper of the dnsqb-service server edition."
+publish = false
+
+# T-305 batch 7b: `windows_service::define_windows_service!` expands an
+# `unsafe` block into the crate that calls it. It lives here, alone, so
+# `dnsqb-service` keeps `#![forbid(unsafe_code)]`.
+[target.'cfg(windows)'.dependencies]
+windows-service = "0.8.1"

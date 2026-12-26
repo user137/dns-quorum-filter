@@ -27,6 +27,7 @@ pub enum RunMode {
 pub struct SupervisedOptions {
     data_dir: PathBuf,
     admin_socket: Option<PathBuf>,
+    windows_service: bool,
 }
 
 impl SupervisedOptions {
@@ -44,6 +45,13 @@ impl SupervisedOptions {
         self.admin_socket
             .clone()
             .unwrap_or_else(|| self.data_dir.join("admin.sock"))
+    }
+
+    /// Started by the Windows service manager (`--windows-service`, T-305
+    /// batch 7b): SCM's stop instead of Ctrl+C, a log file instead of stderr.
+    #[must_use]
+    pub fn windows_service(&self) -> bool {
+        self.windows_service
     }
 }
 
@@ -77,6 +85,12 @@ pub enum ArgsError {
     /// `--admin-socket` where there are no Unix sockets.
     #[error("--admin-socket is only available on Unix")]
     UnixOnly,
+    /// `--windows-service` off Windows.
+    #[error("{0} is only available on Windows")]
+    WindowsOnly(&'static str),
+    /// `--windows-service` without `--supervised --data-dir`.
+    #[error("--windows-service goes with --supervised --data-dir <absolute path>")]
+    WindowsServiceNeedsSupervised,
     /// `--data-dir` or `--admin-socket` with no value.
     #[error("{0} needs a path")]
     MissingPath(&'static str),
@@ -96,6 +110,8 @@ const SUPERVISED: &str = "--supervised";
 const DATA_DIR: &str = "--data-dir";
 #[cfg(feature = "server")]
 const ADMIN_SOCKET: &str = "--admin-socket";
+#[cfg(feature = "server")]
+const WINDOWS_SERVICE: &str = "--windows-service";
 
 /// What `args` (without the program name) ask for. `--help` is handled
 /// before this, by `cli_help`.
@@ -170,6 +186,7 @@ where
     let mut supervised = false;
     let mut data_dir: Option<PathBuf> = None;
     let mut admin_socket: Option<PathBuf> = None;
+    let mut windows_service = false;
     let mut args = rest.iter().cloned();
     while let Some(arg) = args.next() {
         if arg == "--json" {
@@ -206,6 +223,14 @@ where
                 return Err(ArgsError::Repeated(DATA_DIR));
             }
             data_dir = Some(absolute_value(DATA_DIR, args.next())?);
+        } else if arg == WINDOWS_SERVICE && action.is_none() {
+            if !cfg!(windows) {
+                return Err(ArgsError::WindowsOnly(WINDOWS_SERVICE));
+            }
+            if windows_service {
+                return Err(ArgsError::Repeated(WINDOWS_SERVICE));
+            }
+            windows_service = true;
         } else if arg == ADMIN_SOCKET {
             if !cfg!(unix) {
                 return Err(ArgsError::UnixOnly);
@@ -241,10 +266,12 @@ where
         )));
     }
     match (supervised, data_dir) {
+        (false, None) if windows_service => Err(ArgsError::WindowsServiceNeedsSupervised),
         (false, None) if admin_socket.is_none() => Ok(Invocation::Run(RunMode::Desktop)),
         (true, Some(data_dir)) => Ok(Invocation::Run(RunMode::Supervised(SupervisedOptions {
             data_dir,
             admin_socket,
+            windows_service,
         }))),
         _ => Err(ArgsError::SupervisedNeedsDataDir),
     }
@@ -314,6 +341,49 @@ mod tests {
         const ABSOLUTE: &str = r"C:\ProgramData\dnsqb";
         #[cfg(not(windows))]
         const ABSOLUTE: &str = "/var/lib/dnsqb";
+
+        // T-305 batch 7b: SCM starts the service with `--windows-service`;
+        // anywhere else, or without the supervised mode, it is refused.
+        #[test]
+        fn windows_service_only_with_the_supervised_mode_on_windows() {
+            let args = ["--supervised", "--data-dir", ABSOLUTE, "--windows-service"];
+            #[cfg(windows)]
+            {
+                let Ok(RunMode::Supervised(options)) = parse(&args) else {
+                    panic!("{args:?}");
+                };
+                assert!(options.windows_service());
+                let Ok(RunMode::Supervised(options)) =
+                    parse(&["--supervised", "--data-dir", ABSOLUTE])
+                else {
+                    panic!("plain supervised");
+                };
+                assert!(!options.windows_service());
+                assert_eq!(
+                    parse(&["--windows-service"]),
+                    Err(ArgsError::WindowsServiceNeedsSupervised)
+                );
+                assert_eq!(
+                    parse(&[
+                        "--windows-service",
+                        "--supervised",
+                        "--data-dir",
+                        ABSOLUTE,
+                        "--windows-service"
+                    ]),
+                    Err(ArgsError::Repeated("--windows-service"))
+                );
+                assert_eq!(
+                    parse(&["status", "--data-dir", ABSOLUTE, "--windows-service"]),
+                    Err(ArgsError::Unknown)
+                );
+            }
+            #[cfg(not(windows))]
+            assert_eq!(
+                parse(&args),
+                Err(ArgsError::WindowsOnly("--windows-service"))
+            );
+        }
 
         #[test]
         fn supervised_with_an_absolute_data_dir() {

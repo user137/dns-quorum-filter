@@ -52,6 +52,44 @@ use zeroize::Zeroizing;
 #[cfg(windows)]
 const KEY_STORE_SERVICE: &str = "dns-quorum-filter";
 
+/// T-305 batch 7b: the server edition on Windows keeps its secrets as Linux
+/// does (the TLS key a file in the data directory, the other keys only from
+/// a credential), never in Credential Manager. The service runs as a virtual
+/// account whose credential store an administrator can't see or clear, so
+/// removing the data directory must remove every secret. Set once, at the
+/// start of a supervised run, before any key is read.
+#[cfg(all(windows, feature = "server"))]
+static SERVER_FILES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Switches this process to the server edition's file-backed secrets.
+#[cfg(all(windows, feature = "server"))]
+pub(crate) fn use_server_files() {
+    SERVER_FILES.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[cfg(all(windows, feature = "server"))]
+fn server_files() -> bool {
+    SERVER_FILES.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The TLS key is the file `tls-key.pem` (off Windows, and the server
+/// edition on Windows), not a credential-store entry: an operator-visible
+/// file is never silently replaced, and goes to disk before `cert.pem`.
+pub(crate) fn tls_key_is_file() -> bool {
+    #[cfg(all(windows, feature = "server"))]
+    {
+        server_files()
+    }
+    #[cfg(all(windows, not(feature = "server")))]
+    {
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
+}
+
 /// Serializes every test that touches the real OS credential store, across all
 /// modules (`key_store`, `geoip_credentials`, `dispatch`, `tls`). The Windows
 /// Credential Manager backend is not safe for concurrent add/read/delete from
@@ -121,34 +159,35 @@ pub enum KeyStoreError {
     #[cfg(windows)]
     #[error("OS credential store error: {0}")]
     Backend(#[from] keyring::Error),
-    /// No OS secret store on this platform (T-305 batch 5): a key can only
-    /// be read from a systemd credential ([`load_secret`]), never stored.
-    #[cfg(not(windows))]
+    /// No secret store for this edition here (T-305 batch 5; the server
+    /// edition on Windows, batch 7b): a key can only be read from a systemd
+    /// credential ([`load_secret`]), never stored.
+    #[cfg(any(not(windows), feature = "server"))]
     #[error(
-        "no OS secret store on this platform; supply the key as a systemd credential \
-         (LoadCredential=, see SERVICES.md)"
+        "no secret store for the server edition here; on Linux supply the key as a systemd \
+         credential (LoadCredential=, see SERVICES.md)"
     )]
     Unavailable,
     /// A systemd credential file exists but can't be read.
-    #[cfg(any(not(windows), test))]
+    #[cfg(any(not(windows), test, feature = "server"))]
     #[error("cannot read the systemd credential: {0}")]
     Credential(#[source] std::io::Error),
     /// A systemd credential larger than any secret this crate keeps.
-    #[cfg(any(not(windows), test))]
+    #[cfg(any(not(windows), test, feature = "server"))]
     #[error("the systemd credential is larger than {MAX_CREDENTIAL_BYTES} bytes")]
     CredentialTooLarge,
     /// The TLS key file (`tls-key.pem`, off Windows) can't be read or
     /// written.
-    #[cfg(any(not(windows), test))]
+    #[cfg(any(not(windows), test, feature = "server"))]
     #[error("cannot read or write the TLS key file: {0}")]
     KeyFile(#[source] std::io::Error),
     /// The TLS key file is not one PKCS#8 PEM private key of at most
     /// 16 KiB. Payload-free: the file holds key material.
-    #[cfg(any(not(windows), test))]
+    #[cfg(any(not(windows), test, feature = "server"))]
     #[error("the TLS key file is not a PKCS#8 private key")]
     KeyFileInvalid,
     /// A delete of a secret that comes from a systemd credential.
-    #[cfg(any(not(windows), test))]
+    #[cfg(any(not(windows), test, feature = "server"))]
     #[error("the secret is a systemd credential; remove it from the service unit instead")]
     CredentialReadOnly,
     /// The OS RNG failed while generating a new persistence key
@@ -183,11 +222,11 @@ pub(crate) fn tls_key_entry(app_data_dir: &Path) -> String {
 /// The TLS key's file in the data directory off Windows (T-305 batch 5b,
 /// DECISIONS.md 2026-12-25): there is no OS secret store, and a per-run key
 /// would change the certificate an operator pinned on every restart.
-#[cfg(any(not(windows), test))]
+#[cfg(any(not(windows), test, feature = "server"))]
 pub(crate) const TLS_KEY_FILE: &str = "tls-key.pem";
 
 /// A P-256 PKCS#8 key is ~240 bytes of PEM.
-#[cfg(any(not(windows), test))]
+#[cfg(any(not(windows), test, feature = "server"))]
 const MAX_TLS_KEY_FILE_BYTES: u64 = 16 * 1024;
 
 /// The TLS private key (PKCS#8 DER) of the install at `app_data_dir`, or
@@ -201,9 +240,17 @@ const MAX_TLS_KEY_FILE_BYTES: u64 = 16 * 1024;
 pub(crate) fn load_tls_key(
     app_data_dir: &Path,
 ) -> Result<Option<Zeroizing<Vec<u8>>>, KeyStoreError> {
-    #[cfg(windows)]
+    #[cfg(all(windows, not(feature = "server")))]
     {
         load_secret(&tls_key_entry(app_data_dir))
+    }
+    #[cfg(all(windows, feature = "server"))]
+    {
+        if server_files() {
+            read_tls_key_file(&app_data_dir.join(TLS_KEY_FILE))
+        } else {
+            load_secret(&tls_key_entry(app_data_dir))
+        }
     }
     #[cfg(not(windows))]
     {
@@ -218,9 +265,17 @@ pub(crate) fn load_tls_key(
 ///
 /// A store failure ([`store_secret`]); off Windows a failed write.
 pub(crate) fn store_tls_key(app_data_dir: &Path, pkcs8_der: &[u8]) -> Result<(), KeyStoreError> {
-    #[cfg(windows)]
+    #[cfg(all(windows, not(feature = "server")))]
     {
         store_secret(&tls_key_entry(app_data_dir), pkcs8_der)
+    }
+    #[cfg(all(windows, feature = "server"))]
+    {
+        if server_files() {
+            write_tls_key_file(&app_data_dir.join(TLS_KEY_FILE), pkcs8_der)
+        } else {
+            store_secret(&tls_key_entry(app_data_dir), pkcs8_der)
+        }
     }
     #[cfg(not(windows))]
     {
@@ -231,7 +286,7 @@ pub(crate) fn store_tls_key(app_data_dir: &Path, pkcs8_der: &[u8]) -> Result<(),
 /// Reads a key file written by [`write_tls_key_file`]. Missing is `Ok(None)`.
 /// Readable by other accounts is a warning, not a refusal: refusing would
 /// replace the certificate an operator trusts, and the mode is theirs to fix.
-#[cfg(any(not(windows), test))]
+#[cfg(any(not(windows), test, feature = "server"))]
 fn read_tls_key_file(path: &Path) -> Result<Option<Zeroizing<Vec<u8>>>, KeyStoreError> {
     use rustls::pki_types::pem::PemObject;
     use rustls::pki_types::PrivateKeyDer;
@@ -274,7 +329,7 @@ fn read_tls_key_file(path: &Path) -> Result<Option<Zeroizing<Vec<u8>>>, KeyStore
 
 /// Writes `pkcs8_der` as a `PRIVATE KEY` PEM, owner-only
 /// ([`crate::paths::write_private_atomic`]).
-#[cfg(any(not(windows), test))]
+#[cfg(any(not(windows), test, feature = "server"))]
 fn write_tls_key_file(path: &Path, pkcs8_der: &[u8]) -> Result<(), KeyStoreError> {
     use base64::Engine as _;
     // Sized up front so neither buffer reallocates and leaves an unwiped copy.
@@ -421,6 +476,10 @@ fn load_or_create_symmetric_key(
 /// credentials JSON blob is ~60).
 #[cfg(windows)]
 pub(crate) fn store_secret(entry: &str, bytes: &[u8]) -> Result<(), KeyStoreError> {
+    #[cfg(feature = "server")]
+    if server_files() {
+        return Err(KeyStoreError::Unavailable);
+    }
     Entry::new(KEY_STORE_SERVICE, entry)?.set_secret(bytes)?;
     Ok(())
 }
@@ -443,6 +502,10 @@ pub(crate) fn store_secret(_entry: &str, _bytes: &[u8]) -> Result<(), KeyStoreEr
 /// missing entry.
 #[cfg(windows)]
 pub(crate) fn load_secret(entry: &str) -> Result<Option<Zeroizing<Vec<u8>>>, KeyStoreError> {
+    #[cfg(feature = "server")]
+    if server_files() {
+        return load_credential(entry);
+    }
     match Entry::new(KEY_STORE_SERVICE, entry)?.get_secret() {
         Ok(bytes) => Ok(Some(Zeroizing::new(bytes))),
         Err(keyring::Error::NoEntry) => Ok(None),
@@ -460,6 +523,10 @@ pub(crate) fn load_secret(entry: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Key
 /// missing entry.
 #[cfg(windows)]
 pub(crate) fn delete_secret(entry: &str) -> Result<(), KeyStoreError> {
+    #[cfg(feature = "server")]
+    if server_files() {
+        return delete_named_credential(entry);
+    }
     match Entry::new(KEY_STORE_SERVICE, entry)?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(err) => Err(err.into()),
@@ -479,6 +546,11 @@ pub(crate) fn delete_secret(entry: &str) -> Result<(), KeyStoreError> {
 /// an unreadable file; [`KeyStoreError::CredentialTooLarge`].
 #[cfg(not(windows))]
 pub(crate) fn load_secret(entry: &str) -> Result<Option<Zeroizing<Vec<u8>>>, KeyStoreError> {
+    load_credential(entry)
+}
+
+#[cfg(any(not(windows), feature = "server"))]
+fn load_credential(entry: &str) -> Result<Option<Zeroizing<Vec<u8>>>, KeyStoreError> {
     let Some(name) = credential_name(entry) else {
         return Ok(None);
     };
@@ -490,13 +562,13 @@ pub(crate) fn load_secret(entry: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Key
 
 /// The largest credential read: the 32-byte keys and the `MaxMind` JSON blob
 /// (~60 bytes) fit many times over.
-#[cfg(any(not(windows), test))]
+#[cfg(any(not(windows), test, feature = "server"))]
 const MAX_CREDENTIAL_BYTES: u64 = 4096;
 
 /// The systemd credential name for a key-store entry, by its kind (the part
 /// of [`entry_name`] before `:`). The TLS key has none: it is a file,
 /// `tls-key.pem`.
-#[cfg(any(not(windows), test))]
+#[cfg(any(not(windows), test, feature = "server"))]
 fn credential_name(entry: &str) -> Option<&'static str> {
     match entry.split_once(':')?.0 {
         "persistence-key" => Some("dnsqb-persistence-key"),
@@ -508,7 +580,7 @@ fn credential_name(entry: &str) -> Option<&'static str> {
 
 /// Reads `dir/name`, at most [`MAX_CREDENTIAL_BYTES`]. A missing file is
 /// `Ok(None)`.
-#[cfg(any(not(windows), test))]
+#[cfg(any(not(windows), test, feature = "server"))]
 fn read_credential(dir: &Path, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, KeyStoreError> {
     use std::io::Read;
     if !dir.is_absolute() {
@@ -545,11 +617,16 @@ fn read_credential(dir: &Path, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>,
 /// errors of [`load_secret`].
 #[cfg(not(windows))]
 pub(crate) fn delete_secret(entry: &str) -> Result<(), KeyStoreError> {
+    delete_named_credential(entry)
+}
+
+#[cfg(any(not(windows), feature = "server"))]
+fn delete_named_credential(entry: &str) -> Result<(), KeyStoreError> {
     let dir = std::env::var_os("CREDENTIALS_DIRECTORY");
     delete_credential(dir.as_deref().map(Path::new), entry)
 }
 
-#[cfg(any(not(windows), test))]
+#[cfg(any(not(windows), test, feature = "server"))]
 fn delete_credential(dir: Option<&Path>, entry: &str) -> Result<(), KeyStoreError> {
     let (Some(dir), Some(name)) = (dir, credential_name(entry)) else {
         return Ok(());

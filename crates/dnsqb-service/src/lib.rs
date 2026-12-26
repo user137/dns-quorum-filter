@@ -191,6 +191,8 @@ mod topn_updater;
 mod trust_store;
 mod upstream;
 mod watchdog;
+#[cfg(all(windows, feature = "server"))]
+mod windows_service;
 mod wire;
 mod zone_removal_persist;
 
@@ -264,6 +266,8 @@ pub use watchdog::state::{
     WatchdogStateFile, WatchdogTarget, STATE_FILE_NAME, STATE_SCHEMA_VERSION,
     WATCHDOG_STATE_STALE_AFTER,
 };
+#[cfg(all(windows, feature = "server"))]
+pub use windows_service::run_windows_service;
 pub use wire::{
     attach_edns, decode_wire_message, encode_wire_message, formerr_for_undecodable,
     forward_response, precheck_query, precheck_raw, upstream_query, QueryPrecheck, RawPrecheck,
