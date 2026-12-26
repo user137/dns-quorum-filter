@@ -117,6 +117,44 @@ jobs:
       - run: cargo test -p dnsqb-service --test admin_client --locked
       - run: cargo test -p dnsqb-service --doc --locked
 
+  # T-305 batch 7a: the Linux package's binary — the server edition, static
+  # musl, both architectures, on native runners (no cross toolchain).
+  linux-package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET: ${{ matrix.arch }}-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: musl-${{ matrix.arch }}
+      - name: musl toolchain
+        run: |
+          command -v rustup || { echo "::error::rustup is not on this runner image"; exit 1; }
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends musl-tools
+          rustup target add "$TARGET"
+      - run: cargo build --release --locked -p dnsqb-service --features server --target "$TARGET"
+      - name: the binary is static and runs
+        run: |
+          bin="target/$TARGET/release/dnsqb-service"
+          file "$bin"
+          file "$bin" | grep -Eq 'static(-pie)? linked' || { echo "::error::not a static binary"; exit 1; }
+          "$bin" --help > /dev/null
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dnsqb-service-${{ env.TARGET }}
+          path: target/${{ env.TARGET }}/release/dnsqb-service
+          if-no-files-found: error
+
   conformance:
     runs-on: windows-latest
     steps:
