@@ -30,7 +30,9 @@ sudo dnsqb-service config check --data-dir /var/lib/dns-quorum-filter
 sudo systemctl start dnsqb-service
 ```
 
-systemd allows 5 starts in 10 minutes. After a failed start (a broken setting), fix the file, then
+Edit the file in place (`sudoedit`, or `>>`): a file root creates or moves into that directory stays
+root's, and the service then can't read it. To start from the example, copy its lines into the
+existing file. systemd allows 5 starts in 10 minutes. After a failed start (a broken setting), fix the file, then
 `sudo systemctl reset-failed dnsqb-service` before starting again. `resolver_config.example.toml` here shows the server
 tables (`[admin]`, `[plain_dns]`, `[lan]`, `[local_forwarder]`).
 

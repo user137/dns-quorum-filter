@@ -157,12 +157,15 @@ fi
 step "a broken setting: the start fails, fixing it and reset-failed recover"
 systemctl stop dnsqb-service
 wait_state inactive
-cp "$config" "$config.good"
+good=$(mktemp)
+cp "$config" "$good"
 echo 'no_such_setting = 1' >> "$config"
 "$cli" config check --data-dir "$data" > /dev/null 2>&1 && fail "config check accepted a broken file"
 for _ in 1 2 3 4 5 6; do systemctl start dnsqb-service 2> /dev/null || true; done
 [ "$(systemctl is-active dnsqb-service || true)" != active ] || fail "started with a broken file"
-mv "$config.good" "$config"
+# Written back in place: a file root creates there stays root's, and the service can't read it.
+cat "$good" > "$config"
+rm "$good"
 "$cli" config check --data-dir "$data" > /dev/null || fail "config check rejects the restored file"
 systemctl reset-failed dnsqb-service
 systemctl start dnsqb-service
