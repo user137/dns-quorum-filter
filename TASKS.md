@@ -1194,8 +1194,10 @@ pipeline-wiring, частина 2 admin-route/DTO/status-view, частина 3 
   `--data-dir`, сигнали, ключі, CLI `config check`/`status`/`consent` ✔ у гілці; згода при зупиненій службі й
   `selftest` (T-310) — далі); 5b автентифікація адміна ✔ (гілка; CLI за ідентичністю ОС,
   браузер — пароль застосунку, одноразове посилання); 6 LAN-слухач з ACL ✔ (гілка; лише звичайний DNS); 7a пакети
-  Linux (unit: `After=network-online.target` — фатальний bind LAN-адреси до появи мережі з'їсть бюджет
-  перезапусків); 7b Windows Server.
+  Linux ✔ (гілка; `.deb`/`.rpm` — лише артефакти CI, публікація — T-313); 7b Windows Server.
+- [ ] T-313 — **Заведено 2026-12-26, батч 7a T-305.** Публікація Linux-пакетів: `release.yml` (`.deb`/`.rpm` x86_64 і
+  aarch64 у релізі, `SHA256SUMS`, SLSA provenance), repro-джоб на Linux, пізніше підписані apt/rpm-репозиторії й
+  OCI-образ.
 - [ ] T-312 — **Заведено 2026-12-25, батч 6 T-305.** DoH (і DoT) для клієнтів LAN у серверній редакції: сертифікат
   із SAN LAN-адрес (зараз лише `127.0.0.1`), той самий ACL і ліміт на `accept` до TLS, EDNS Padding (RFC 8467)
   у відповідях.

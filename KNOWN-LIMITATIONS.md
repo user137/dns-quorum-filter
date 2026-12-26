@@ -174,6 +174,11 @@ TASKS-DONE.md, never here.
   running table back — `/admin/reset` warns, an edit without a reset doesn't (the same holds for `[admin]` and
   `[limits]`). The `/admin/ui` port-53 card describes only the loopback listener; the LAN listeners show in
   `status` only.
+  Linux package (batch 7a): only CI artifacts — not in a release, unsigned, no apt/rpm repository (T-313). The
+  admin socket sits in the 0700 data directory, so the CLI needs `sudo` (no `dnsqb-admin` group). Keys come in
+  through `ImportCredential=`, which needs systemd 254 (older: no keys, persistence refused with a reason). The
+  data directory exists only after the first start, and the settings file is edited with the service stopped.
+  The `.rpm` is installed in a Fedora container, never started under systemd there (live Fedora: T-309).
 - **Bootstrap addresses are hard-coded (T-305 batch 3a)** — with the plain-DNS listener on, the
   baseline hosts are reached only at `PINNED_BASELINE`'s addresses (from the providers' docs,
   2026-11-28); a retired address is lost silently until `examples/bootstrap_probe` (release

@@ -100,6 +100,16 @@ dnsqb-service --supervised --data-dir /var/lib/dnsqb   # шлях лише аб�
   працюють, режим bootstrap увімкнено незалежно від `[plain_dns]`. `status` друкує адреси, `allow_from` і
   лічильники відкинутих запитів (`plain_dns.lan` у DTO). `/admin/reset` не змінює LAN-слухачів: змінений `[lan]` —
   попередження в журналі; `[local_forwarder] server`, що вказує на працюючий LAN-слухач, не застосовується.
+- **Linux-пакет (батч 7a, ще не випущено — лише артефакти CI).** `.deb`/`.rpm` (x86_64, aarch64; статичний musl,
+  `packaging/linux/`): `/usr/bin/dnsqb-service`, unit `dnsqb-service.service`, приклад конфігу й README у
+  `/usr/share/doc/dnsqb-service/`. Встановлення нічого не вмикає й не запускає, не чіпає `resolv.conf`,
+  systemd-resolved, firewall. Unit: `DynamicUser`, тека даних `/var/lib/dns-quorum-filter` (насправді
+  `/var/lib/private/…`, 0700), лише `CAP_NET_BIND_SERVICE`, `ProtectSystem=strict`, фільтр системних викликів,
+  5 стартів за 10 хв, після `network-online.target`, ключі — `ImportCredential=dnsqb-*` (`/etc/credstore`, systemd ≥ 254).
+  Перший запуск: `systemctl start` → `sudo dnsqb-service consent grant --data-dir /var/lib/dns-quorum-filter`;
+  налаштування — зупинити, правити `resolver_config.toml` у теці даних, запустити (тека з'являється лише після
+  першого старту). Оновлення перезапускає працюючу службу; `remove`/`dnf remove` — зупиняє, вимикає, лишає дані;
+  `apt purge` — видаляє теку. Смоук `.deb` — `packaging/linux/smoke-deb.sh` (CI, обидві архітектури).
 - Команди (лише серверна збірка; `--data-dir`, а для команд до служби на Unix можна `--admin-socket` замість
   нього; тека має існувати — команда її не створює):
   `config check` (ті самі завантажувачі, що на старті, лише читання; немає файлу — типові значення),

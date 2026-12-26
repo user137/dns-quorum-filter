@@ -141,6 +141,9 @@ crates/
   dnsqb-watcher/   # watchdog: взаємний heartbeat, автовідновлення, ідемпотентний запуск (Фаза 3)
 ```
 
+`packaging/` — MSIX для Windows; `packaging/linux/` — `.deb`/`.rpm` серверної редакції під systemd (T-305, ще не
+випущено, лише артефакти CI; SERVICES.md).
+
 ## Встановлення (MSIX)
 
 Кожен реліз (сторінка [Releases](https://github.com/user137/dns-quorum-filter/releases)) несе

@@ -9229,6 +9229,18 @@ TASKS.md); переклади 35 локалей — машинні, без на�
   (дві копії одного exe): `0.0.0.0:0` — без запиту, `0.0.0.0:31337` — запит. Виправлено на порт від ОС (`a2d2a83`;
   Windows і Linux рандомізують ефемерний порт — RFC 5452 §9.2). Повторно на release.yml 51461488461 (`032b2cc`): ті самі
   A/SRV/PTR через DoH (35–242 мс), запиту немає, нових правил «Query User» немає. Тестові правила-блоки з досліду видалено.
+- [x] T-305 батч 7a — Linux-пакети (2026-12-26, гілка `t305-port53`; перед ним `7536504` на `main` — yanked serde,
+  pin-project-lite, async-executor, rustix 1.1.6 за `cargo audit`/`cargo deny` у CI): статичний musl x86_64 і aarch64
+  на нативних раннерах (без cargo-zigbuild/cross/nfpm), `.deb` через `dpkg-deb`, `.rpm` через `rpmbuild` у Fedora 45
+  (за digest), `packaging/linux/` — unit (`DynamicUser`, лише `CAP_NET_BIND_SERVICE`, фільтр викликів; оцінка
+  `systemd-analyze security` 1.5), скрипти без автозапуску, `purge` видаляє дані. CI-смоук `smoke-deb.sh` на обох
+  архітектурах: встановлення, згода (status 1 → 0), порт 53 UDP/TCP, LAN-слухач на адресі раннера, `/health`, без
+  доменів у журналі, `kill -9`, перевстановлення, зайнята LAN-адреса → збій старту з адресою, remove/purge; `.rpm`
+  — встановлення в контейнері. Advisor до старту: окремий `cargo deny` для musl без трея, `ca-certificates`,
+  `--root-owner-group`, `StartLimit*` у `[Unit]`, порядок start → згода → stop → правка. CI знайшов: aarch64 пише
+  «statically linked», нестабільні тести `lan_gate` (колізія слотів раз на ~4096 прогонів — тепер адреси з інших
+  слотів), образ Fedora без документації. rpmlint: статичний і не stripped бінарник, без man і `%changelog`
+  (прийнято). Публікація в релізі — T-313; живий Fedora/Ubuntu — T-309.
 - [x] T-305 батч 6 — LAN-слухач (2026-12-25, гілка `t305-port53`, `7bb7d6a`, `b158bdc` і виправлення після рев'ю
   advisor): `[lan] listen`/`allow_from` (лише серверна збірка; desktop відкидає таблицю), спільний `ip_prefix` із
   T-175, `lan_gate` (ACL → кошик адреси + IPv6 /64 → ≤ 4 TCP з адреси, ≤ 16 з /64) перед усім іншим у циклах `plain_dns`; прив'язка під

@@ -266,7 +266,13 @@
       <h2>Coming later: the server edition</h2>
       <div class="prose">
         <p>A build for Linux servers is in progress and has not been released yet. It is the same filter without the tray icon: systemd starts and restarts it, and you manage it from the command line or from the same settings page, behind a password.</p>
-        <p>Run these commands on the server while the service is running, as root or as the service account: the admin socket is readable by them only.</p>
+        <p>The Linux package (<code>.deb</code> or <code>.rpm</code>, for x86_64 and ARM64) installs the service and starts nothing. Start it once, then run these commands on the server while it runs, as root: the admin socket is readable by root and the service only. The data directory is <code>/var/lib/dns-quorum-filter</code>.</p>
+        <figure class="code">
+          <figcaption>Shell</figcaption>
+          <pre><code>sudo systemctl start dnsqb-service
+sudo systemctl enable dnsqb-service   # optional: start at boot</code></pre>
+        </figure>
+        <p>To change settings, stop the service, edit <code>resolver_config.toml</code> in the data directory, and start it again; an example is in <code>/usr/share/doc/dnsqb-service/</code>. Removing the package keeps the data; <code>apt purge</code> deletes it.</p>
         <ol class="steps">
           <li><div>Allow sending domains to the filtering providers: <code>dnsqb-service consent grant --data-dir &lt;dir&gt;</code> shows the same text as the settings page and asks you to type yes.</div></li>
           <li><div>On the server, <code>dnsqb-service admin setup-link --data-dir &lt;dir&gt;</code> prints a one-time link (valid 10 minutes) and the certificate fingerprint.</div></li>

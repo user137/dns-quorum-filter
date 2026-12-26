@@ -23,7 +23,7 @@ hardening — watchdog, MSIX packaging) closed 2026-09-06 (`v0.3.0`, no longer `
 architectural seam it needs).
 
 **In progress:** T-305 (opt-in port-53 listener + server edition) — batches 0–3a on `main`,
-3b–3c, 4 (local-name forwarder), 5 (server runtime, `server` feature), 5b (admin sign-in) and 6 (LAN listener) on branch `t305-port53`
+3b–3c, 4 (local-name forwarder), 5 (server runtime, `server` feature), 5b (admin sign-in), 6 (LAN listener) and 7a (Linux `.deb`/`.rpm`, `packaging/linux/`) on branch `t305-port53`
 (merges after the 1.0.0 build); remaining batches in TASKS.md.
 
 Full batch-by-batch history (rationale, advisor catches, commit hashes, verification notes) lives
