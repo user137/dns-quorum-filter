@@ -167,35 +167,55 @@ if (Test-Present $InstallDir) {
     Assert-TrustedDirectory $InstallDir
 }
 
+# The start type as sc.exe spells it; delayed-auto is a separate value.
+function Get-ScStartType {
+    $key = Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName"
+    $delayed = $null -ne $key.PSObject.Properties['DelayedAutostart'] -and $key.DelayedAutostart -eq 1
+    switch ($key.Start) {
+        2 { if ($delayed) { 'delayed-auto' } else { 'auto' } }
+        4 { 'disabled' }
+        default { 'demand' }
+    }
+}
+
 $existing = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 $startType = 'demand'
+$previousStartType = $null
 if ($null -ne $existing) {
-    if ($existing.StartType -eq 'Automatic') { $startType = 'auto' }
+    $previousStartType = Get-ScStartType
+    if ($previousStartType -eq 'disabled') {
+        Write-Output "$ServiceName was disabled; it gets a manual start."
+    } else {
+        $startType = $previousStartType
+    }
     # Disabled first: in a restart-on-failure loop the service shows
     # `Stopped` between attempts, and the service manager would start it
     # again while the binary is being replaced.
     Invoke-Sc @('config', $ServiceName, 'start=', 'disabled') | Out-Null
-    Write-Output "Stopping $ServiceName to replace its binary..."
-    Stop-ServiceProcess
 }
 
-if (-not (Test-Present $DataDir)) {
-    # The access list is set in the same call that creates the directory.
-    # If someone else created it after the check above, the call keeps their
-    # directory as it is, and the check below refuses it.
-    [IO.Directory]::CreateDirectory($DataDir, $security) | Out-Null
-}
-Assert-DataDirectory $security
-
-if (-not (Test-Present $InstallDir)) {
-    # Inherits %ProgramFiles%' access list: only administrators can write.
-    New-Item -ItemType Directory -Path $InstallDir | Out-Null
-}
-Copy-Item -LiteralPath $source -Destination $InstalledBinary -Force
-
-$binPath = "`"$InstalledBinary`" --supervised --data-dir `"$DataDir`" --windows-service"
 $created = $false
 try {
+    if ($null -ne $existing) {
+        Write-Output "Stopping $ServiceName to replace its binary..."
+        Stop-ServiceProcess
+    }
+
+    if (-not (Test-Present $DataDir)) {
+        # The access list is set in the same call that creates the directory.
+        # If someone else created it after the check above, the call keeps their
+        # directory as it is, and the check below refuses it.
+        [IO.Directory]::CreateDirectory($DataDir, $security) | Out-Null
+    }
+    Assert-DataDirectory $security
+
+    if (-not (Test-Present $InstallDir)) {
+        # Inherits %ProgramFiles%' access list: only administrators can write.
+        New-Item -ItemType Directory -Path $InstallDir | Out-Null
+    }
+    Copy-Item -LiteralPath $source -Destination $InstalledBinary -Force
+
+    $binPath = "`"$InstalledBinary`" --supervised --data-dir `"$DataDir`" --windows-service"
     if ($null -eq $existing) {
         # Disabled until it runs as its own account: New-Service registers
         # LocalSystem.
@@ -224,9 +244,14 @@ try {
     # Last: only now may the service start.
     Invoke-Sc @('config', $ServiceName, 'start=', $startType) | Out-Null
 } catch {
+    # Not left behind half-configured, nor disabled.
     if ($created) {
-        # Not left behind half-configured.
-        & $Sc delete $ServiceName 2>&1 | Out-Null
+        $undo = & $Sc delete $ServiceName 2>&1
+    } elseif ($null -ne $previousStartType) {
+        $undo = & $Sc config $ServiceName start= $previousStartType 2>&1
+    }
+    if (($created -or $null -ne $previousStartType) -and $LASTEXITCODE -ne 0) {
+        Write-Warning "Could not undo the change to ${ServiceName}: $undo"
     }
     throw
 }

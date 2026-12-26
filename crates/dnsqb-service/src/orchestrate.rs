@@ -599,9 +599,12 @@ fn resolve_data_dir(mode: &RunMode) -> Option<PathBuf> {
             // A Windows service has no stderr: the log goes to a file in the
             // data directory. That directory comes only from the installer,
             // which sets its access list: one created here would inherit
-            // %ProgramData%'s, readable by every user, and a missing one may
-            // already have been re-created by someone else. Unlogged failure
-            // here is still visible: SCM records an unexpected termination.
+            // %ProgramData%'s, readable by every user. This checks only that
+            // it exists and is no link, not its owner or access list (that
+            // needs Win32 calls): a plain directory someone else made after an
+            // administrator deleted ours is still used (KNOWN-LIMITATIONS.md).
+            // Unlogged failure here is still visible: SCM records an
+            // unexpected termination.
             let dir = options.data_dir();
             if !is_plain_existing_dir(dir) {
                 std::process::exit(1);

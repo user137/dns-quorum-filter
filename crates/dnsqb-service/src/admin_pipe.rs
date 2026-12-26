@@ -133,6 +133,8 @@ pub(crate) async fn serve<C>(
     // Any local account can open the pipe for reading, so what it can cause
     // is never one log line per open.
     let mut warnings = WarnThrottle::default();
+    // Its own: a flood of reader-only opens must not hide this one.
+    let mut instance_errors = WarnThrottle::default();
     let mut server = first;
     loop {
         // The select only picks; handling happens after it, so the watch
@@ -149,7 +151,7 @@ pub(crate) async fn serve<C>(
             match next_instance(&pipe.name) {
                 Ok(next) => break next,
                 Err(err) => {
-                    if let Some(suppressed) = warnings.admit(std::time::Instant::now()) {
+                    if let Some(suppressed) = instance_errors.admit(std::time::Instant::now()) {
                         tracing::error!(
                             "admin pipe: cannot create the next instance ({err}); retrying \
                              ({suppressed} similar suppressed)"

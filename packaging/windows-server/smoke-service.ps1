@@ -315,6 +315,24 @@ if ((Get-FileHash -LiteralPath (Join-Path $DataDir 'tls-key.pem')).Hash -ne $key
 Stop-Service -Name $ServiceName
 Wait-ServiceStatus 'Stopped'
 
+Step 'a failed reinstall keeps the start type'
+Get-ScText @('config', $ServiceName, 'start=', 'auto') | Out-Null
+$lockedCopy = Join-Path $env:TEMP ('dqf-locked-' + [Guid]::NewGuid().ToString('N') + '.exe')
+Copy-Item -LiteralPath $BinaryPath -Destination $lockedCopy
+# Nobody else may read it, so the install's copy step fails.
+$lock = [IO.File]::Open($lockedCopy, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+$failed = $false
+try { & (Join-Path $here 'install-service.ps1') -BinaryPath $lockedCopy } catch {
+    $failed = $true
+    Write-Output "failed as expected: $($_.Exception.Message)"
+} finally { $lock.Dispose() }
+Remove-Item -LiteralPath $lockedCopy
+if (-not $failed) { Fail 'reinstall from an unreadable binary succeeded' }
+if ((Get-ScText @('qc', $ServiceName)) -notmatch 'START_TYPE\s*:\s*2\s+AUTO_START') { Fail 'a failed reinstall lost the automatic start' }
+& (Join-Path $here 'install-service.ps1') -BinaryPath $BinaryPath
+if ((Get-ScText @('qc', $ServiceName)) -notmatch 'START_TYPE\s*:\s*2\s+AUTO_START') { Fail 'a reinstall lost the automatic start' }
+Get-ScText @('config', $ServiceName, 'start=', 'demand') | Out-Null
+
 Step 'a broken setting: restarted, then it stays stopped'
 $good = Get-Content -LiteralPath $config -Raw
 $attemptsBefore = ([regex]::Matches((Get-Content -LiteralPath (Join-Path $DataDir 'logs\dnsqb-service.log') -Raw),
@@ -369,6 +387,22 @@ Step 'uninstall keeps the data'
 if ($null -ne (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) { Fail 'service still there' }
 if (Test-Path -LiteralPath $InstallDir) { Fail 'install directory still there' }
 if (-not (Test-Path -LiteralPath (Join-Path $DataDir 'tls-key.pem'))) { Fail 'data removed without -Purge' }
+
+Step 'a data directory with another owner is refused'
+# The access list stays exact: only the owner tells a planted directory apart.
+$Icacls = Join-Path ([Environment]::SystemDirectory) 'icacls.exe'
+$out = & $Icacls $DataDir /setowner '*S-1-5-32-545' 2>&1
+if ($LASTEXITCODE -ne 0) { Fail "icacls /setowner failed: $out" }
+Assert-InstallRefused 'a data directory owned by Users'
+$refused = $false
+try { & (Join-Path $here 'uninstall-service.ps1') -Purge } catch {
+    $refused = $true
+    Write-Output "purge refused as expected: $($_.Exception.Message)"
+}
+if (-not $refused) { Fail 'purge accepted a data directory owned by Users' }
+if (-not (Test-Path -LiteralPath (Join-Path $DataDir 'tls-key.pem'))) { Fail 'purge deleted from a directory it refused' }
+$out = & $Icacls $DataDir /setowner '*S-1-5-32-544' 2>&1
+if ($LASTEXITCODE -ne 0) { Fail "icacls /setowner failed: $out" }
 
 Step 'purge removes links without following them'
 # The service account may modify the data directory, so it could leave a link.
