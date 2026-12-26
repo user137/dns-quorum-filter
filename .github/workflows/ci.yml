@@ -178,7 +178,8 @@ jobs:
                 --define "_srcdir /src/packaging/linux" packaging/linux/rpm/dnsqb-service.spec
               cp /tmp/rpm/RPMS/*/*.rpm dist/
               rpmlint dist/*.rpm || true
-              dnf install -y -q dist/*.rpm
+              # The container image skips docs (tsflags=nodocs); a real install has them.
+              dnf install -y -q --setopt=tsflags= dist/*.rpm
               test ! -e /etc/systemd/system/multi-user.target.wants/dnsqb-service.service
               dnsqb-service --help > /dev/null
               mkdir -p /tmp/check
