@@ -2980,6 +2980,35 @@ mod tests {
 
     // T-305 batch 6: [lan].
 
+    // T-305 batch 7a: the Linux package's example config, and the same
+    // file with its commented-out tables switched on, load.
+    #[cfg(feature = "server")]
+    #[test]
+    fn the_linux_package_example_config_loads() {
+        let example = include_str!("../../../packaging/linux/resolver_config.example.toml");
+        let loaded = match load_text(example) {
+            Ok(loaded) => loaded,
+            Err(err) => panic!("the example must load: {err}"),
+        };
+        assert_eq!(loaded.port, 8443);
+        assert!(!loaded.plain_dns.enabled);
+        // Only the commented-out settings lines, not the prose.
+        let uncommented: String = example
+            .lines()
+            .map(|line| match line.strip_prefix("# ") {
+                Some(setting) if setting.starts_with('[') || setting.contains(" = ") => setting,
+                _ => line,
+            })
+            .flat_map(|line| [line, "\n"])
+            .collect();
+        let loaded = match load_text(&uncommented) {
+            Ok(loaded) => loaded,
+            Err(err) => panic!("the example's optional tables must load: {err}"),
+        };
+        assert_eq!(loaded.lan.listen.len(), 1);
+        assert!(loaded.local_forwarder.server.is_some());
+    }
+
     #[cfg(feature = "server")]
     #[test]
     fn a_lan_table_loads_and_round_trips() {

@@ -1,0 +1,11 @@
+#!/bin/sh
+# dnsqb-service: never enables or starts the service on install.
+set -e
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    if [ "$1" = "configure" ] && [ -n "$2" ]; then
+        # An upgrade: a running service gets the new binary.
+        systemctl try-restart dnsqb-service.service
+    fi
+fi
+exit 0

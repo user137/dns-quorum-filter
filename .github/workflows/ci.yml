@@ -100,6 +100,10 @@ jobs:
           tool: cargo-deny@0.20.2
       - run: cargo audit
       - run: cargo deny check
+      # T-305 batch 7a: the Linux package's graph — the server edition without
+      # the tray (deny.toml's own targets stay the Windows build).
+      - run: cargo deny --target x86_64-unknown-linux-musl --exclude dnsqb-tray --features server check
+      - run: cargo deny --target aarch64-unknown-linux-musl --exclude dnsqb-tray --features server check
 
   # T-305 batch 5: the service lib must build and pass its tests on Linux (the
   # server edition). Only `dnsqb-service`; the tray and watcher stay Windows-only.
@@ -147,12 +151,52 @@ jobs:
         run: |
           bin="target/$TARGET/release/dnsqb-service"
           file "$bin"
-          file "$bin" | grep -Eq 'static(-pie)? linked' || { echo "::error::not a static binary"; exit 1; }
+          file "$bin" | grep -Eq 'static-pie linked|statically linked' || { echo "::error::not a static binary"; exit 1; }
           "$bin" --help > /dev/null
+      - name: maintainer scripts pass shellcheck
+        run: shellcheck packaging/linux/build-deb.sh packaging/linux/smoke-deb.sh packaging/linux/debian/postinst packaging/linux/debian/prerm packaging/linux/debian/postrm
+      - name: unit file verifies
+        run: |
+          systemd-analyze verify packaging/linux/dnsqb-service.service || true
+          # The exposure score, for the log only.
+          sudo install -m 0644 packaging/linux/dnsqb-service.service /etc/systemd/system/dnsqb-score.service
+          sudo systemctl daemon-reload
+          systemd-analyze security dnsqb-score.service --no-pager || true
+          sudo rm /etc/systemd/system/dnsqb-score.service
+          sudo systemctl daemon-reload
+      - name: packages
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 --locked | python3 -c "import json, sys; print(next(p['version'] for p in json.load(sys.stdin)['packages'] if p['name'] == 'dnsqb-service'))")
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          sh packaging/linux/build-deb.sh "${{ matrix.arch }}" "target/$TARGET/release/dnsqb-service" "$version"
+          # rpmbuild with the systemd macros, in Fedora 45 (pinned by digest); installed there too.
+          docker run --rm -v "$PWD:/src" -w /src \
+            fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c sh -euc '
+              dnf install -y -q rpm-build systemd-rpm-macros rpmlint
+              rpmbuild -bb --define "_topdir /tmp/rpm" --define "_version '"$version"'" \
+                --define "_binary /src/target/'"$TARGET"'/release/dnsqb-service" \
+                --define "_srcdir /src/packaging/linux" packaging/linux/rpm/dnsqb-service.spec
+              cp /tmp/rpm/RPMS/*/*.rpm dist/
+              rpmlint dist/*.rpm || true
+              dnf install -y -q dist/*.rpm
+              test ! -e /etc/systemd/system/multi-user.target.wants/dnsqb-service.service
+              dnsqb-service --help > /dev/null
+              mkdir -p /tmp/check
+              cp /usr/share/doc/dnsqb-service/resolver_config.example.toml /tmp/check/resolver_config.toml
+              dnsqb-service config check --data-dir /tmp/check
+              chown -R '"$(id -u):$(id -g)"' dist'
+          ls -l dist
+      - name: smoke the .deb
+        run: |
+          command -v dig || { sudo apt-get update -q; sudo apt-get install -y -q --no-install-recommends bind9-dnsutils; }
+          sudo sh packaging/linux/smoke-deb.sh "dist/dnsqb-service_${VERSION}_$(dpkg --print-architecture).deb"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dnsqb-service-${{ env.TARGET }}
-          path: target/${{ env.TARGET }}/release/dnsqb-service
+          path: |
+            target/${{ env.TARGET }}/release/dnsqb-service
+            dist/*.deb
+            dist/*.rpm
           if-no-files-found: error
 
   conformance:

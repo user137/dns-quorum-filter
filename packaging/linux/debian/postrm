@@ -1,0 +1,11 @@
+#!/bin/sh
+# dnsqb-service: removal keeps the data; purge deletes it.
+set -e
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+fi
+if [ "$1" = "purge" ]; then
+    # DynamicUser keeps the state in /var/lib/private; /var/lib holds a link.
+    rm -rf /var/lib/private/dns-quorum-filter /var/lib/dns-quorum-filter
+fi
+exit 0

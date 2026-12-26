@@ -1,0 +1,12 @@
+Package: dnsqb-service
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: Pavlo Rybchenko <noreply@users.noreply.github.com>
+Depends: ca-certificates, systemd
+Section: net
+Priority: optional
+Homepage: https://github.com/user137/dns-quorum-filter
+Description: DNS Quorum Filter, server edition
+ A local DNS-over-HTTPS and plain DNS resolver that asks several public
+ filtering DNS providers in parallel and blocks a name if any one of them
+ does. Runs as a systemd service; nothing is enabled or started on install.

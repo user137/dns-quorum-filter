@@ -1,0 +1,8 @@
+#!/bin/sh
+# dnsqb-service: stop and disable on removal, not on upgrade (postinst
+# restarts a running service after it).
+set -e
+if [ "$1" = "remove" ] && [ -d /run/systemd/system ]; then
+    systemctl disable --now dnsqb-service.service
+fi
+exit 0

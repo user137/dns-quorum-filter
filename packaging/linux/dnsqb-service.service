@@ -1,0 +1,64 @@
+# DNS Quorum Filter, server edition (T-305 batch 7a).
+# The package installs this unit and starts nothing: give consent and start
+# it yourself (SERVICES.md, "Linux package").
+[Unit]
+Description=DNS Quorum Filter (server edition)
+Documentation=https://github.com/user137/dns-quorum-filter
+# A [lan] address that is not up yet fails the bind, and the start with it.
+Wants=network-online.target
+After=network-online.target
+# The same restart budget as the desktop watchdog: 5 starts in 10 minutes.
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/dnsqb-service --supervised --data-dir /var/lib/dns-quorum-filter
+Restart=on-failure
+RestartSec=2
+
+# No account to create or remove: systemd picks an unused uid per start and
+# owns the state directory for it (/var/lib/private/dns-quorum-filter).
+DynamicUser=yes
+StateDirectory=dns-quorum-filter
+StateDirectoryMode=0700
+UMask=0077
+
+# Optional keys (systemd >= 254): dnsqb-persistence-key,
+# dnsqb-personal-zone-key, dnsqb-maxmind-credentials from /etc/credstore and
+# friends. Without them the service runs; persistence is refused with a reason.
+ImportCredential=dnsqb-*
+
+# Port 53 needs this one capability, and nothing else.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+
+# Above the default connection ceiling of 4096 (the soft default is 1024).
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,36 @@
+# DNS Quorum Filter, server edition — an example resolver_config.toml.
+#
+# The service writes its own resolver_config.toml with the defaults on the
+# first start, in /var/lib/dns-quorum-filter. Edit that file with the service
+# stopped, then start it again: a change made while it runs is overwritten by
+# the next settings change (consent, a provider toggle). Every field, with its
+# default and validation: CONFIGURATION.md in the source repository.
+
+# DoH for browsers and other clients on this machine: https://127.0.0.1:8443/dns-query
+port = 8443
+
+# Queries are sent to the filtering providers only after consent:
+#   sudo dnsqb-service consent grant --data-dir /var/lib/dns-quorum-filter
+# (it also writes this field; until then every query gets SERVFAIL).
+domain_sharing_consent = "not_given"
+
+# The browser settings page, on 127.0.0.1 only — reach it over `ssh -L 8444:127.0.0.1:8444`.
+[admin]
+port = 8444
+
+# Plain DNS (UDP and TCP) on 127.0.0.1:53 and [::1]:53, for this machine's own
+# resolver. systemd-resolved listens on 127.0.0.53, so the two don't collide.
+[plain_dns]
+enabled = false
+
+# Plain DNS for the local network. Only private addresses of this machine, and
+# only the networks in allow_from are answered; others get nothing. On a rented
+# server, 10.0.0.0/8 may be other customers' network: list your own subnet.
+# [lan]
+# listen = ["192.168.1.10"]
+# allow_from = ["192.168.1.0/24"]
+
+# Names of your own network (a domain controller, a router) go to its DNS server.
+# [local_forwarder]
+# server = "192.168.1.1"
+# suffixes = ["home.arpa", "corp.example"]

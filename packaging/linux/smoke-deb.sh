@@ -1,0 +1,154 @@
+#!/bin/sh
+# Smoke test of the .deb on a throwaway Debian/Ubuntu host with systemd
+# (T-305 batch 7a): CI runners now, the T-309 VMs later. Run as root:
+#   sudo packaging/linux/smoke-deb.sh dist/dnsqb-service_<version>_<arch>.deb
+# Changes the host (installs, starts, purges the package): never run it on a
+# machine you keep.
+set -eu
+deb=$1
+data=/var/lib/dns-quorum-filter
+cli="dnsqb-service"
+blocked=blocked-by-smoke.test
+
+fail() { echo "::error::$*" >&2; journalctl -u dnsqb-service --no-pager -n 50 >&2 || true; exit 1; }
+step() { echo "== $*"; }
+
+# Waits up to 20 s for `systemctl is-active` to print $1.
+wait_state() {
+    i=0
+    while [ "$(systemctl is-active dnsqb-service || true)" != "$1" ]; do
+        i=$((i + 1))
+        [ "$i" -le 40 ] || fail "service not $1"
+        sleep 0.5
+    done
+}
+
+# Waits up to 20 s for the CLI to reach the running service.
+wait_ready() {
+    i=0
+    until "$cli" status --data-dir "$data" > /dev/null 2>&1 || [ $? -eq 1 ]; do
+        i=$((i + 1))
+        [ "$i" -le 40 ] || fail "service never answered the CLI"
+        sleep 0.5
+    done
+}
+
+# A record of $2 from server $1, with dig's extra flags after.
+answer() {
+    server=$1
+    name=$2
+    shift 2
+    dig +short +time=5 +tries=1 "$@" "@$server" "$name" A
+}
+
+step "install: nothing enabled or started"
+apt-get install -y -q "./$deb"
+systemctl is-enabled dnsqb-service > /dev/null 2>&1 && fail "the package enabled the service"
+systemctl is-active dnsqb-service > /dev/null 2>&1 && fail "the package started the service"
+[ -x /usr/bin/dnsqb-service ] || fail "no binary"
+[ -f /usr/share/doc/dnsqb-service/resolver_config.example.toml ] || fail "no example config"
+
+step "first start, consent"
+systemctl start dnsqb-service
+wait_state active
+wait_ready
+code=0
+"$cli" status --data-dir "$data" || code=$?
+[ "$code" -eq 1 ] || fail "status before consent: expected 1, got $code"
+"$cli" consent grant --yes --data-dir "$data" || fail "consent grant"
+code=0
+"$cli" status --data-dir "$data" || code=$?
+[ "$code" -eq 0 ] || fail "status after consent: expected 0, got $code"
+mode=$(stat -c %a "$(readlink -f "$data")")
+[ "$mode" = 700 ] || fail "data directory mode $mode, expected 700"
+
+step "settings: stop, edit, start"
+systemctl stop dnsqb-service
+wait_state inactive
+config="$data/resolver_config.toml"
+grep -q 'domain_sharing_consent = "given"' "$config" || fail "consent not in the file"
+printf '\n[plain_dns]\nenabled = true\n' >> "$config"
+lan_ip=$(ip -4 -o addr show scope global | awk '{ split($4, a, "/"); print a[1]; exit }')
+case "$lan_ip" in
+    10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) ;;
+    *) lan_ip="" ;;
+esac
+if [ -n "$lan_ip" ]; then
+    printf '\n[lan]\nlisten = ["%s"]\nallow_from = ["%s/32"]\n' "$lan_ip" "$lan_ip" >> "$config"
+else
+    echo "no private IPv4 address here: the LAN part is skipped"
+fi
+printf 'blocklist = ["%s"]\n' "$blocked" > "$data/overrides.toml"
+systemctl start dnsqb-service
+wait_state active
+wait_ready
+
+step "plain DNS on 127.0.0.1:53, UDP and TCP"
+[ "$(answer 127.0.0.1 "$blocked")" = 0.0.0.0 ] || fail "UDP: the blocklisted name is not 0.0.0.0"
+[ "$(answer 127.0.0.1 "$blocked" +tcp)" = 0.0.0.0 ] || fail "TCP: the blocklisted name is not 0.0.0.0"
+[ "$(answer 127.0.0.1 localhost)" = 127.0.0.1 ] || fail "localhost is not 127.0.0.1"
+# The one live upstream query; a failure here is the network, not a gate.
+live=$(answer 127.0.0.1 example.com || true)
+[ -n "$live" ] || echo "::warning::example.com got no answer (network?)"
+curl -sfk -o /dev/null https://127.0.0.1:8443/health || fail "/health"
+if [ -n "$lan_ip" ]; then
+    step "LAN listener on $lan_ip:53"
+    [ "$(answer "$lan_ip" "$blocked")" = 0.0.0.0 ] || fail "LAN: no answer to an allowed source"
+    "$cli" status --data-dir "$data" | grep -q "LAN: $lan_ip:53" || fail "status does not show the LAN listener"
+fi
+
+step "no domain in the service log"
+journalctl -u dnsqb-service --no-pager | grep -q -e "$blocked" -e example.com && fail "a queried name is in the log"
+
+step "kill -9: systemd restarts it"
+pid=$(systemctl show -p MainPID --value dnsqb-service)
+kill -9 "$pid"
+i=0
+while [ "$(systemctl show -p MainPID --value dnsqb-service)" = "$pid" ] \
+    || [ "$(systemctl is-active dnsqb-service || true)" != active ]; do
+    i=$((i + 1))
+    [ "$i" -le 40 ] || fail "not restarted after kill -9"
+    sleep 0.5
+done
+wait_ready
+
+step "upgrade in place keeps data and the running service"
+apt-get install -y -q --reinstall "./$deb"
+wait_state active
+grep -q 'domain_sharing_consent = "given"' "$config" || fail "upgrade lost the config"
+
+if [ -n "$lan_ip" ]; then
+    step "a LAN address already taken: the start fails and names it"
+    systemctl stop dnsqb-service
+    wait_state inactive
+    python3 -c "
+import socket, time
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.bind(('$lan_ip', 53))
+time.sleep(30)
+" &
+    holder=$!
+    sleep 1
+    systemctl reset-failed dnsqb-service || true
+    systemctl start dnsqb-service || true
+    i=0
+    until journalctl -u dnsqb-service --no-pager --since "-30s" | grep -q "$lan_ip"; do
+        i=$((i + 1))
+        [ "$i" -le 20 ] || fail "the bind failure does not name the address"
+        sleep 0.5
+    done
+    kill "$holder"
+    wait "$holder" 2> /dev/null || true
+    systemctl stop dnsqb-service || true
+    systemctl reset-failed dnsqb-service || true
+fi
+
+step "remove keeps the data, purge deletes it"
+systemctl start dnsqb-service
+wait_state active
+apt-get remove -y -q dnsqb-service
+systemctl is-active dnsqb-service > /dev/null 2>&1 && fail "still running after remove"
+[ -d /var/lib/private/dns-quorum-filter ] || fail "remove deleted the data"
+apt-get purge -y -q dnsqb-service
+[ -e /var/lib/private/dns-quorum-filter ] && fail "purge left the data"
+echo "smoke: all passed"
