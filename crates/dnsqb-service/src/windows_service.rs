@@ -3,12 +3,14 @@
 //! the same [`crate::orchestrate`] start-up inside `dnsqb_winsvc`'s
 //! dispatcher. SCM's Stop asks for the same graceful shutdown as SIGTERM;
 //! `Running` is reported only once the listeners are bound. A start-up
-//! failure exits the process (as on Linux), which SCM counts as a failure
-//! for its recovery actions.
+//! failure exits the process without reporting a stop (as on Linux), which
+//! SCM records as an unexpected termination and follows with its recovery
+//! actions.
 
 use std::io::Write as _;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::orchestrate::ServiceHooks;
 use crate::RunMode;
@@ -17,6 +19,11 @@ use crate::RunMode;
 /// SCM ignores it for a service in its own process, but it names the
 /// dispatcher entry.
 const SERVICE_NAME: &str = "dnsqb-service";
+
+/// After `run_with` returns (its final flushes already awaited), what is left
+/// on the runtime — a blocking OS lookup, say — gets this long, so `Stopped`
+/// is reported inside the 30 s the service manager was told to wait.
+const RUNTIME_SHUTDOWN_LIMIT: Duration = Duration::from_secs(5);
 
 /// Runs `mode` as the Windows service; returns once it has stopped.
 #[must_use]
@@ -44,6 +51,7 @@ pub fn run_windows_service(mode: RunMode) -> ExitCode {
             mode,
             Some(ServiceHooks { stop, ready }),
         ));
+        runtime.shutdown_timeout(RUNTIME_SHUTDOWN_LIMIT);
         0
     });
     match result {

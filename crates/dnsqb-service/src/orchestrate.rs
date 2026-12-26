@@ -597,10 +597,13 @@ fn resolve_data_dir(mode: &RunMode) -> Option<PathBuf> {
         }
         RunMode::Supervised(options) if options.windows_service() => {
             // A Windows service has no stderr: the log goes to a file in the
-            // data directory, which must exist first. Unlogged failure here
-            // is still visible: SCM records the service as stopped.
+            // data directory. That directory comes only from the installer,
+            // which sets its access list: one created here would inherit
+            // %ProgramData%'s, readable by every user, and a missing one may
+            // already have been re-created by someone else. Unlogged failure
+            // here is still visible: SCM records an unexpected termination.
             let dir = options.data_dir();
-            if create_private_dir(dir).is_err() {
+            if !is_plain_existing_dir(dir) {
                 std::process::exit(1);
             }
             init_logging("dnsqb-service", Some(dir));
@@ -636,6 +639,21 @@ fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     {
         std::fs::create_dir_all(dir)
     }
+}
+
+/// `dir` exists and is a directory itself, not a link (reparse point) to one.
+fn is_plain_existing_dir(dir: &Path) -> bool {
+    std::fs::symlink_metadata(dir).is_ok_and(|meta| {
+        #[cfg(windows)]
+        let is_link = {
+            use std::os::windows::fs::MetadataExt;
+            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+            meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        };
+        #[cfg(not(windows))]
+        let is_link = meta.file_type().is_symlink();
+        meta.is_dir() && !is_link
+    })
 }
 
 /// A data directory other accounts can enter is named once in the log.
@@ -1736,6 +1754,68 @@ mod tests {
             Ok(meta) => assert_eq!(meta.permissions().mode() & 0o777, 0o700),
             Err(err) => panic!("{err}"),
         }
+    }
+
+    // T-305 batch 7b: the Windows service uses only a data directory the
+    // installer made — never a missing one, a file, or a link.
+    #[test]
+    fn only_a_plain_existing_directory_is_a_service_data_directory() {
+        let Ok(root) = tempfile::tempdir() else {
+            panic!("tempdir");
+        };
+        assert!(super::is_plain_existing_dir(root.path()));
+        assert!(!super::is_plain_existing_dir(&root.path().join("missing")));
+        let file = root.path().join("file");
+        if let Err(err) = std::fs::write(&file, b"x") {
+            panic!("{err}");
+        }
+        assert!(!super::is_plain_existing_dir(&file));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_is_not_a_service_data_directory() {
+        let Ok(root) = tempfile::tempdir() else {
+            panic!("tempdir");
+        };
+        let target = root.path().join("target");
+        let link = root.path().join("link");
+        if let Err(err) = std::fs::create_dir(&target) {
+            panic!("{err}");
+        }
+        // mklink /J needs no privilege, unlike a directory symlink.
+        let cmd = std::path::Path::new(&std::env::var_os("SystemRoot").unwrap_or_default())
+            .join("System32")
+            .join("cmd.exe");
+        match std::process::Command::new(cmd)
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&target)
+            .output()
+        {
+            Ok(out) if out.status.success() => {}
+            Ok(out) => panic!("mklink: {}", String::from_utf8_lossy(&out.stderr)),
+            Err(err) => panic!("{err}"),
+        }
+        assert!(super::is_plain_existing_dir(&target));
+        assert!(!super::is_plain_existing_dir(&link));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_is_not_a_service_data_directory() {
+        let Ok(root) = tempfile::tempdir() else {
+            panic!("tempdir");
+        };
+        let target = root.path().join("target");
+        let link = root.path().join("link");
+        if let Err(err) = std::fs::create_dir(&target) {
+            panic!("{err}");
+        }
+        if let Err(err) = std::os::unix::fs::symlink(&target, &link) {
+            panic!("{err}");
+        }
+        assert!(!super::is_plain_existing_dir(&link));
     }
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;

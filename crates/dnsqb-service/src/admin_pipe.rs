@@ -27,6 +27,7 @@ use tokio_rustls::TlsAcceptor;
 use crate::admin_auth::AdminAuth;
 use crate::admin_local::{route, Peer, SocketInfo};
 use crate::dispatch::AppState;
+use crate::log_throttle::WarnThrottle;
 use crate::upstream::DohClient;
 
 /// The file in the data directory that names the current pipe.
@@ -43,6 +44,8 @@ const MAX_CONNECTIONS: usize = 4;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_ERROR_BACKOFF: Duration = Duration::from_millis(50);
+/// Retries of a failed next-instance creation back off up to this.
+const NEXT_INSTANCE_MAX_BACKOFF: Duration = Duration::from_secs(5);
 
 /// `\\.\pipe\dnsqb-admin-` and 32 lowercase hex digits; anything else read
 /// from [`PIPE_NAME_FILE`] is not ours.
@@ -127,6 +130,9 @@ pub(crate) async fn serve<C>(
 {
     let gate = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     let mut shutdown = state.shutdown_handle();
+    // Any local account can open the pipe for reading, so what it can cause
+    // is never one log line per open.
+    let mut warnings = WarnThrottle::default();
     let mut server = first;
     loop {
         // The select only picks; handling happens after it, so the watch
@@ -136,23 +142,48 @@ pub(crate) async fn serve<C>(
             _ = shutdown.wait_for(|stop| *stop) => return,
         };
         // The next instance exists before this one is handed off, so the
-        // name is never free for another account to take.
-        let next = match next_instance(&pipe.name) {
-            Ok(next) => next,
-            Err(err) => {
-                tracing::error!("admin pipe: cannot create the next instance ({err}); closing it");
+        // name is never free for another account to take: on failure the
+        // connected instance is kept (its client waits) and creation retried.
+        let mut backoff = CONNECT_ERROR_BACKOFF;
+        let next = loop {
+            match next_instance(&pipe.name) {
+                Ok(next) => break next,
+                Err(err) => {
+                    if let Some(suppressed) = warnings.admit(std::time::Instant::now()) {
+                        tracing::error!(
+                            "admin pipe: cannot create the next instance ({err}); retrying \
+                             ({suppressed} similar suppressed)"
+                        );
+                    }
+                }
+            }
+            let stop = tokio::select! {
+                () = tokio::time::sleep(backoff) => false,
+                _ = shutdown.wait_for(|stop| *stop) => true,
+            };
+            if stop {
                 return;
             }
+            backoff = (backoff * 2).min(NEXT_INSTANCE_MAX_BACKOFF);
         };
         let client = std::mem::replace(&mut server, next);
         if let Err(err) = connected {
-            tracing::warn!("admin pipe connect failed: {err}");
+            if let Some(suppressed) = warnings.admit(std::time::Instant::now()) {
+                tracing::warn!(
+                    "admin pipe connect failed: {err} ({suppressed} similar suppressed)"
+                );
+            }
             tokio::time::sleep(CONNECT_ERROR_BACKOFF).await;
             continue;
         }
         // Waiting for a slot here would also hold off shutdown.
         let Ok(permit) = Arc::clone(&gate).try_acquire_owned() else {
-            tracing::warn!("admin pipe: {MAX_CONNECTIONS} connections open, one refused");
+            if let Some(suppressed) = warnings.admit(std::time::Instant::now()) {
+                tracing::warn!(
+                    "admin pipe: {MAX_CONNECTIONS} connections open, one refused \
+                     ({suppressed} similar suppressed)"
+                );
+            }
             continue;
         };
         let acceptor = acceptor.clone();
@@ -232,5 +263,77 @@ mod tests {
             .is_err());
         drop(pipe);
         assert!(!file.exists());
+    }
+
+    /// One TLS connection on a fresh pipe, answered 404, with `key`'s cert.
+    fn serve_one(key: &rcgen::CertifiedKey<rcgen::KeyPair>) -> String {
+        use std::sync::Arc;
+        let name = random_name().unwrap_or_else(|err| panic!("{err}"));
+        let config =
+            crate::tls::server_config_from_certified_key(key).unwrap_or_else(|err| panic!("{err}"));
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let server = tokio::net::windows::named_pipe::ServerOptions::new()
+            .first_pipe_instance(true)
+            .create(&name)
+            .unwrap_or_else(|err| panic!("{err}"));
+        tokio::spawn(async move {
+            if server.connect().await.is_err() {
+                return;
+            }
+            let Ok(tls) = acceptor.accept(server).await else {
+                return;
+            };
+            let service = hyper::service::service_fn(|_req| async {
+                let mut response =
+                    hyper::Response::new(http_body_util::Empty::<bytes::Bytes>::new());
+                *response.status_mut() = hyper::StatusCode::NOT_FOUND;
+                Ok::<_, std::convert::Infallible>(response)
+            });
+            // The test reads the outcome on the client side.
+            let _ = hyper::server::conn::http1::Builder::new()
+                .serve_connection(hyper_util::rt::TokioIo::new(tls), service)
+                .await;
+        });
+        name
+    }
+
+    fn data_dir_with_cert(key: &rcgen::CertifiedKey<rcgen::KeyPair>) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        std::fs::write(dir.path().join("cert.pem"), key.cert.pem())
+            .unwrap_or_else(|err| panic!("{err}"));
+        dir
+    }
+
+    // The pipe name is not a secret: once the service is gone any account
+    // can create a pipe of that name. The CLI talks only to the certificate
+    // in the data directory.
+    #[tokio::test]
+    async fn the_cli_refuses_a_pipe_with_another_certificate() {
+        let service =
+            crate::cert::generate_self_signed_cert().unwrap_or_else(|err| panic!("{err}"));
+        let impostor =
+            crate::cert::generate_self_signed_cert().unwrap_or_else(|err| panic!("{err}"));
+        let dir = data_dir_with_cert(&service);
+
+        // Control: the service's own certificate gets as far as an HTTP answer.
+        let genuine = serve_one(&service);
+        let client = crate::admin::AdminClient::over_pipe(&genuine, dir.path())
+            .unwrap_or_else(|err| panic!("{err}"));
+        match client.health().await {
+            Err(crate::admin::AdminClientError::Request(err)) => {
+                assert!(err.is_status(), "the genuine service answered: {err}");
+            }
+            other => panic!("expected the 404 answer, got {other:?}"),
+        }
+
+        let squatted = serve_one(&impostor);
+        let client = crate::admin::AdminClient::over_pipe(&squatted, dir.path())
+            .unwrap_or_else(|err| panic!("{err}"));
+        match client.health().await {
+            Err(crate::admin::AdminClientError::Request(err)) => {
+                assert!(!err.is_status(), "no HTTP exchange with an impostor: {err}");
+            }
+            other => panic!("expected a TLS failure, got {other:?}"),
+        }
     }
 }
