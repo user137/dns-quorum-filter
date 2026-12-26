@@ -3,7 +3,8 @@
 Not released yet: these packages come only from CI artifacts (T-305 batch 7a).
 
 The package installs `/usr/bin/dnsqb-service` and the `dnsqb-service` systemd unit. It enables
-nothing, starts nothing, and leaves `resolv.conf`, systemd-resolved and the firewall alone.
+nothing, starts nothing, and leaves `resolv.conf`, systemd-resolved and the firewall alone; on a first
+install it prints the next steps below.
 
 ## First start
 

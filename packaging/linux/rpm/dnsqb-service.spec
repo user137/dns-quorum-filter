@@ -31,6 +31,14 @@ install -D -m 0644 %{_srcdir}/../../LICENSE %{buildroot}%{_licensedir}/dnsqb-ser
 # Applies the distribution's preset on first install (Fedora's default for
 # an unknown unit: disabled); never starts it.
 %systemd_post dnsqb-service.service
+if [ "$1" -eq 1 ]; then
+    cat <<'EOF'
+dnsqb-service is installed but not started. Next:
+  sudo systemctl start dnsqb-service
+  sudo dnsqb-service consent grant --data-dir /var/lib/dns-quorum-filter
+  sudo dnsqb-service selftest --data-dir /var/lib/dns-quorum-filter
+EOF
+fi
 
 %preun
 %systemd_preun dnsqb-service.service

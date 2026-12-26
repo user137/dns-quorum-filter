@@ -263,3 +263,4 @@ Write-Output 'Next, from an administrator prompt:'
 Write-Output "  sc.exe start $ServiceName"
 Write-Output "  & '$InstalledBinary' status --data-dir '$DataDir'"
 Write-Output "  & '$InstalledBinary' consent grant --data-dir '$DataDir'"
+Write-Output "  & '$InstalledBinary' selftest --data-dir '$DataDir'"

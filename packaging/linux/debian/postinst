@@ -11,4 +11,12 @@ if [ -d /run/systemd/system ]; then
             || echo "dnsqb-service: restart failed; see journalctl -u dnsqb-service" >&2
     fi
 fi
+if [ "$1" = "configure" ] && [ -z "$2" ]; then
+    cat <<'EOF'
+dnsqb-service is installed but not started. Next:
+  sudo systemctl start dnsqb-service
+  sudo dnsqb-service consent grant --data-dir /var/lib/dns-quorum-filter
+  sudo dnsqb-service selftest --data-dir /var/lib/dns-quorum-filter
+EOF
+fi
 exit 0
