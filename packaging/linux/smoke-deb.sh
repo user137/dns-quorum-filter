@@ -193,7 +193,8 @@ systemctl stop dnsqb-service || true
 chown --reference="$data" "$overrides"
 cmp -s "$saved" "$overrides" || fail "the operator's overrides.toml was changed"
 rm "$saved"
-systemctl reset-failed dnsqb-service
+# A stopped unit is not "failed" and may be unloaded already.
+systemctl reset-failed dnsqb-service 2> /dev/null || true
 systemctl start dnsqb-service
 wait_state active
 wait_ready
