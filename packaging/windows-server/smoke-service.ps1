@@ -91,6 +91,25 @@ New-Item -ItemType Junction -Path $DataDir -Target $linkTarget | Out-Null
 Assert-InstallRefused 'a junction as the data directory'
 [IO.Directory]::Delete($DataDir, $false)
 if (-not (Test-Path -LiteralPath $linkTarget)) { Fail 'the junction target went away' }
+# Test-Path says $false for a junction whose target is gone.
+$goneTarget = Join-Path $env:TEMP ('dqf-gone-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $goneTarget | Out-Null
+New-Item -ItemType Junction -Path $DataDir -Target $goneTarget | Out-Null
+[IO.Directory]::Delete($goneTarget, $false)
+Assert-InstallRefused 'a junction to a missing directory'
+[IO.Directory]::Delete($DataDir, $false)
+# Protected and owned by Administrators, but with another access list.
+$other = New-Object Security.AccessControl.DirectorySecurity
+$other.SetAccessRuleProtection($true, $false)
+foreach ($sid in @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-32-545')) {
+    $other.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule (
+                (New-Object Security.Principal.SecurityIdentifier $sid), 'FullControl',
+                [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit',
+                [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow)))
+}
+[IO.Directory]::CreateDirectory($DataDir, $other) | Out-Null
+Assert-InstallRefused 'a data directory with another access list'
+[IO.Directory]::Delete($DataDir, $false)
 
 Step 'install'
 & (Join-Path $here 'install-service.ps1') -BinaryPath $BinaryPath
@@ -118,6 +137,15 @@ $serviceSid = (New-Object Security.Principal.NTAccount "NT SERVICE\$ServiceName"
     [Security.Principal.SecurityIdentifier]).Value
 $expected = @('S-1-5-18', 'S-1-5-32-544', $serviceSid) | Sort-Object
 if (Compare-Object $identities $expected) { Fail "unexpected access list: $($identities -join ', ')" }
+# The service may not delete or rename the directory itself.
+$rootRights = 0
+foreach ($rule in $acl.Access) {
+    $sid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+    if ($sid -eq $serviceSid -and -not ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)) {
+        $rootRights = $rootRights -bor [int]$rule.FileSystemRights
+    }
+}
+if ($rootRights -band [int][Security.AccessControl.FileSystemRights]::Delete) { Fail 'the service may delete the data directory' }
 
 Step 'start'
 Start-Service -Name $ServiceName
@@ -279,6 +307,7 @@ if ((Get-Service -Name $ServiceName).Status -ne 'Stopped') { Fail 'reinstall lef
 $qc = Get-ScText @('qc', $ServiceName)
 if ($qc -notmatch [regex]::Escape($expectedPath)) { Fail 'reinstall changed the binary path' }
 if ($qc -notmatch 'SERVICE_START_NAME\s*:\s*NT SERVICE\\dnsqb-service') { Fail 'reinstall changed the account' }
+if ($qc -notmatch 'START_TYPE\s*:\s*3\s+DEMAND_START') { Fail 'reinstall did not restore the manual start' }
 Start-Service -Name $ServiceName
 Wait-ServiceStatus 'Running'
 if ((Get-Health) -ne '200') { Fail 'no /health after reinstall' }
@@ -316,6 +345,24 @@ Wait-ServiceStatus 'Running'
 Wait-Ready
 Stop-Service -Name $ServiceName
 Wait-ServiceStatus 'Stopped'
+
+Step 'a missing data directory is not recreated by the service'
+$aside = "$DataDir-aside"
+Rename-Item -LiteralPath $DataDir -NewName (Split-Path -Leaf $aside)
+try { Start-Service -Name $ServiceName } catch { Write-Output "start refused as expected: $($_.Exception.Message)" }
+$stableSince = $null
+for ($i = 0; $i -lt 120; $i++) {
+    Start-Sleep -Milliseconds 500
+    if ((Get-Service -Name $ServiceName).Status -eq 'Stopped') {
+        if ($null -eq $stableSince) { $stableSince = $i }
+        if ($i - $stableSince -ge 30) { break }
+    } else {
+        $stableSince = $null
+    }
+}
+if ((Get-Service -Name $ServiceName).Status -ne 'Stopped') { Fail 'running without its data directory' }
+if ([IO.Directory]::Exists($DataDir)) { Fail 'the service created the missing data directory' }
+Rename-Item -LiteralPath $aside -NewName (Split-Path -Leaf $DataDir)
 
 Step 'uninstall keeps the data'
 & (Join-Path $here 'uninstall-service.ps1')

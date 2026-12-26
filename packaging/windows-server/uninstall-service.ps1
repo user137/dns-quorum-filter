@@ -24,10 +24,16 @@ $Sc = Join-Path ([Environment]::SystemDirectory) 'sc.exe'
 $SystemSid = New-Object Security.Principal.SecurityIdentifier 'S-1-5-18'
 $AdminsSid = New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544'
 
+# Test-Path says $false for a link whose target is gone; these read the
+# path's own attributes and never follow a link.
+function Test-Present {
+    param([string] $Path)
+    [IO.Directory]::Exists($Path) -or [IO.File]::Exists($Path)
+}
+
 function Test-ReparsePoint {
     param([string] $Path)
-    $item = Get-Item -LiteralPath $Path -Force
-    return [bool]($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
+    [bool]([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::ReparsePoint)
 }
 
 function Assert-TrustedDirectory {
@@ -54,6 +60,12 @@ function Remove-TreeNoFollow {
     $pending.Push($Root)
     while ($pending.Count -gt 0) {
         $dir = $pending.Pop()
+        # Listed as a plain directory by its parent; checked again right
+        # before it is entered.
+        if (Test-ReparsePoint $dir) {
+            [IO.Directory]::Delete($dir, $false)
+            continue
+        }
         $emptied.Push($dir)
         foreach ($child in Get-ChildItem -LiteralPath $dir -Force) {
             $isLink = [bool]($child.Attributes -band [IO.FileAttributes]::ReparsePoint)
@@ -72,38 +84,64 @@ function Remove-TreeNoFollow {
     }
 }
 
+function Invoke-Sc {
+    param([string[]] $Arguments)
+    $output = & $Sc @Arguments 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw "sc.exe $($Arguments -join ' ') failed ($LASTEXITCODE): $output"
+    }
+    $output
+}
+
+# The service SID follows from the name alone, also once the service is gone.
+$sidText = (Invoke-Sc @('showsid', $ServiceName)) -join "`n"
+if ($sidText -notmatch '(S-1-5-80(-\d+){5})') {
+    throw "sc.exe showsid printed no service SID: $sidText"
+}
+$serviceSid = $Matches[1]
+
 $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 if ($null -ne $service) {
+    # Disabled first: in a restart-on-failure loop the service shows
+    # `Stopped` between attempts, and the service manager would start it again.
+    Invoke-Sc @('config', $ServiceName, 'start=', 'disabled') | Out-Null
+    $processId = (Get-CimInstance Win32_Service -Filter "Name='$ServiceName'").ProcessId
     if ($service.Status -ne 'Stopped') {
         Write-Output "Stopping $ServiceName..."
-        # `Stopped` is reported before the process has exited, and its files
-        # stay locked until it has.
-        $processId = (Get-CimInstance Win32_Service -Filter "Name='$ServiceName'").ProcessId
         Stop-Service -Name $ServiceName
-        $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60))
-        if ($processId -gt 0) {
-            $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
-            if ($null -ne $process -and -not $process.WaitForExit(30000)) {
-                throw "$ServiceName stopped but its process $processId did not exit within 30 s."
-            }
+    }
+    $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60))
+    # `Stopped` is reported before the process has exited, and its files
+    # stay locked until it has.
+    if ($processId -gt 0) {
+        $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+        if ($null -ne $process -and -not $process.WaitForExit(30000)) {
+            throw "$ServiceName stopped but its process $processId did not exit within 30 s."
         }
     }
-    $output = & $Sc delete $ServiceName 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        throw "sc.exe delete $ServiceName failed ($LASTEXITCODE): $output"
-    }
+    Invoke-Sc @('delete', $ServiceName) | Out-Null
     Write-Output "Removed the service $ServiceName."
 } else {
     Write-Output "No service $ServiceName."
 }
 
-if (Test-Path -LiteralPath $InstallDir) {
+# A process still running as the service could swap a directory for a link
+# while the trees below are deleted.
+$survivors = @(Get-CimInstance Win32_Process | Where-Object {
+        $owner = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue
+        $null -ne $owner -and $owner.Sid -eq $serviceSid
+    })
+if ($survivors.Count -gt 0) {
+    throw "Processes still run as NT SERVICE\$ServiceName ($(($survivors | ForEach-Object { $_.ProcessId }) -join ', ')); stop them and run this again."
+}
+
+if (Test-Present $InstallDir) {
     Assert-TrustedDirectory $InstallDir
     Remove-TreeNoFollow $InstallDir
     Write-Output "Removed $InstallDir."
 }
 
-if (Test-Path -LiteralPath $DataDir) {
+if (Test-Present $DataDir) {
     if ($Purge) {
         Assert-TrustedDirectory $DataDir
         Remove-TreeNoFollow $DataDir
