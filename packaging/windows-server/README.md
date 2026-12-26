@@ -40,10 +40,12 @@ target is gone), a directory with another owner, one with another access list, a
 step fails after the service was created, the service is removed again.
 
 The service never creates the data directory itself. If you delete it, run the install script again before
-starting the service.
+starting the service: the service checks only that the directory exists and is not a link, so one another
+account created in the meantime would be used. The script refuses such a directory.
 
 Running the script again disables the service, stops it, replaces the binary and keeps the data. The service
-gets its start type back and stays stopped afterwards.
+gets its start type back (also when the run fails; a disabled service gets a manual start) and stays stopped
+afterwards.
 
 ## Settings
 
@@ -53,7 +55,7 @@ gets its start type back and stays stopped afterwards.
 4. Start the service.
 
 The log is `<data directory>\logs\dnsqb-service.log`. A failed start shows in the SCM events as an unexpected
-termination; the log names the cause. The browser
+termination; the log names the cause, unless the data directory is missing or a link (the log lives there). The browser
 settings page: `& $exe admin setup-link --data-dir $data` (SERVICES.md).
 
 ## Remove

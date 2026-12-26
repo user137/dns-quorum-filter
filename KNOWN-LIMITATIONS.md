@@ -186,12 +186,17 @@ TASKS-DONE.md, never here.
   PowerShell script installs it (T-313). No persistence (query log, cache, personal zone) and no MaxMind: the
   keys would need Credential Manager, which this edition doesn't use. Logs go to
   `<data-dir>\logs\dnsqb-service.log` only, not the Event Log; a failed start exits without reporting a stop, so
-  the SCM events show it as an unexpected termination (the log names the cause), and `admin-pipe` stays behind
+  the SCM events show it as an unexpected termination (the log names the cause, except for a missing data
+  directory or a link in its place: the service stops before the log opens), and `admin-pipe` stays behind
   until the next start (harmless: the CLI pins the certificate). The admin CLI needs an administrator prompt. Any
   local account may open the admin pipe for reading: each such client holds one of its 4 instances for up to 10 s,
   so one that keeps reopening it can keep the admin CLI out (it gets nothing from the service; the log names it
   at most once a minute). The service never creates its data directory: after deleting it, run the install
-  script again before starting the service. The keys could come from a `%CREDENTIALS_DIRECTORY%` set in the
+  script again before starting the service. The service checks only that the directory exists and is no link,
+  not its owner or access list: if an administrator deletes it and an ordinary account creates a plain directory
+  of that name before the install script runs again, a service started then uses it (the script itself refuses
+  it). Started from a console (`--supervised` without the service), the server edition on Windows creates a
+  missing data directory with the parent's inherited access list and does not warn. The keys could come from a `%CREDENTIALS_DIRECTORY%` set in the
   service's environment (the Linux mechanism), but that path is neither documented for Windows nor tested. The
   pipe audit line says only `(pipe)`, not which administrator. The scripts don't
   open the firewall for `[lan]`, and SCM recovery is 5 restarts 2 s apart, reset after 600 s without a failure:

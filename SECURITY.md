@@ -162,7 +162,8 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   create a directory there but cannot make Administrators its owner, so a planted one, a link (also one whose
   target is gone), or one that inherits is refused before anything changes. The service is created disabled and
   may start only once it runs as its own account; a failed install removes it again. The service itself never
-  creates the directory: missing or a link, it does not start. Purge refuses while any process still runs as the
+  creates the directory: missing or a link, it does not start (it does not check the owner or list itself —
+  KNOWN-LIMITATIONS.md). Purge refuses while any process still runs as the
   service and removes links without following them (each directory is checked again just before it is entered). The
   service does not use Credential Manager (an administrator could not clean the virtual account's vault): the TLS
   key is `tls-key.pem` in that directory, persistence keys and MaxMind are unavailable. The admin channel is a
