@@ -167,14 +167,23 @@ fn check_data_dir(dir: &Path) -> Result<(), ExitCode> {
 pub(crate) struct Refusal {
     pub(crate) code: u8,
     pub(crate) text: String,
+    /// The OS refused this account: `selftest` then advises root or an
+    /// administrator prompt instead of starting the service.
+    pub(crate) denied: bool,
 }
 
 impl Refusal {
-    fn new(code: u8, text: impl Into<String>) -> Self {
+    pub(crate) fn new(code: u8, text: impl Into<String>) -> Self {
         Self {
             code,
             text: text.into(),
+            denied: false,
         }
+    }
+
+    pub(crate) fn denied_if(mut self, denied: bool) -> Self {
+        self.denied = denied;
+        self
     }
 
     fn report(self) -> ExitCode {
@@ -184,8 +193,10 @@ impl Refusal {
 
 /// Whether `path` exists; an unreadable directory is not "absent".
 fn present(path: &Path) -> Result<bool, Refusal> {
-    path.try_exists()
-        .map_err(|err| Refusal::new(EXIT_NEGATIVE, format!("{}: {err}", path.display())))
+    path.try_exists().map_err(|err| {
+        Refusal::new(EXIT_NEGATIVE, format!("{}: {err}", path.display()))
+            .denied_if(err.kind() == std::io::ErrorKind::PermissionDenied)
+    })
 }
 
 /// One line per settings file and whether it is usable.
@@ -275,7 +286,8 @@ pub(crate) fn admin_channel(command: &CliCommand) -> Result<AdminClient, Refusal
                     "cannot reach {} ({err}); run as the service's account or root",
                     socket.display()
                 ),
-            ))
+            )
+            .denied_if(err.kind() == std::io::ErrorKind::PermissionDenied))
         }
     }
     AdminClient::over_socket(&socket).map_err(|err| {
@@ -283,6 +295,7 @@ pub(crate) fn admin_channel(command: &CliCommand) -> Result<AdminClient, Refusal
             EXIT_UNREACHABLE,
             format!("cannot build the admin client: {err}"),
         )
+        .denied_if(is_denied(&err))
     })
 }
 
@@ -311,7 +324,8 @@ pub(crate) fn admin_channel(command: &CliCommand) -> Result<AdminClient, Refusal
                     "cannot read {} ({err}); run from an administrator prompt",
                     file.display()
                 ),
-            ))
+            )
+            .denied_if(err.kind() == std::io::ErrorKind::PermissionDenied))
         }
     };
     let name = name.trim();
@@ -326,6 +340,7 @@ pub(crate) fn admin_channel(command: &CliCommand) -> Result<AdminClient, Refusal
             EXIT_UNREACHABLE,
             format!("cannot build the admin client: {}", explain(&err)),
         )
+        .denied_if(is_denied(&err))
     })
 }
 
@@ -341,21 +356,29 @@ pub(crate) fn admin_channel(_command: &CliCommand) -> Result<AdminClient, Refusa
 
 /// `err`, plus the hint to change accounts when the OS refused the socket.
 pub(crate) fn explain(err: &AdminClientError) -> String {
+    if !is_denied(err) {
+        return err.to_string();
+    }
+    if cfg!(windows) {
+        format!("{err}; run from an administrator prompt")
+    } else {
+        format!("{err}; run as the service's account or root")
+    }
+}
+
+/// Whether the OS refused this account somewhere in `err`'s chain.
+fn is_denied(err: &AdminClientError) -> bool {
     let mut source: Option<&(dyn std::error::Error + 'static)> = Some(err);
     while let Some(current) = source {
         if current
             .downcast_ref::<std::io::Error>()
             .is_some_and(|io| io.kind() == std::io::ErrorKind::PermissionDenied)
         {
-            return if cfg!(windows) {
-                format!("{err}; run from an administrator prompt")
-            } else {
-                format!("{err}; run as the service's account or root")
-            };
+            return true;
         }
         source = current.source();
     }
-    err.to_string()
+    false
 }
 
 async fn fetch_status(client: &AdminClient) -> Result<AdminStatusResponse, ExitCode> {
@@ -369,7 +392,8 @@ pub(crate) async fn status_of(client: &AdminClient) -> Result<AdminStatusRespons
         Ok(Err(err)) => Err(Refusal::new(
             EXIT_UNREACHABLE,
             format!("the service does not answer: {}", explain(&err)),
-        )),
+        )
+        .denied_if(is_denied(&err))),
         Err(_) => Err(Refusal::new(
             EXIT_UNREACHABLE,
             "the service did not answer within 10 s",

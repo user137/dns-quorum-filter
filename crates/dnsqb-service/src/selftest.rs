@@ -107,8 +107,10 @@ fn advised(
 /// The data directory as found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DirState {
-    /// Missing, not a directory, or unreadable — the reason.
+    /// Missing, or not a directory — the reason.
     Unusable(String),
+    /// This account may not open it — the reason.
+    Denied(String),
     /// Unix: no access for group or others.
     #[cfg(unix)]
     Private,
@@ -152,7 +154,7 @@ pub(crate) struct Inputs {
     pub(crate) live: Option<Result<Option<LogEntryView>, String>>,
     pub(crate) block: Option<BlockProbe>,
     /// Whether `admin-auth` exists.
-    pub(crate) admin_auth: Option<Result<bool, String>>,
+    pub(crate) admin_auth: Option<Result<bool, Refusal>>,
 }
 
 /// What the prerequisite checks allow the live query to do.
@@ -166,8 +168,9 @@ pub(crate) fn live_query_allowed(status: &AdminStatusResponse) -> bool {
 /// answer (it wins over 1), 1 on any failure, else 0.
 pub(crate) fn evaluate(inputs: &Inputs) -> (Vec<Check>, u8) {
     let mut checks = Vec::with_capacity(16);
+    let dir_denied = matches!(inputs.dir, DirState::Denied(_));
     checks.push(data_directory(&inputs.dir));
-    checks.push(configuration(inputs.config.as_ref()));
+    checks.push(configuration(inputs.config.as_ref(), dir_denied));
     match &inputs.status {
         Ok(status) => {
             checks.push(check(
@@ -181,6 +184,22 @@ pub(crate) fn evaluate(inputs: &Inputs) -> (Vec<Check>, u8) {
             ));
             service_checks(status, inputs, &mut checks);
         }
+        // One failure for a missing `sudo`, not one per file it hides.
+        Err(refusal) if refusal.denied || dir_denied => {
+            checks.push(if dir_denied {
+                check("service", Outcome::Skip, NEEDS_RIGHTS)
+            } else {
+                advised(
+                    "service",
+                    Outcome::Fail,
+                    refusal.text.clone(),
+                    ACCESS_ADVICE,
+                )
+            });
+            for name in SERVICE_DEPENDENT {
+                checks.push(check(name, Outcome::Skip, NEEDS_RIGHTS));
+            }
+        }
         Err(refusal) => {
             checks.push(advised(
                 "service",
@@ -193,7 +212,7 @@ pub(crate) fn evaluate(inputs: &Inputs) -> (Vec<Check>, u8) {
             }
         }
     }
-    checks.push(browser_sign_in(inputs.admin_auth.as_ref()));
+    checks.push(browser_sign_in(inputs.admin_auth.as_ref(), dir_denied));
     let code = if inputs.status.is_err() {
         EXIT_UNREACHABLE
     } else if checks.iter().any(|c| c.result == Outcome::Fail) {
@@ -203,6 +222,13 @@ pub(crate) fn evaluate(inputs: &Inputs) -> (Vec<Check>, u8) {
     };
     (checks, code)
 }
+
+const NEEDS_RIGHTS: &str = "not checked without root or administrator rights";
+
+#[cfg(unix)]
+const ACCESS_ADVICE: &str = "run it as root: sudo dnsqb-service selftest --data-dir <dir>";
+#[cfg(not(unix))]
+const ACCESS_ADVICE: &str = "run it from an administrator prompt";
 
 #[cfg(unix)]
 const SERVICE_ADVICE: &str =
@@ -234,6 +260,7 @@ fn data_directory(dir: &DirState) -> Check {
             reason.clone(),
             "check --data-dir: the directory the service runs with",
         ),
+        DirState::Denied(reason) => advised(NAME, Outcome::Fail, reason.clone(), ACCESS_ADVICE),
         #[cfg(unix)]
         DirState::Private => check(NAME, Outcome::Ok, "present, private to its owner"),
         #[cfg(unix)]
@@ -252,10 +279,12 @@ fn data_directory(dir: &DirState) -> Check {
     }
 }
 
-fn configuration(config: Option<&Result<Vec<(String, bool)>, Refusal>>) -> Check {
+fn configuration(config: Option<&Result<Vec<(String, bool)>, Refusal>>, dir_denied: bool) -> Check {
     const NAME: &str = "configuration";
     match config {
+        None if dir_denied => check(NAME, Outcome::Skip, NEEDS_RIGHTS),
         None => check(NAME, Outcome::Skip, "no data directory"),
+        Some(Err(refusal)) if refusal.denied => check(NAME, Outcome::Skip, NEEDS_RIGHTS),
         Some(Err(refusal)) => check(NAME, Outcome::Fail, refusal.text.clone()),
         Some(Ok(lines)) => {
             let detail = lines
@@ -401,11 +430,7 @@ fn port_53_checks(
             checks.push(check("port_53_answers", Outcome::Skip, "not listening"));
         }
         PlainDnsStateView::Listening => {
-            checks.push(check(
-                "port_53",
-                Outcome::Ok,
-                "listening on 127.0.0.1 and ::1",
-            ));
+            checks.push(check("port_53", Outcome::Ok, "listening on loopback"));
             checks.push(match probes {
                 Some((Ok(()), Ok(()))) => check(
                     "port_53_answers",
@@ -492,7 +517,9 @@ fn filtering(
         String::new()
     };
     if answered == 0 {
-        let detail = if failed.is_empty() {
+        let detail = if failed.is_empty() && not_awaited > 0 {
+            String::from("no provider answer was awaited")
+        } else if failed.is_empty() {
             String::from("no provider was asked")
         } else {
             format!("no provider answered: {}", failed.join(", "))
@@ -567,10 +594,12 @@ fn block(consent: bool, probe: Option<&BlockProbe>) -> Check {
     }
 }
 
-fn browser_sign_in(admin_auth: Option<&Result<bool, String>>) -> Check {
+fn browser_sign_in(admin_auth: Option<&Result<bool, Refusal>>, dir_denied: bool) -> Check {
     const NAME: &str = "browser_sign_in";
     match admin_auth {
+        None if dir_denied => check(NAME, Outcome::Skip, NEEDS_RIGHTS),
         None => check(NAME, Outcome::Skip, "no data directory"),
+        Some(Err(refusal)) if refusal.denied => check(NAME, Outcome::Skip, NEEDS_RIGHTS),
         Some(Ok(true)) => check(NAME, Outcome::Ok, "a password is set"),
         Some(Ok(false)) => advised(
             NAME,
@@ -578,7 +607,7 @@ fn browser_sign_in(admin_auth: Option<&Result<bool, String>>) -> Check {
             "no password: the admin page stays closed",
             "for the admin page: dnsqb-service admin setup-link",
         ),
-        Some(Err(reason)) => check(NAME, Outcome::Warn, reason.clone()),
+        Some(Err(refusal)) => check(NAME, Outcome::Warn, refusal.text.clone()),
     }
 }
 
@@ -706,17 +735,21 @@ async fn collect(command: &CliCommand) -> Inputs {
         || DirState::Unusable(String::from("no --data-dir")),
         dir_state,
     );
-    let usable = !matches!(dir_state, DirState::Unusable(_));
+    let usable = !matches!(dir_state, DirState::Unusable(_) | DirState::Denied(_));
     let config = match dir {
         Some(dir) if usable => Some(config_report(dir)),
         _ => None,
     };
     let admin_auth = match dir {
-        Some(dir) if usable => Some(
-            dir.join(crate::admin_auth::AUTH_FILE)
-                .try_exists()
-                .map_err(|err| format!("cannot read the password file: {err}")),
-        ),
+        Some(dir) if usable => Some(dir.join(crate::admin_auth::AUTH_FILE).try_exists().map_err(
+            |err| {
+                Refusal::new(
+                    EXIT_NEGATIVE,
+                    format!("cannot read the password file: {err}"),
+                )
+                .denied_if(err.kind() == std::io::ErrorKind::PermissionDenied)
+            },
+        )),
         _ => None,
     };
     let status = match admin_channel(command) {
@@ -970,7 +1003,7 @@ fn dir_state(dir: &Path) -> DirState {
             }
         }
         Ok(_) => DirState::Unusable(format!("{} is not a directory", dir.display())),
-        Err(err) => DirState::Unusable(unusable(dir, &err)),
+        Err(err) => unusable(dir, &err),
     }
 }
 
@@ -979,18 +1012,19 @@ fn dir_state(dir: &Path) -> DirState {
     match std::fs::metadata(dir) {
         Ok(meta) if meta.is_dir() => DirState::Unchecked,
         Ok(_) => DirState::Unusable(format!("{} is not a directory", dir.display())),
-        Err(err) => DirState::Unusable(unusable(dir, &err)),
+        Err(err) => unusable(dir, &err),
     }
 }
 
-fn unusable(dir: &Path, err: &std::io::Error) -> String {
-    if err.kind() == std::io::ErrorKind::NotFound {
-        format!("no data directory at {}", dir.display())
-    } else {
-        format!(
-            "cannot open {} ({err}); run as root or from an administrator prompt",
-            dir.display()
-        )
+fn unusable(dir: &Path, err: &std::io::Error) -> DirState {
+    match err.kind() {
+        std::io::ErrorKind::NotFound => {
+            DirState::Unusable(format!("no data directory at {}", dir.display()))
+        }
+        std::io::ErrorKind::PermissionDenied => {
+            DirState::Denied(format!("cannot open {}: {err}", dir.display()))
+        }
+        _ => DirState::Unusable(format!("cannot open {}: {err}", dir.display())),
     }
 }
 
@@ -1148,10 +1182,7 @@ mod tests {
     #[test]
     fn an_unreachable_service_exits_2_and_skips_what_needs_it() {
         let mut inputs = healthy();
-        inputs.status = Err(Refusal {
-            code: 2,
-            text: String::from("the service is not running"),
-        });
+        inputs.status = Err(Refusal::new(2, "the service is not running"));
         // A broken config at the same time: 2 still wins.
         inputs.config = Some(Ok(vec![(String::from("resolver_config.toml: bad"), false)]));
         let (checks, code) = evaluate(&inputs);
@@ -1162,6 +1193,47 @@ mod tests {
             assert_eq!(result_of(&checks, name), Outcome::Skip, "{name}");
         }
         assert_eq!(checks.len(), 15);
+    }
+
+    #[test]
+    fn a_missing_sudo_is_one_failure_with_the_rights_advice() {
+        // The data directory hides everything (Linux: /var/lib/private).
+        let mut inputs = healthy();
+        inputs.dir = DirState::Denied(String::from("cannot open /var/lib/x: denied"));
+        inputs.config = None;
+        inputs.admin_auth = None;
+        inputs.status = Err(Refusal::new(2, "cannot reach the socket").denied_if(true));
+        let (checks, code) = evaluate(&inputs);
+        assert_eq!(code, 2);
+        let failures: Vec<&Check> = checks
+            .iter()
+            .filter(|c| c.result == Outcome::Fail)
+            .collect();
+        assert_eq!(failures.len(), 1, "{checks:?}");
+        assert_eq!(failures[0].name, "data_directory");
+        assert!(failures[0]
+            .advice
+            .as_deref()
+            .is_some_and(|a| !a.contains("start")));
+        assert!(checks
+            .iter()
+            .all(|c| c.advice.as_deref().is_none_or(|a| !a.contains("start it"))));
+
+        // The directory opens, the files and the channel don't (Windows).
+        let mut inputs = healthy();
+        inputs.config = Some(Err(Refusal::new(1, "denied").denied_if(true)));
+        inputs.admin_auth = Some(Err(Refusal::new(1, "denied").denied_if(true)));
+        inputs.status = Err(Refusal::new(2, "cannot read admin-pipe").denied_if(true));
+        let (checks, code) = evaluate(&inputs);
+        assert_eq!(code, 2);
+        let failures: Vec<&str> = checks
+            .iter()
+            .filter(|c| c.result == Outcome::Fail)
+            .map(|c| c.name)
+            .collect();
+        assert_eq!(failures, ["service"]);
+        assert_eq!(result_of(&checks, "configuration"), Outcome::Skip);
+        assert_eq!(result_of(&checks, "browser_sign_in"), Outcome::Skip);
     }
 
     #[test]

@@ -211,6 +211,14 @@ try {
     $said = Get-Content -LiteralPath $errFile -Raw
     Write-Output "standard user's status: exit $($cli.ExitCode): $said"
     if ($cli.ExitCode -ne 2 -or $said -notmatch 'administrator prompt') { Fail 'a standard user reached the service' }
+    $cli = Start-Process -FilePath $exe -ArgumentList @('selftest', '--data-dir', "`"$DataDir`"") `
+        -Credential $credential -WorkingDirectory $env:SystemRoot -Wait -PassThru `
+        -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+    $said = Get-Content -LiteralPath $outFile -Raw
+    Write-Output "standard user's selftest: exit $($cli.ExitCode)`n$said"
+    if ($cli.ExitCode -ne 2) { Fail "a standard user's selftest exited $($cli.ExitCode), not 2" }
+    if ($said -notmatch 'administrator prompt' -or $said -match 'start it') { Fail "a standard user's selftest gave the wrong advice" }
+    if (([regex]::Matches($said, '(?m)^\[FAIL\]')).Count -ne 1) { Fail "a standard user's selftest has more than one failure" }
     # The pipe itself, by name, without the data directory.
     $probe = "try { `$c = New-Object IO.Pipes.NamedPipeClientStream('.', '$pipeShort', 'InOut'); " +
         "`$c.Connect(3000); exit 1 } catch [UnauthorizedAccessException] { exit 0 } catch { exit 3 }"

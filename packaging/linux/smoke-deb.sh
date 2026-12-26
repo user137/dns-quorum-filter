@@ -64,6 +64,13 @@ code=0
 cat selftest.txt
 [ "$code" -eq 1 ] || fail "selftest before consent: expected 1, got $code"
 grep -q '^\[FAIL\] consent ' selftest.txt || fail "selftest does not name the missing consent"
+code=0
+runuser -u nobody -- "$cli" selftest --data-dir "$data" > selftest.txt || code=$?
+cat selftest.txt
+[ "$code" -eq 2 ] || fail "selftest without root: expected 2, got $code"
+grep -q 'sudo' selftest.txt || fail "selftest without root does not advise sudo"
+grep -q 'start it' selftest.txt && fail "selftest without root advises starting a running service"
+[ "$(grep -c '^\[FAIL\]' selftest.txt)" -eq 1 ] || fail "selftest without root: more than one failure"
 "$cli" consent grant --yes --data-dir "$data" || fail "consent grant"
 code=0
 "$cli" status --data-dir "$data" || code=$?
