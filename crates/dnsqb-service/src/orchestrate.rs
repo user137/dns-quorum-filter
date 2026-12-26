@@ -302,7 +302,7 @@ pub(crate) async fn run_with(mode: RunMode, hooks: Option<ServiceHooks>) {
     tracing::info!("dns-quorum-filter listening on https://127.0.0.1:{port}/dns-query");
 
     spawn_mode_tasks(supervised, stop, &state, app_data.as_deref());
-    spawn_admin_socket(&mode, &state, admin.as_ref());
+    spawn_admin_socket(&mode, &state, admin.as_ref(), &acceptor);
     // T-305 batch 3b: plain DNS starts where DoH does, after the flag
     // watchers are spawned, not before them. A failed bind is a status
     // (`BIND_FAILED`), never a startup failure — `DoH` keeps working.
@@ -351,7 +351,6 @@ async fn serve_on(
 #[cfg(feature = "server")]
 struct ServerAdmin {
     listener: tokio::net::TcpListener,
-    #[cfg_attr(not(unix), allow(dead_code))]
     port: u16,
     auth: Arc<crate::admin_auth::AdminAuth>,
 }
@@ -750,12 +749,13 @@ fn spawn_admin_socket(
     mode: &RunMode,
     state: &Arc<AppState<ReqwestDohClient>>,
     admin: Option<&ServerAdmin>,
+    _acceptor: &TlsAcceptor,
 ) {
     let (RunMode::Supervised(options), Some(admin)) = (mode, admin) else {
         return;
     };
     let auth = Arc::clone(&admin.auth);
-    let info = crate::admin_socket::SocketInfo {
+    let info = crate::admin_local::SocketInfo {
         admin_port: admin.port,
         cert: options.data_dir().join("cert.pem"),
     };
@@ -777,13 +777,50 @@ fn spawn_admin_socket(
     }
 }
 
-/// No local admin socket off Unix (Windows Server: batch 7b) or without the
-/// `server` feature.
-#[cfg(not(all(unix, feature = "server")))]
+/// T-305 batch 7b: on Windows the local admin channel is a named pipe
+/// carrying TLS with the service's certificate (`admin_pipe`). Same rule as
+/// the socket: one that can't be created ends startup.
+#[cfg(all(windows, feature = "server"))]
+fn spawn_admin_socket(
+    mode: &RunMode,
+    state: &Arc<AppState<ReqwestDohClient>>,
+    admin: Option<&ServerAdmin>,
+    acceptor: &TlsAcceptor,
+) {
+    let (RunMode::Supervised(options), Some(admin)) = (mode, admin) else {
+        return;
+    };
+    let info = crate::admin_local::SocketInfo {
+        admin_port: admin.port,
+        cert: options.data_dir().join("cert.pem"),
+    };
+    match crate::admin_pipe::bind(options.data_dir()) {
+        Ok((pipe, first)) => {
+            tracing::info!("admin pipe named in {}", crate::admin_pipe::PIPE_NAME_FILE);
+            tokio::spawn(crate::admin_pipe::serve(
+                pipe,
+                first,
+                acceptor.clone(),
+                Arc::clone(state),
+                Arc::clone(&admin.auth),
+                info,
+            ));
+        }
+        Err(err) => {
+            tracing::error!("cannot open the admin pipe: {err}");
+            std::process::exit(1);
+        }
+    }
+}
+
+/// No local admin channel without the `server` feature, or on a platform
+/// that is neither Unix nor Windows.
+#[cfg(not(all(any(unix, windows), feature = "server")))]
 fn spawn_admin_socket(
     _mode: &RunMode,
     _state: &Arc<AppState<ReqwestDohClient>>,
     _admin: Option<&ServerAdmin>,
+    _acceptor: &TlsAcceptor,
 ) {
 }
 

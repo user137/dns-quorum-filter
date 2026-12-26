@@ -83,6 +83,59 @@ foreach ($file in @('cert.pem', 'tls-key.pem', 'logs\dnsqb-service.log')) {
 }
 $keyHash = (Get-FileHash -LiteralPath (Join-Path $DataDir 'tls-key.pem')).Hash
 
+Step 'admin pipe: status and consent from an administrator'
+$exe = Join-Path $InstallDir 'dnsqb-service.exe'
+& $exe status --data-dir $DataDir
+if ($LASTEXITCODE -ne 1) { Fail "status before consent exited $LASTEXITCODE, not 1 (not protected)" }
+& $exe consent grant --yes --data-dir $DataDir
+if ($LASTEXITCODE -ne 0) { Fail "consent grant exited $LASTEXITCODE" }
+& $exe status --data-dir $DataDir
+if ($LASTEXITCODE -ne 0) { Fail "status after consent exited $LASTEXITCODE, not 0 (protected)" }
+$log = Get-Content -LiteralPath (Join-Path $DataDir 'logs\dnsqb-service.log') -Raw
+if ($log -notmatch 'admin pipe POST /admin/consent -> 200 \(pipe\)') { Fail 'no audit line for the consent' }
+
+Step 'admin pipe: no write access for ordinary accounts'
+$pipeName = (Get-Content -LiteralPath (Join-Path $DataDir 'admin-pipe') -Raw).Trim()
+$pipeAcl = Get-Acl -LiteralPath $pipeName
+$pipeAcl.Access | Format-Table IdentityReference, AccessControlType, FileSystemRights -AutoSize | Out-String | Write-Output
+# FILE_WRITE_DATA (2) or FILE_CREATE_PIPE_INSTANCE (4).
+$writeBits = 2 -bor 4
+$broad = @('S-1-1-0', 'S-1-5-32-545', 'S-1-5-11', 'S-1-5-7')
+foreach ($rule in $pipeAcl.Access) {
+    $sid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+    if ($rule.AccessControlType -eq 'Allow' -and $broad -contains $sid -and
+        ([int]$rule.FileSystemRights -band $writeBits)) {
+        Fail "the pipe gives $sid write access"
+    }
+}
+
+Step 'admin pipe: a standard user is refused'
+$user = 'dqfsmoke'
+$password = New-Object Security.SecureString
+foreach ($char in ('Aa1!' + [Guid]::NewGuid().ToString('N')).ToCharArray()) { $password.AppendChar($char) }
+New-LocalUser -Name $user -Password $password -AccountNeverExpires | Out-Null
+try {
+    $credential = New-Object Management.Automation.PSCredential $user, $password
+    $outFile = Join-Path $env:TEMP 'dqf-user.out'
+    $errFile = Join-Path $env:TEMP 'dqf-user.err'
+    $cli = Start-Process -FilePath $exe -ArgumentList @('status', '--data-dir', "`"$DataDir`"") `
+        -Credential $credential -WorkingDirectory $env:SystemRoot -Wait -PassThru `
+        -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+    $said = Get-Content -LiteralPath $errFile -Raw
+    Write-Output "standard user's status: exit $($cli.ExitCode): $said"
+    if ($cli.ExitCode -ne 2 -or $said -notmatch 'administrator prompt') { Fail 'a standard user reached the service' }
+    # The pipe itself, by name, without the data directory.
+    $probe = "try { `$c = New-Object IO.Pipes.NamedPipeClientStream('.', '$($pipeName.Substring(9))', 'InOut'); " +
+        "`$c.Connect(3000); exit 1 } catch [UnauthorizedAccessException] { exit 0 } catch { exit 3 }"
+    $direct = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') `
+        -ArgumentList @('-NoProfile', '-NonInteractive', '-Command', $probe) `
+        -Credential $credential -WorkingDirectory $env:SystemRoot -Wait -PassThru
+    Write-Output "standard user's pipe open: exit $($direct.ExitCode)"
+    if ($direct.ExitCode -ne 0) { Fail 'a standard user could open the admin pipe (or the probe failed)' }
+} finally {
+    Remove-LocalUser -Name $user
+}
+
 Step 'stop'
 Stop-Service -Name $ServiceName
 Wait-ServiceStatus 'Stopped'

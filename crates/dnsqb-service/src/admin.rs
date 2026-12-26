@@ -2109,6 +2109,34 @@ impl AdminClient {
         })
     }
 
+    /// T-305 batch 7b: a client for the server edition's local admin channel
+    /// on Windows — TLS over the named pipe `pipe`, pinned to
+    /// `data_dir/cert.pem` like [`Self::new`] (the pipe's name proves
+    /// nothing; the certificate does). HTTP/1 only, which is all the pipe
+    /// serves.
+    ///
+    /// # Errors
+    ///
+    /// [`AdminClientError::CertRead`] if `cert.pem` can't be read, or
+    /// [`AdminClientError::ClientBuild`].
+    #[cfg(all(windows, feature = "server"))]
+    pub fn over_pipe(pipe: &str, data_dir: &Path) -> Result<Self, AdminClientError> {
+        let cert_pem = fs::read(data_dir.join("cert.pem")).map_err(AdminClientError::CertRead)?;
+        let cert =
+            reqwest::Certificate::from_pem(&cert_pem).map_err(AdminClientError::ClientBuild)?;
+        let client = reqwest::Client::builder()
+            .windows_named_pipe(pipe.to_owned())
+            .tls_certs_only([cert])
+            .http1_only()
+            .no_proxy()
+            .build()
+            .map_err(AdminClientError::ClientBuild)?;
+        Ok(Self {
+            client,
+            base_url: String::from("https://127.0.0.1"),
+        })
+    }
+
     /// Builds a client pinned to the certificate persisted at
     /// `app_data_dir/cert.pem`, targeting `https://127.0.0.1:<port>`.
     ///

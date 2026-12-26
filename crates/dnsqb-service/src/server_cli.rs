@@ -230,13 +230,56 @@ fn client(command: &CliCommand) -> Result<AdminClient, ExitCode> {
     })
 }
 
-/// Off Unix there is no local admin channel yet (Windows Server: batch 7b):
-/// the service's TCP ports serve `DoH` and the signed-in browser admin only.
-#[cfg(not(unix))]
+/// Windows (T-305 batch 7b): the named pipe the running service published in
+/// `<data-dir>\admin-pipe`. That directory is for administrators and the
+/// service only, so an ordinary account stops here.
+#[cfg(windows)]
+fn client(command: &CliCommand) -> Result<AdminClient, ExitCode> {
+    use crate::admin_pipe::{is_valid_name, PIPE_NAME_FILE};
+    let Some(dir) = &command.data_dir else {
+        return Err(fail(EXIT_USAGE, "this command needs --data-dir"));
+    };
+    let file = dir.join(PIPE_NAME_FILE);
+    let name = match std::fs::read_to_string(&file) {
+        Ok(name) => name,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(fail(
+                EXIT_UNREACHABLE,
+                &format!("the service is not running (no {})", file.display()),
+            ))
+        }
+        Err(err) => {
+            return Err(fail(
+                EXIT_UNREACHABLE,
+                &format!(
+                    "cannot read {} ({err}); run from an administrator prompt",
+                    file.display()
+                ),
+            ))
+        }
+    };
+    let name = name.trim();
+    if !is_valid_name(name) {
+        return Err(fail(
+            EXIT_UNREACHABLE,
+            &format!("{} does not name an admin pipe", file.display()),
+        ));
+    }
+    AdminClient::over_pipe(name, dir).map_err(|err| {
+        fail(
+            EXIT_UNREACHABLE,
+            &format!("cannot build the admin client: {}", explain(&err)),
+        )
+    })
+}
+
+/// Neither Unix nor Windows: no local admin channel; the service's TCP ports
+/// serve `DoH` and the signed-in browser admin only.
+#[cfg(not(any(unix, windows)))]
 fn client(_command: &CliCommand) -> Result<AdminClient, ExitCode> {
     Err(fail(
         EXIT_UNREACHABLE,
-        "the command-line admin channel is Unix-only for now (Windows Server: a later version)",
+        "no command-line admin channel on this platform",
     ))
 }
 
@@ -248,7 +291,11 @@ fn explain(err: &AdminClientError) -> String {
             .downcast_ref::<std::io::Error>()
             .is_some_and(|io| io.kind() == std::io::ErrorKind::PermissionDenied)
         {
-            return format!("{err}; run as the service's account or root");
+            return if cfg!(windows) {
+                format!("{err}; run from an administrator prompt")
+            } else {
+                format!("{err}; run as the service's account or root")
+            };
         }
         source = current.source();
     }

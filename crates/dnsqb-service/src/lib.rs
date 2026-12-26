@@ -124,6 +124,10 @@ mod admin;
 mod admin_auth;
 #[cfg(feature = "server")]
 mod admin_gate;
+#[cfg(feature = "server")]
+mod admin_local;
+#[cfg(all(windows, feature = "server"))]
+mod admin_pipe;
 #[cfg(all(unix, feature = "server"))]
 mod admin_socket;
 mod admin_ui;
