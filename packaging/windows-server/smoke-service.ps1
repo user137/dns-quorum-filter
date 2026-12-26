@@ -173,9 +173,17 @@ Stop-Service -Name $ServiceName
 Wait-ServiceStatus 'Stopped'
 $config = Join-Path $DataDir 'resolver_config.toml'
 if ((Get-Content -LiteralPath $config -Raw) -notmatch 'domain_sharing_consent = "given"') { Fail 'consent not saved' }
-$lanIp = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-    Where-Object { $_.IPAddress -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' } |
-    Select-Object -ExpandProperty IPAddress -First 1
+# The adapter with the default gateway: a Hyper-V or WSL virtual adapter
+# often has Windows' own DNS proxy on port 53 already.
+$lanIp = Get-NetIPConfiguration |
+    Where-Object { $null -ne $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' } |
+    ForEach-Object { $_.IPv4Address.IPAddress } |
+    Where-Object { $_ -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' } |
+    Select-Object -First 1
+if ($lanIp -and (Get-NetUDPEndpoint -LocalAddress $lanIp -LocalPort 53 -ErrorAction SilentlyContinue)) {
+    Write-Output "port 53 on $lanIp is already taken here: the LAN part is skipped"
+    $lanIp = $null
+}
 $extra = "`n[plain_dns]`nenabled = true`n"
 if ($lanIp) {
     $extra += "`n[lan]`nlisten = [`"$lanIp`"]`nallow_from = [`"$lanIp/32`"]`n"
@@ -190,8 +198,12 @@ Wait-Ready
 
 Step 'port 53 is ours, UDP and TCP'
 $servicePid = Get-ServicePid
+# Our addresses only: elsewhere (a virtual adapter) Windows may run its own.
+$ours = @('127.0.0.1', '::1') + @($lanIp | Where-Object { $_ })
 $holders = @(Get-NetUDPEndpoint -LocalPort 53 -ErrorAction SilentlyContinue) +
-    @(Get-NetTCPConnection -LocalPort 53 -State Listen -ErrorAction SilentlyContinue)
+    @(Get-NetTCPConnection -LocalPort 53 -State Listen -ErrorAction SilentlyContinue) |
+    Where-Object { $ours -contains $_.LocalAddress }
+if (@($holders).Count -eq 0) { Fail 'nothing listens on port 53 at our addresses' }
 $holders | Format-Table LocalAddress, LocalPort, OwningProcess -AutoSize | Out-String | Write-Output
 foreach ($holder in $holders) {
     if ($holder.OwningProcess -ne $servicePid) {
