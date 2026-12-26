@@ -44,7 +44,9 @@ pub enum StartupFailure {
     /// `resolver_config.toml` exists but is empty, unparsable, or fails
     /// validation — the one cause the tray's «Скинути налаштування» answers.
     ConfigInvalid,
-    /// `resolver_config.toml` exists but could not be read.
+    /// `resolver_config.toml` exists but could not be read, or
+    /// `overrides.toml` exists but could not be read, parsed or sized
+    /// (DECISIONS.md 2026-12-26; not resettable by «Скинути налаштування»).
     ConfigUnreadable,
     /// The TLS certificate or its private key (OS secret store) is unavailable.
     CertificateUnavailable,

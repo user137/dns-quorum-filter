@@ -1512,9 +1512,13 @@ async fn serve_until_shutdown(
 /// `OverrideLists::load` already treats a missing file as "no overrides
 /// yet," so a first run with no file present starts empty rather than
 /// failing. A missing `app_data` (the app-data directory couldn't be
-/// resolved) is not fatal either — SPEC.md's user-safety principle:
-/// starting with no overrides is strictly better than refusing to start at
-/// all.
+/// resolved) is not fatal either: there is no file to lose.
+///
+/// A file that is there but can't be read or parsed **is** fatal
+/// (DECISIONS.md 2026-12-26): starting with empty lists ran the service
+/// without the user's own blocklist, said so only in the log, and the next
+/// admin edit's save overwrote their file. Same rule as
+/// [`load_resolver_config`].
 ///
 /// Returns the invalid (unparseable) lines alongside the parsed lists
 /// (T-47) — `AppState` keeps both so a later admin-channel edit's `save()`
@@ -1524,6 +1528,13 @@ fn load_overrides(app_data: Option<&Path>) -> (OverrideLists, Vec<InvalidEntry>)
         tracing::warn!("no app-data directory available, starting with empty override lists");
         return (OverrideLists::empty(), Vec::new());
     };
+    match try_load_overrides(dir) {
+        Ok(loaded) => loaded,
+        Err(reason) => fail_startup(Some(dir), reason),
+    }
+}
+
+fn try_load_overrides(dir: &Path) -> Result<(OverrideLists, Vec<InvalidEntry>), StartupFailure> {
     let toml_path = dir.join("overrides.toml");
     warn_if_legacy_json_sibling_exists(&toml_path, &dir.join("overrides.json"));
     match OverrideLists::load(&toml_path) {
@@ -1535,11 +1546,13 @@ fn load_overrides(app_data: Option<&Path>) -> (OverrideLists, Vec<InvalidEntry>)
                     if invalid.len() == 1 { "y" } else { "ies" }
                 );
             }
-            (overrides, invalid)
+            Ok((overrides, invalid))
         }
         Err(err) => {
-            tracing::warn!("failed to load override lists ({err}), starting with none");
-            (OverrideLists::empty(), Vec::new())
+            tracing::error!(
+                "failed to load overrides.toml ({err}); fix it or move it aside, then start again"
+            );
+            Err(StartupFailure::ConfigUnreadable)
         }
     }
 }
@@ -1593,6 +1606,43 @@ fn warn_if_legacy_json_sibling_exists(toml_path: &Path, json_path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::await_final_flushes;
+
+    // A present overrides.toml the service can't use must stop the start,
+    // not run it unfiltered by the user's own blocklist (and let the next
+    // save overwrite their file). A missing file is a first run.
+    #[test]
+    fn an_unusable_overrides_file_fails_the_start_and_a_missing_one_does_not() {
+        use crate::startup_failure::StartupFailure;
+        let Ok(dir) = tempfile::tempdir() else {
+            panic!("tempdir");
+        };
+        match super::try_load_overrides(dir.path()) {
+            Ok((lists, invalid)) => {
+                assert!(lists.entries().is_empty() && invalid.is_empty());
+            }
+            Err(reason) => panic!("a missing file failed the start: {reason:?}"),
+        }
+        let path = dir.path().join("overrides.toml");
+        if let Err(err) = std::fs::write(&path, "blocklist = [\"blocked.test\"]\n") {
+            panic!("write: {err}");
+        }
+        assert!(super::try_load_overrides(dir.path()).is_ok());
+        if let Err(err) = std::fs::write(&path, "blocklist = [\"unterminated\n") {
+            panic!("write: {err}");
+        }
+        assert_eq!(
+            super::try_load_overrides(dir.path()).err(),
+            Some(StartupFailure::ConfigUnreadable)
+        );
+        // A directory where the file should be: a read error, not "missing".
+        if let Err(err) = std::fs::remove_file(&path).and_then(|()| std::fs::create_dir(&path)) {
+            panic!("replace with a directory: {err}");
+        }
+        assert_eq!(
+            super::try_load_overrides(dir.path()).err(),
+            Some(StartupFailure::ConfigUnreadable)
+        );
+    }
 
     #[cfg(unix)]
     #[test]

@@ -171,6 +171,34 @@ systemctl reset-failed dnsqb-service
 systemctl start dnsqb-service
 wait_state active
 
+step "an unreadable overrides.toml stops the start instead of dropping the blocklist"
+systemctl stop dnsqb-service
+wait_state inactive
+overrides="$data/overrides.toml"
+saved=$(mktemp)
+cp "$overrides" "$saved"
+moved=$(mktemp)
+cp "$saved" "$moved"
+mv "$moved" "$overrides"
+systemctl reset-failed dnsqb-service || true
+systemctl start dnsqb-service || true
+i=0
+until journalctl -u dnsqb-service --no-pager --since "-30s" | grep -q "failed to load overrides.toml"; do
+    i=$((i + 1))
+    [ "$i" -le 20 ] || fail "the unreadable overrides.toml is not named in the log"
+    sleep 0.5
+done
+[ "$(systemctl is-active dnsqb-service || true)" != active ] || fail "started without the blocklist"
+systemctl stop dnsqb-service || true
+chown --reference="$data" "$overrides"
+cmp -s "$saved" "$overrides" || fail "the operator's overrides.toml was changed"
+rm "$saved"
+systemctl reset-failed dnsqb-service
+systemctl start dnsqb-service
+wait_state active
+wait_ready
+[ "$(answer 127.0.0.1 "$blocked")" = 0.0.0.0 ] || fail "the blocklist is not back"
+
 step "remove disables and stops it and keeps the data, purge deletes it"
 systemctl enable dnsqb-service
 apt-get remove -y -q dnsqb-service

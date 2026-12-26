@@ -179,7 +179,7 @@ TASKS-DONE.md, never here.
   through `ImportCredential=`, which needs systemd 254 (older: no keys, persistence refused with a reason). The
   data directory exists only after the first start, and the settings file is edited with the service stopped,
   in place: a file root creates or moves there with mode 0600 (`mktemp`, umask 077) is unreadable to the
-  service — for `overrides.toml` that means a start with empty lists and a warning only. The aarch64 binary is
+  service, and the start fails (`CONFIG_UNREADABLE`, the log names the file). The aarch64 binary is
   static but not PIE (x86_64 is static-pie): no ASLR on ARM64 (T-313). One `[lan]` address that appears more
   than ~10 s after boot uses up the 5 restarts, and the whole service (loopback too) stays failed until
   `reset-failed` — enable the distribution's wait-online service.
