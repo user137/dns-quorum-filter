@@ -141,8 +141,9 @@ crates/
   dnsqb-watcher/   # watchdog: взаємний heartbeat, автовідновлення, ідемпотентний запуск (Фаза 3)
 ```
 
-`packaging/` — MSIX для Windows; `packaging/linux/` — `.deb`/`.rpm` серверної редакції під systemd (T-305, ще не
-випущено, лише артефакти CI; SERVICES.md).
+`packaging/` — MSIX для Windows; `packaging/linux/` — `.deb`/`.rpm` серверної редакції під systemd;
+`packaging/windows-server/` — скрипти встановлення служби Windows Server (T-305, ще не випущено, лише артефакти й
+смоук CI; SERVICES.md).
 
 ## Встановлення (MSIX)
 

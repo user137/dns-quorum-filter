@@ -1404,9 +1404,7 @@ fn load_geoip_source(app_data: Option<&Path>) -> GeoipSource {
     }
     match load_maxmind_credentials(dir) {
         Ok(Some(creds)) => {
-            tracing::info!(
-                "GeoIP source: MaxMind GeoLite2 (credentials from the OS credential store)"
-            );
+            tracing::info!("GeoIP source: MaxMind GeoLite2 (stored credentials)");
             GeoipSource::Maxmind(creds)
         }
         Ok(None) => {

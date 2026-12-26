@@ -33,7 +33,9 @@
 `/var/lib/dns-quorum-filter/` (з'являється на першому старті служби; правити при зупиненій службі, перевіряти
 `sudo dnsqb-service config check --data-dir /var/lib/dns-quorum-filter`). Прокоментований приклад серверних таблиць —
 `packaging/linux/resolver_config.example.toml`, у пакеті — `/usr/share/doc/dnsqb-service/`; тест
-`the_linux_package_example_config_loads` тримає його валідним.
+`the_linux_package_example_config_loads` тримає його валідним. Windows Server (батч 7b) — `%ProgramData%\dns-quorum-filter\`
+(створює `install-service.ps1`; правити при зупиненій службі з адміністраторського вікна,
+`dnsqb-service.exe config check --data-dir "%ProgramData%\dns-quorum-filter"`).
 
 Налаштування самого DoH-слухача. **Відсутній файл — це не помилка** (стартує з дефолтів нижче).
 **Порожній файл (0 байт або лише пробіли) — помилка** (`ConfigError::Empty`, хвиля 13b): атомарний

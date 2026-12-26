@@ -9229,6 +9229,21 @@ TASKS.md); переклади 35 локалей — машинні, без на�
   (дві копії одного exe): `0.0.0.0:0` — без запиту, `0.0.0.0:31337` — запит. Виправлено на порт від ОС (`a2d2a83`;
   Windows і Linux рандомізують ефемерний порт — RFC 5452 §9.2). Повторно на release.yml 51461488461 (`032b2cc`): ті самі
   A/SRV/PTR через DoH (35–242 мс), запиту немає, нових правил «Query User» немає. Тестові правила-блоки з досліду видалено.
+- [x] T-305 батч 7b — Windows Server (2026-12-26, гілка `t305-port53`, `f6b973e`, `a696dbb`, `e08cb9a`, `826904d`):
+  крейт `dnsqb-winsvc` (`windows-service` 0.8.1; макрос розгортає `unsafe` у крейт-викликач, тож лише тут, з SAFETY),
+  `--windows-service` лише з `--supervised`; `Running` після прив'язки слухачів, Stop → `StopPending` 30 с → плавний
+  вихід; лог у `<data-dir>\logs\dnsqb-service.log`; ключі — файловий бекенд Linux (`key_store::use_server_files`),
+  `tls-key.pem`, без персистенції й MaxMind. Адмін-канал — іменований канал з TLS (`admin_pipe`; спільна частина з
+  Unix-сокетом винесена в `admin_local`), CLI пінить `cert.pem`. `packaging/windows-server/` (PowerShell 5.1):
+  тека даних одним викликом із захищеним ACL, відмови до змін, повторне встановлення, purge без проходу посилань.
+  CI-джоб `windows-server` (windows-2022): `sc qc`/`qfailure`, ACL теки, `/health`, stop з кодом 0, CLI status 1 →
+  `consent grant` → 0 через канал, ACL каналу (Everyone/Anonymous лише читання), справжній стандартний користувач —
+  відмова CLI й прямого відкриття каналу, порт 53 UDP/TCP і LAN-адреса → `0.0.0.0`, без доменів у лозі,
+  `Stop-Process -Force` → SCM піднімає, зламаний конфіг → 5 стартів і зупинена, reinstall, uninstall/purge. Дві
+  знахідки CI: `Get-Acl` у 5.1 не бере `\\.\pipe\` (ACL читається через `NamedPipeClientStream.GetAccessControl`,
+  клієнт потребує `ReadData`, інакше .NET відмовляє з `direction`); перша приватна IPv4 раннера — адаптер Hyper-V,
+  де порт 53 тримає DNS-проксі Windows (служба слушно не стартувала) — смоук бере адаптер із шлюзом. Локально:
+  supervised-екземпляр на власних портах, status → consent → status через канал.
 - [x] T-305 батч 7a — Linux-пакети (2026-12-26, гілка `t305-port53`; перед ним `7536504` на `main` — yanked serde,
   pin-project-lite, async-executor, rustix 1.1.6 за `cargo audit`/`cargo deny` у CI): статичний musl x86_64 і aarch64
   на нативних раннерах (без cargo-zigbuild/cross/nfpm), `.deb` через `dpkg-deb`, `.rpm` через `rpmbuild` у Fedora 45

@@ -183,6 +183,14 @@ TASKS-DONE.md, never here.
   static but not PIE (x86_64 is static-pie): no ASLR on ARM64 (T-313). One `[lan]` address that appears more
   than ~10 s after boot uses up the 5 restarts, and the whole service (loopback too) stays failed until
   `reset-failed` — enable the distribution's wait-online service.
+  Windows Server (batch 7b): only a CI smoke — no release artifact, unsigned binary, no MSI or winget, a
+  PowerShell script installs it (T-313). No persistence (query log, cache, personal zone) and no MaxMind: the
+  keys would need Credential Manager, which this edition doesn't use. Logs go to
+  `<data-dir>\logs\dnsqb-service.log` only, not the Event Log; a failed start shows in the SCM events as a
+  service-specific code. The admin CLI needs an administrator prompt. A client that only reads the admin pipe
+  (any local account may open it for reading) holds one of its 4 instances for up to 10 s. The scripts don't
+  open the firewall for `[lan]`, and SCM recovery is 5 restarts 2 s apart, reset after 600 s without a failure:
+  after that it stays stopped until started by hand.
   The `.rpm` is installed in a Fedora container, never started under systemd there (live Fedora: T-309).
 - **Bootstrap addresses are hard-coded (T-305 batch 3a)** — with the plain-DNS listener on, the
   baseline hosts are reached only at `PINNED_BASELINE`'s addresses (from the providers' docs,

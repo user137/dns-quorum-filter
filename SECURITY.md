@@ -148,10 +148,28 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   error), the TLS key is `tls-key.pem` in the data directory (PKCS#8 PEM, written owner-only 0600 through a
   temporary file; readable by others → a warning; one that doesn't fit `cert.pem` → a new pair; unreadable or not PKCS#8 →
   startup fails and neither file is touched), and `trust_store` returns `Unsupported` without spawning anything. The
-  CLI only talks to the running service over the Unix admin socket with a 10 s limit (no CLI channel off
-  Unix until 7b); it creates no file and takes no lock in the data directory, so running it as root leaves nothing the
+  CLI only talks to the running service over the Unix admin socket (Windows Server: the named pipe below) with a
+  10 s limit; it creates no file and takes no lock in the data directory, so running it as root leaves nothing the
   service account can't open. A new data directory is 0700 and the instance lock 0600 (a readable lock lets
   any account `flock` it and keep the service from starting); a pre-existing shared directory is warned about.
+- **Windows Server service (T-305 batch 7b, unreleased)** — the same binary under the SCM as the virtual account
+  `NT SERVICE\dnsqb-service` (no password, no rights beyond its own), installed by an administrator's script.
+  The data directory `%ProgramData%\dns-quorum-filter` is created in one call with its final access list
+  (SYSTEM and Administrators full, the service SID modify, inheritance off, owner Administrators), so there is no
+  moment an ordinary account could plant a file or link in it; a pre-existing one that is a reparse point, owned by
+  anyone else, or inheriting is refused before anything changes. Purge removes links without following them. The
+  service does not use Credential Manager (an administrator could not clean the virtual account's vault): the TLS
+  key is `tls-key.pem` in that directory, persistence keys and MaxMind are unavailable. The admin channel is a
+  named pipe, not a port: `\\.\pipe\dnsqb-admin-<128-bit random>`, a new name per start, published only inside the
+  data directory (so an ordinary account cannot learn it); local clients only; the first instance is created
+  with `first_pipe_instance` (an existing pipe of that name fails the start) and a new instance is always waiting
+  before a connected one is handed off, so the name is never free for an impostor while the service runs; the
+  default pipe access list gives write access to SYSTEM, Administrators and the service only (CI checks the list
+  and that a standard user is refused). TLS runs inside the pipe with the DoH certificate and the CLI pins
+  `<data-dir>\cert.pem`, so a pipe taken over after the service stops cannot answer as it. At most 4
+  connections, 10 s for the handshake and the headers (a read-only client can hold an instance that long). The
+  local routes (password, setup link) and the audit line (`(pipe)`) are those of the Unix socket. The SCM
+  dispatcher is the project's only `unsafe` (the `windows-service` macro), confined to the `dnsqb-winsvc` crate.
 - **LAN listeners (T-305 batch 6, server edition, unreleased)** — the first non-loopback bind. Only plain DNS
   on port 53 (no HTTP on the network: DoH and `/admin/*` stay on `127.0.0.1`), only under `--supervised`, only on
   `[lan] listen` addresses that are private unicast (never a wildcard). Every datagram and connection passes a
