@@ -177,7 +177,8 @@ TASKS-DONE.md, never here.
   Linux package (batch 7a): only CI artifacts — not in a release, unsigned, no apt/rpm repository (T-313). The
   admin socket sits in the 0700 data directory, so the CLI needs `sudo` (no `dnsqb-admin` group). Keys come in
   through `ImportCredential=`, which needs systemd 254 (older: no keys, persistence refused with a reason). The
-  data directory exists only after the first start, and the settings file is edited with the service stopped.
+  data directory exists only after the first start, and the settings file is edited with the service stopped,
+  in place: a file root creates or moves there stays root's (0600) and the service can't read it.
   The `.rpm` is installed in a Fedora container, never started under systemd there (live Fedora: T-309).
 - **Bootstrap addresses are hard-coded (T-305 batch 3a)** — with the plain-DNS listener on, the
   baseline hosts are reached only at `PINNED_BASELINE`'s addresses (from the providers' docs,
