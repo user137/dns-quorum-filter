@@ -140,6 +140,8 @@ jobs:
           $findings = Invoke-ScriptAnalyzer -Path packaging/windows-server -Severity Warning,Error
           $findings | Format-Table RuleName, ScriptName, Line, Message -AutoSize -Wrap
           if ($findings) { exit 1 }
+      # The only job that compiles the Windows-only server code (admin_pipe) into tests.
+      - run: cargo test --locked -p dnsqb-service --lib --features server
       - run: cargo build --release --locked -p dnsqb-service --features server
       - name: service smoke
         run: .\packaging\windows-server\smoke-service.ps1 -BinaryPath target\release\dnsqb-service.exe

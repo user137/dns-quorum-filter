@@ -169,6 +169,17 @@ if (Test-Path -LiteralPath $DataDir) {
     # no other account can put anything in it first.
     [IO.Directory]::CreateDirectory($DataDir, $security) | Out-Null
 }
+# CreateDirectory succeeds without touching the access list when the
+# directory appeared after the check above (any user may create folders in
+# %ProgramData%), and Set-Acl acts on whatever is at the path now: check again.
+Assert-TrustedDirectory $DataDir
+$final = Get-Acl -LiteralPath $DataDir
+$granted = @($final.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
+        ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique)
+$expected = @($SystemSid.Value, $AdminsSid.Value, $serviceSid.Value | Sort-Object -Unique)
+if (-not $final.AreAccessRulesProtected -or (Compare-Object $granted $expected)) {
+    throw "$DataDir did not get the expected access list (it may have been replaced while this ran); move it aside and run this again."
+}
 
 Write-Output "Installed $ServiceName."
 Write-Output "  binary: $InstalledBinary"

@@ -69,6 +69,29 @@ function Get-Health {
     "$code"
 }
 
+function Assert-InstallRefused([string] $What) {
+    $refused = $false
+    try { & (Join-Path $here 'install-service.ps1') -BinaryPath $BinaryPath } catch {
+        $refused = $true
+        Write-Output "refused as expected: $($_.Exception.Message)"
+    }
+    if (-not $refused) { Fail "install accepted $What" }
+    if ($null -ne (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) { Fail "service created despite $What" }
+    if (Test-Path -LiteralPath (Join-Path $InstallDir 'dnsqb-service.exe')) { Fail "binary copied despite $What" }
+}
+
+Step 'install refuses a data directory it did not create'
+# Inherits %ProgramData%'s list, where every user may create files.
+New-Item -ItemType Directory -Path $DataDir | Out-Null
+Assert-InstallRefused 'an inheriting data directory'
+[IO.Directory]::Delete($DataDir, $false)
+$linkTarget = Join-Path $env:TEMP ('dqf-link-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $linkTarget | Out-Null
+New-Item -ItemType Junction -Path $DataDir -Target $linkTarget | Out-Null
+Assert-InstallRefused 'a junction as the data directory'
+[IO.Directory]::Delete($DataDir, $false)
+if (-not (Test-Path -LiteralPath $linkTarget)) { Fail 'the junction target went away' }
+
 Step 'install'
 & (Join-Path $here 'install-service.ps1') -BinaryPath $BinaryPath
 if ((Get-Service -Name $ServiceName).Status -ne 'Stopped') { Fail 'install started the service' }
@@ -246,6 +269,7 @@ $query = Get-ScText @('query', $ServiceName)
 if ($query -notmatch 'WIN32_EXIT_CODE\s*:\s*0\s') { Fail "stopped with an error: $query" }
 $log = Get-Content -LiteralPath (Join-Path $DataDir 'logs\dnsqb-service.log') -Raw
 if ($log -notmatch 'the service manager asked to stop') { Fail 'log does not show the stop' }
+if (Test-Path -LiteralPath (Join-Path $DataDir 'admin-pipe')) { Fail 'admin-pipe left after a clean stop' }
 
 Step 'reinstall over the running service keeps the account and the key'
 Start-Service -Name $ServiceName
@@ -262,7 +286,7 @@ if ((Get-FileHash -LiteralPath (Join-Path $DataDir 'tls-key.pem')).Hash -ne $key
 Stop-Service -Name $ServiceName
 Wait-ServiceStatus 'Stopped'
 
-Step 'a broken setting: five attempts, then it stays stopped'
+Step 'a broken setting: restarted, then it stays stopped'
 $good = Get-Content -LiteralPath $config -Raw
 $attemptsBefore = ([regex]::Matches((Get-Content -LiteralPath (Join-Path $DataDir 'logs\dnsqb-service.log') -Raw),
         'failed to load resolver_config\.toml')).Count
@@ -299,8 +323,14 @@ if ($null -ne (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) { 
 if (Test-Path -LiteralPath $InstallDir) { Fail 'install directory still there' }
 if (-not (Test-Path -LiteralPath (Join-Path $DataDir 'tls-key.pem'))) { Fail 'data removed without -Purge' }
 
-Step 'purge'
+Step 'purge removes links without following them'
+# The service account may modify the data directory, so it could leave a link.
+$canary = Join-Path $linkTarget 'canary.txt'
+[IO.File]::WriteAllText($canary, 'keep', $Utf8)
+New-Item -ItemType Junction -Path (Join-Path $DataDir 'planted') -Target $linkTarget | Out-Null
 & (Join-Path $here 'uninstall-service.ps1') -Purge
 if (Test-Path -LiteralPath $DataDir) { Fail 'data directory still there after -Purge' }
+if (-not (Test-Path -LiteralPath $canary)) { Fail 'purge followed a link and deleted outside the data directory' }
+Remove-Item -LiteralPath $linkTarget -Recurse -Force
 
 Write-Output 'smoke: all passed'
