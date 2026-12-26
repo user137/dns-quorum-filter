@@ -40,6 +40,29 @@ function Get-ScText([string[]] $Arguments) {
     $output
 }
 
+$Utf8 = New-Object Text.UTF8Encoding $false
+$Blocked = 'blocked-by-smoke.test'
+
+function Wait-Ready {
+    for ($i = 0; $i -lt 60; $i++) {
+        if ((Get-Health) -eq '200') { return }
+        Start-Sleep -Milliseconds 500
+    }
+    Fail 'no /health within 30 s'
+}
+
+function Get-ServicePid {
+    [int](Get-CimInstance Win32_Service -Filter "Name='$ServiceName'").ProcessId
+}
+
+function Resolve-A([string] $Server, [string] $Name, [switch] $Tcp) {
+    $query = @{ Name = $Name; Type = 'A'; Server = $Server; DnsOnly = $true; NoHostsFile = $true }
+    if ($Tcp) { $query['TcpOnly'] = $true }
+    $answer = Resolve-DnsName @query -ErrorAction Stop | Where-Object { $_.Type -eq 'A' } | Select-Object -First 1
+    if ($null -eq $answer) { return '' }
+    $answer.IPAddress
+}
+
 function Get-Health {
     $code = & $Curl --silent --insecure --max-time 10 --output NUL --write-out '%{http_code}' `
         'https://127.0.0.1:8443/health'
@@ -96,16 +119,25 @@ if ($log -notmatch 'admin pipe POST /admin/consent -> 200 \(pipe\)') { Fail 'no 
 
 Step 'admin pipe: no write access for ordinary accounts'
 $pipeName = (Get-Content -LiteralPath (Join-Path $DataDir 'admin-pipe') -Raw).Trim()
-$pipeAcl = Get-Acl -LiteralPath $pipeName
-$pipeAcl.Access | Format-Table IdentityReference, AccessControlType, FileSystemRights -AutoSize | Out-String | Write-Output
-# FILE_WRITE_DATA (2) or FILE_CREATE_PIPE_INSTANCE (4).
+# Get-Acl takes no \\.\pipe\ path on 5.1: read the access list over a
+# connection that asks only for read access (the service drops
+# it after its TLS timeout).
+$pipeShort = $pipeName.Substring(9)
+$reader = New-Object IO.Pipes.NamedPipeClientStream '.', $pipeShort,
+    ([IO.Pipes.PipeAccessRights]'ReadData, ReadPermissions, ReadAttributes'),
+    ([IO.Pipes.PipeOptions]::None), ([Security.Principal.TokenImpersonationLevel]::None),
+    ([IO.HandleInheritability]::None)
+$reader.Connect(5000)
+$rules = $reader.GetAccessControl().GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+$reader.Dispose()
+$rules | Format-Table IdentityReference, AccessControlType, PipeAccessRights -AutoSize | Out-String | Write-Output
+# WriteData (2) or CreateNewInstance (4).
 $writeBits = 2 -bor 4
 $broad = @('S-1-1-0', 'S-1-5-32-545', 'S-1-5-11', 'S-1-5-7')
-foreach ($rule in $pipeAcl.Access) {
-    $sid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
-    if ($rule.AccessControlType -eq 'Allow' -and $broad -contains $sid -and
-        ([int]$rule.FileSystemRights -band $writeBits)) {
-        Fail "the pipe gives $sid write access"
+foreach ($rule in $rules) {
+    if ($rule.AccessControlType -eq 'Allow' -and $broad -contains $rule.IdentityReference.Value -and
+        ([int]$rule.PipeAccessRights -band $writeBits)) {
+        Fail "the pipe gives $($rule.IdentityReference.Value) write access"
     }
 }
 
@@ -125,7 +157,7 @@ try {
     Write-Output "standard user's status: exit $($cli.ExitCode): $said"
     if ($cli.ExitCode -ne 2 -or $said -notmatch 'administrator prompt') { Fail 'a standard user reached the service' }
     # The pipe itself, by name, without the data directory.
-    $probe = "try { `$c = New-Object IO.Pipes.NamedPipeClientStream('.', '$($pipeName.Substring(9))', 'InOut'); " +
+    $probe = "try { `$c = New-Object IO.Pipes.NamedPipeClientStream('.', '$pipeShort', 'InOut'); " +
         "`$c.Connect(3000); exit 1 } catch [UnauthorizedAccessException] { exit 0 } catch { exit 3 }"
     $direct = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') `
         -ArgumentList @('-NoProfile', '-NonInteractive', '-Command', $probe) `
@@ -135,6 +167,65 @@ try {
 } finally {
     Remove-LocalUser -Name $user
 }
+
+Step 'port 53: settings edited while the service is stopped'
+Stop-Service -Name $ServiceName
+Wait-ServiceStatus 'Stopped'
+$config = Join-Path $DataDir 'resolver_config.toml'
+if ((Get-Content -LiteralPath $config -Raw) -notmatch 'domain_sharing_consent = "given"') { Fail 'consent not saved' }
+$lanIp = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+    Where-Object { $_.IPAddress -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' } |
+    Select-Object -ExpandProperty IPAddress -First 1
+$extra = "`n[plain_dns]`nenabled = true`n"
+if ($lanIp) {
+    $extra += "`n[lan]`nlisten = [`"$lanIp`"]`nallow_from = [`"$lanIp/32`"]`n"
+} else {
+    Write-Output 'no private IPv4 address here: the LAN part is skipped'
+}
+[IO.File]::AppendAllText($config, $extra, $Utf8)
+[IO.File]::WriteAllText((Join-Path $DataDir 'overrides.toml'), "blocklist = [`"$Blocked`"]`n", $Utf8)
+Start-Service -Name $ServiceName
+Wait-ServiceStatus 'Running'
+Wait-Ready
+
+Step 'port 53 is ours, UDP and TCP'
+$servicePid = Get-ServicePid
+$holders = @(Get-NetUDPEndpoint -LocalPort 53 -ErrorAction SilentlyContinue) +
+    @(Get-NetTCPConnection -LocalPort 53 -State Listen -ErrorAction SilentlyContinue)
+$holders | Format-Table LocalAddress, LocalPort, OwningProcess -AutoSize | Out-String | Write-Output
+foreach ($holder in $holders) {
+    if ($holder.OwningProcess -ne $servicePid) {
+        Fail "port 53 is also held by process $($holder.OwningProcess) ($((Get-Process -Id $holder.OwningProcess).ProcessName))"
+    }
+}
+if ((Resolve-A '127.0.0.1' $Blocked) -ne '0.0.0.0') { Fail 'UDP: the blocklisted name is not 0.0.0.0' }
+if ((Resolve-A '127.0.0.1' $Blocked -Tcp) -ne '0.0.0.0') { Fail 'TCP: the blocklisted name is not 0.0.0.0' }
+if ((Resolve-A '127.0.0.1' 'localhost') -ne '127.0.0.1') { Fail 'localhost is not 127.0.0.1' }
+# The one live upstream query: outbound access and TLS roots as the virtual account.
+if ((Resolve-A '127.0.0.1' 'example.com') -notmatch '^\d+\.\d+\.\d+\.\d+$') { Fail 'example.com got no address' }
+if ($lanIp) {
+    if ((Resolve-A $lanIp $Blocked) -ne '0.0.0.0') { Fail "LAN: no answer on $lanIp" }
+    $said = & $exe status --data-dir $DataDir | Out-String
+    if ($said -notmatch [regex]::Escape("LAN: ${lanIp}:53")) { Fail 'status does not show the LAN listener' }
+}
+
+Step 'no queried name in the service log'
+$log = Get-Content -LiteralPath (Join-Path $DataDir 'logs\dnsqb-service.log') -Raw
+if ($log -match [regex]::Escape($Blocked) -or $log -match 'example\.com') { Fail 'a queried name is in the log' }
+
+Step 'a killed service is restarted by the service manager'
+Stop-Process -Id $servicePid -Force
+$restarted = $false
+for ($i = 0; $i -lt 60; $i++) {
+    Start-Sleep -Milliseconds 500
+    $now = Get-ServicePid
+    if ($now -gt 0 -and $now -ne $servicePid -and (Get-Service -Name $ServiceName).Status -eq 'Running') {
+        $restarted = $true
+        break
+    }
+}
+if (-not $restarted) { Fail 'not restarted within 30 s of the kill' }
+Wait-Ready
 
 Step 'stop'
 Stop-Service -Name $ServiceName
@@ -156,6 +247,37 @@ Start-Service -Name $ServiceName
 Wait-ServiceStatus 'Running'
 if ((Get-Health) -ne '200') { Fail 'no /health after reinstall' }
 if ((Get-FileHash -LiteralPath (Join-Path $DataDir 'tls-key.pem')).Hash -ne $keyHash) { Fail 'TLS key replaced' }
+Stop-Service -Name $ServiceName
+Wait-ServiceStatus 'Stopped'
+
+Step 'a broken setting: five attempts, then it stays stopped'
+$good = Get-Content -LiteralPath $config -Raw
+$attemptsBefore = ([regex]::Matches((Get-Content -LiteralPath (Join-Path $DataDir 'logs\dnsqb-service.log') -Raw),
+        'failed to load resolver_config\.toml')).Count
+[IO.File]::AppendAllText($config, "`nport = `"not a number`"`n", $Utf8)
+try { Start-Service -Name $ServiceName } catch { Write-Output "start refused as expected: $($_.Exception.Message)" }
+# Five restarts 2 s apart, then the empty sixth action: stopped for good.
+$stableSince = $null
+for ($i = 0; $i -lt 120; $i++) {
+    Start-Sleep -Milliseconds 500
+    if ((Get-Service -Name $ServiceName).Status -eq 'Stopped') {
+        if ($null -eq $stableSince) { $stableSince = $i }
+        if ($i - $stableSince -ge 30) { break }
+    } else {
+        $stableSince = $null
+    }
+}
+if ($null -eq $stableSince -or (Get-Service -Name $ServiceName).Status -ne 'Stopped') {
+    Fail 'still restarting after the recovery actions ran out'
+}
+$attempts = ([regex]::Matches((Get-Content -LiteralPath (Join-Path $DataDir 'logs\dnsqb-service.log') -Raw),
+        'failed to load resolver_config\.toml')).Count - $attemptsBefore
+Write-Output "start attempts with the broken setting: $attempts"
+if ($attempts -lt 2) { Fail 'the service manager never restarted the failed start' }
+[IO.File]::WriteAllText($config, $good, $Utf8)
+Start-Service -Name $ServiceName
+Wait-ServiceStatus 'Running'
+Wait-Ready
 Stop-Service -Name $ServiceName
 Wait-ServiceStatus 'Stopped'
 
