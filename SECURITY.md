@@ -139,8 +139,8 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   sign-in required, desktop-only routes and `/admin/local/*` → 404), a loopback `Host`/authority (both present
   must agree, no userinfo, one header), for a write an absent or exactly same-origin `Origin` (`null` refused),
   then a Bearer session (argon2id password; 15 min idle / 8 h; only a write extends it; an event stream ends
-  within 10 s of its session). The browser setup link (`admin setup-link`) is issued only over the 0600 Unix
-  socket, printed to the terminal, valid 10 minutes, consumed only once a password is saved, voided by any password
+  within 10 s of its session). The browser setup link (`admin setup-link`) is issued only over the local admin
+  channel (the 0600 Unix socket, or the Windows Server pipe), printed to the terminal, valid 10 minutes, consumed only once a password is saved, voided by any password
   save, never logged. Hashing, the file write and the in-memory swap finish together even if the request is dropped,
   and every answer on the admin port is `Cache-Control: no-store`. Off
   Windows there is no OS secret store: keys are read only from systemd credentials in an absolute
@@ -160,14 +160,16 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   anyone else, or inheriting is refused before anything changes. Purge removes links without following them. The
   service does not use Credential Manager (an administrator could not clean the virtual account's vault): the TLS
   key is `tls-key.pem` in that directory, persistence keys and MaxMind are unavailable. The admin channel is a
-  named pipe, not a port: `\\.\pipe\dnsqb-admin-<128-bit random>`, a new name per start, published only inside the
-  data directory (so an ordinary account cannot learn it); local clients only; the first instance is created
+  named pipe, not a port: `\\.\pipe\dnsqb-admin-<128-bit random>`, a new name per start, written to the data
+  directory for the CLI (not a secret: any local account can list pipe names — the protection is the pipe's
+  access list and the pinned TLS certificate below); local clients only; the first instance is created
   with `first_pipe_instance` (an existing pipe of that name fails the start) and a new instance is always waiting
   before a connected one is handed off, so the name is never free for an impostor while the service runs; the
   default pipe access list gives write access to SYSTEM, Administrators and the service only (CI checks the list
   and that a standard user is refused). TLS runs inside the pipe with the DoH certificate and the CLI pins
   `<data-dir>\cert.pem`, so a pipe taken over after the service stops cannot answer as it. At most 4
-  connections, 10 s for the handshake and the headers (a read-only client can hold an instance that long). The
+  connections, 10 s for the handshake and the headers (a local account that keeps reopening it for reading can
+  hold all 4 and keep the CLI out — not reach the service). The
   local routes (password, setup link) and the audit line (`(pipe)`) are those of the Unix socket. The SCM
   dispatcher is the project's only `unsafe` (the `windows-service` macro), confined to the `dnsqb-winsvc` crate.
 - **LAN listeners (T-305 batch 6, server edition, unreleased)** — the first non-loopback bind. Only plain DNS

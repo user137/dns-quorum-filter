@@ -352,7 +352,7 @@ Vetting rows are in `SECURITY.md`; the license allowlist and `[graph] targets =
 
 ### Commands (from repo root)
 
-- `cargo build --workspace` — build all three crates. No `tauri-cli` / frontend build step of any
+- `cargo build --workspace` — build all four crates (`dnsqb-winsvc` is a library used only by the `server` feature). No `tauri-cli` / frontend build step of any
   kind — `dnsqb-tray` is a plain Rust binary, and `/admin/ui` is served from `include_str!`-embedded
   HTML/CSS/JS, no bundler. CI adds `--locked` to every `cargo` invocation (T-100) — run it that
   way locally too if you touched deps, so a stale-lock failure shows up before the push.

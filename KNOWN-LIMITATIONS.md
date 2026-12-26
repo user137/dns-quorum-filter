@@ -187,8 +187,9 @@ TASKS-DONE.md, never here.
   PowerShell script installs it (T-313). No persistence (query log, cache, personal zone) and no MaxMind: the
   keys would need Credential Manager, which this edition doesn't use. Logs go to
   `<data-dir>\logs\dnsqb-service.log` only, not the Event Log; a failed start shows in the SCM events as a
-  service-specific code. The admin CLI needs an administrator prompt. A client that only reads the admin pipe
-  (any local account may open it for reading) holds one of its 4 instances for up to 10 s. The scripts don't
+  service-specific code. The admin CLI needs an administrator prompt. Any local account may open the admin pipe
+  for reading: each such client holds one of its 4 instances for up to 10 s, so one that keeps reopening it can
+  keep the admin CLI out (it gets nothing from the service). The scripts don't
   open the firewall for `[lan]`, and SCM recovery is 5 restarts 2 s apart, reset after 600 s without a failure:
   after that it stays stopped until started by hand.
   The `.rpm` is installed in a Fedora container, never started under systemd there (live Fedora: T-309).

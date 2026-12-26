@@ -9239,7 +9239,9 @@ TASKS.md); переклади 35 локалей — машинні, без на�
   CI-джоб `windows-server` (windows-2022): `sc qc`/`qfailure`, ACL теки, `/health`, stop з кодом 0, CLI status 1 →
   `consent grant` → 0 через канал, ACL каналу (Everyone/Anonymous лише читання), справжній стандартний користувач —
   відмова CLI й прямого відкриття каналу, порт 53 UDP/TCP і LAN-адреса → `0.0.0.0`, без доменів у лозі,
-  `Stop-Process -Force` → SCM піднімає, зламаний конфіг → 5 стартів і зупинена, reinstall, uninstall/purge. Дві
+  `Stop-Process -Force` → SCM піднімає, зламаний конфіг → перезапуски SCM і зупинена (5 стартів у CI: одну дію вікна
+  600 с уже з'їв `Stop-Process`), reinstall, uninstall/purge; відмова на наперед створеній теці й на junction, purge не
+  проходить junction (canary), `admin-pipe` прибрано після зупинки, `cargo test --features server` у тому ж джобі. Дві
   знахідки CI: `Get-Acl` у 5.1 не бере `\\.\pipe\` (ACL читається через `NamedPipeClientStream.GetAccessControl`,
   клієнт потребує `ReadData`, інакше .NET відмовляє з `direction`); перша приватна IPv4 раннера — адаптер Hyper-V,
   де порт 53 тримає DNS-проксі Windows (служба слушно не стартувала) — смоук бере адаптер із шлюзом. Локально:

@@ -288,7 +288,16 @@ allow_from = ["192.168.1.0/24"]</code></pre>
         </figure>
         <p>Only plain DNS on port 53 is answered on the network; the server never becomes an open resolver. Other addresses get no DNS answer, each address may ask 100 times a second (bursts up to 200; all IPv6 devices of one /64 together up to 1000), and <code>allow_from</code> takes private networks only. On a rented server, <code>10.0.0.0/8</code> may include other customers: list only your own subnet. If an address can't be bound, the service doesn't start, and the log names the address. <code>dnsqb-service status</code> shows the listeners and how many queries were refused.</p>
         <p>The settings page only listens on the server's own <code>127.0.0.1</code>; it is never reachable from the network. After 15 minutes without changes, or 8 hours in all, you sign in again. The service log records each change and each refused sign-in, never passwords or the domains looked up.</p>
-        <p>On Windows Server the same program runs as the Windows service <code>dnsqb-service</code> under its own virtual account. From an administrator PowerShell window, <code>packaging\windows-server\install-service.ps1 -BinaryPath dnsqb-service.exe</code> installs it (manual start; the data directory is <code>C:\ProgramData\dns-quorum-filter</code>, readable by administrators and the service only), and <code>uninstall-service.ps1</code> removes it (add <code>-Purge</code> to delete the data too). The scripts change no network adapter, firewall rule or startup setting. Run the commands above from an administrator prompt with <code>--data-dir C:\ProgramData\dns-quorum-filter</code>; logs are in its <code>logs</code> folder. This edition keeps no query log or cache on disk and has no MaxMind option.</p>
+        <p>On Windows Server the same program runs as the Windows service <code>dnsqb-service</code> under its own virtual account. From an administrator PowerShell window, <code>install-service.ps1</code> (in <code>packaging\windows-server</code>) installs it (manual start; the data directory is <code>C:\ProgramData\dns-quorum-filter</code>, readable by administrators and the service only), and <code>uninstall-service.ps1</code> removes it (add <code>-Purge</code> to delete the data too). The scripts change no network adapter, firewall rule or startup setting. The commands above take the program's full path and that data directory, from an administrator window; logs are in its <code>logs</code> folder. This edition keeps no query log or cache on disk and has no MaxMind option.</p>
+        <figure class="code">
+          <figcaption>PowerShell (administrator)</figcaption>
+          <pre><code>.\install-service.ps1 -BinaryPath .\dnsqb-service.exe
+Start-Service dnsqb-service
+$exe = "$env:ProgramFiles\DNS Quorum Filter Server\dnsqb-service.exe"
+$data = "$env:ProgramData\dns-quorum-filter"
+&amp; $exe consent grant --data-dir $data
+&amp; $exe status --data-dir $data</code></pre>
+        </figure>
       </div>
     </div>
   </section>

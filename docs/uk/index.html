@@ -288,7 +288,16 @@ allow_from = ["192.168.1.0/24"]</code></pre>
         </figure>
         <p>У мережі сервер відповідає лише звичайним DNS на порту 53 і ніколи не стає відкритим резолвером. Інші адреси не отримують DNS-відповіді, кожна адреса може питати 100 разів на секунду (сплеском до 200; усі IPv6-пристрої однієї /64 разом — до 1000), а в <code>allow_from</code> можна вказати лише приватні мережі. На орендованому сервері <code>10.0.0.0/8</code> може охоплювати інших клієнтів хостингу, тож вкажіть лише власну підмережу. Якщо адресу не вдалося зайняти, служба не стартує, а журнал називає цю адресу. <code>dnsqb-service status</code> показує слухачі та скільки запитів відкинуто.</p>
         <p>Сторінка налаштувань слухає лише власний <code>127.0.0.1</code> сервера, з мережі вона недоступна. Після 15 хвилин без змін або 8 годин загалом потрібно увійти знову. Журнал служби записує кожну зміну й кожну відмову у вході, але ніколи не паролі й не домени, які шукали.</p>
-        <p>На Windows Server та сама програма працює як служба Windows <code>dnsqb-service</code> під власним віртуальним обліковим записом. З вікна PowerShell від адміністратора <code>packaging\windows-server\install-service.ps1 -BinaryPath dnsqb-service.exe</code> її встановлює (ручний запуск; тека даних — <code>C:\ProgramData\dns-quorum-filter</code>, доступна лише адміністраторам і службі), а <code>uninstall-service.ps1</code> видаляє (з <code>-Purge</code> — разом із даними). Скрипти не змінюють мережевого адаптера, правил брандмауера й автозапуску. Команди вище виконуйте з командного рядка адміністратора з <code>--data-dir C:\ProgramData\dns-quorum-filter</code>; журнали — у її теці <code>logs</code>. Ця редакція не зберігає на диску журналу запитів і кешу й не має варіанта MaxMind.</p>
+        <p>На Windows Server та сама програма працює як служба Windows <code>dnsqb-service</code> під власним віртуальним обліковим записом. З вікна PowerShell від адміністратора <code>install-service.ps1</code> (з <code>packaging\windows-server</code>) її встановлює (ручний запуск; тека даних — <code>C:\ProgramData\dns-quorum-filter</code>, доступна лише адміністраторам і службі), а <code>uninstall-service.ps1</code> видаляє (з <code>-Purge</code> — разом із даними). Скрипти не змінюють мережевого адаптера, правил брандмауера й автозапуску. Команди вище приймають повний шлях до програми й цю теку даних, у вікні адміністратора; журнали — у її теці <code>logs</code>. Ця редакція не зберігає на диску журналу запитів і кешу й не має варіанта MaxMind.</p>
+        <figure class="code">
+          <figcaption>PowerShell (адміністратор)</figcaption>
+          <pre><code>.\install-service.ps1 -BinaryPath .\dnsqb-service.exe
+Start-Service dnsqb-service
+$exe = "$env:ProgramFiles\DNS Quorum Filter Server\dnsqb-service.exe"
+$data = "$env:ProgramData\dns-quorum-filter"
+&amp; $exe consent grant --data-dir $data
+&amp; $exe status --data-dir $data</code></pre>
+        </figure>
       </div>
     </div>
   </section>

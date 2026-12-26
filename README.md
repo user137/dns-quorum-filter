@@ -139,6 +139,7 @@ crates/
   dnsqb-service/   # DoH-сервер + quorum-резолвер + GeoIP + admin-канал (Фази 1–2)
   dnsqb-tray/      # трей-іконка + меню (сертифікат, пауза, вихід, повне видалення)
   dnsqb-watcher/   # watchdog: взаємний heartbeat, автовідновлення, ідемпотентний запуск (Фаза 3)
+  dnsqb-winsvc/    # диспетчер служби Windows для серверної редакції (єдиний `unsafe`, T-305 батч 7b)
 ```
 
 `packaging/` — MSIX для Windows; `packaging/linux/` — `.deb`/`.rpm` серверної редакції під systemd;
