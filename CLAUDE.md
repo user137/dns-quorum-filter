@@ -34,7 +34,7 @@ history.
 **Maintaining this section:** it is a snapshot, not a log. A finished task updates the phase line,
 the module table, and the workstream status, and adds a bullet to `KNOWN-LIMITATIONS.md`'s "Known
 limitations in shipped code" *only* if it leaves a live limitation there. The task's own narrative
-— rationale, advisor catches, verification notes — goes to `TASKS-DONE.md`, never here or there.
+— rationale, reviewer catches, verification notes — goes to `TASKS-DONE.md`, never here or there.
 `.github/workflows/claude-md-size.yml` enforces a hard byte-size ceiling in CI on every push
 that touches this file; if that check fails, move the new prose to its owner file, never raise the
 number. **The two fastest-growing sections (`Known limitations` and the old `Rust/tooling
