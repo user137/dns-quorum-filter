@@ -57,7 +57,8 @@ const SOCKET_ERROR_BACKOFF: Duration = Duration::from_millis(50);
 
 /// Who may use a listener (T-305 batch 6: the server's LAN listeners).
 /// Loopback listeners have none. Asked before anything else is done with a
-/// datagram or a connection; a refusal sends nothing.
+/// datagram or a connection; a refused datagram gets no answer, a refused
+/// connection is closed after the kernel's handshake.
 pub(crate) trait SourceGate: Send + Sync {
     /// One query from `peer` — a UDP datagram, or each query on an admitted
     /// TCP connection. `false`: drop it (TCP: close the connection).

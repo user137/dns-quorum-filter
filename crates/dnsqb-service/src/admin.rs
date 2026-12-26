@@ -613,6 +613,9 @@ pub struct LanStatusView {
     pub acl_dropped: u64,
     /// Queries dropped, and TCP connections closed, over a source's limit.
     pub rate_limited: u64,
+    /// Allowed UDP queries dropped because too many were already running.
+    #[serde(default)]
+    pub udp_dropped: u64,
 }
 
 /// T-305 batch 3b — the plain-DNS listener state.

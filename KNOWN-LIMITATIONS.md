@@ -166,8 +166,14 @@ TASKS-DONE.md, never here.
   (`consent grant` against a stopped one exits 2); no `selftest` yet (T-310).
   LAN (batch 6): only plain DNS is served on the network — no DoH or DoT there (the certificate names only
   `127.0.0.1`), and no `allow_from` default from the interfaces' own subnets (std can't list them): the operator
-  writes it. The rate limit is per /32 or /64 in a hashed 4096-slot table, so two sources may share one bucket. The
-  `/admin/ui` port-53 card describes only the loopback listener; the LAN listeners show in `status` only.
+  writes it. The rate limit is per address (and per IPv6 /64) in hashed 4096-slot tables, so two sources may share
+  one bucket; all IPv6 hosts of one /64 share 1000 queries/s. One allowed client sending uncached names while an
+  upstream times out can fill a socket's 256 in-flight queries (no per-source share), and 16 allowed IPv4 hosts
+  holding idle TCP connections can fill the listener's 64; TCP connect/close churn takes no token. A hand-edited
+  `[lan]` takes effect only on restart, and a config write before then (consent, a provider toggle) writes the
+  running table back — `/admin/reset` warns, an edit without a reset doesn't (the same holds for `[admin]` and
+  `[limits]`). The `/admin/ui` port-53 card describes only the loopback listener; the LAN listeners show in
+  `status` only.
 - **Bootstrap addresses are hard-coded (T-305 batch 3a)** — with the plain-DNS listener on, the
   baseline hosts are reached only at `PINNED_BASELINE`'s addresses (from the providers' docs,
   2026-11-28); a retired address is lost silently until `examples/bootstrap_probe` (release

@@ -156,10 +156,12 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   on port 53 (no HTTP on the network: DoH and `/admin/*` stay on `127.0.0.1`), only under `--supervised`, only on
   `[lan] listen` addresses that are private unicast (never a wildcard). Every datagram and connection passes a
   `SourceGate` before the in-flight cap, decoding or any other state: the source (IPv4-mapped unwrapped) must be in
-  `allow_from` — mandatory, no default, each prefix wholly inside a private block — else nothing is sent; then a
-  per-source token bucket (/32 or /64, 100/s, burst 200, a fixed 4096-slot table keyed by `RandomState`, so a
-  spoofed-source flood costs O(1) per packet and no memory); TCP at most 4 connections per source, every query
-  charged to the same bucket. The answer to an allowed but spoofed source is still bounded by that bucket and by
+  `allow_from` — mandatory, no default, each prefix wholly inside a private block — else a datagram gets no
+  answer and a TCP connection is closed right after the kernel's handshake (a scan still sees 53/tcp open); then
+  a per-source token bucket (100/s, burst 200 per IPv4 address or IPv6 address, plus 1000/s, burst 2000 per IPv6
+  /64 so a host rotating its address gains nothing; fixed 4096-slot tables keyed by `RandomState`, so a
+  spoofed-source flood costs O(1) per packet and no memory); TCP at most 4 connections per source and 16 per
+  IPv6 /64, every query charged to the same buckets. The answer to an allowed but spoofed source is still bounded by that bucket and by
   the UDP size cap (512 without OPT, 1232 with), the amplification ceiling. ANY is answered minimally (RFC 8482),
   AXFR/IXFR refused (batch 1).
 - **Browser silent DoH-fallback** — open, not fully closed: if `dnsqb-service` errors or times out,

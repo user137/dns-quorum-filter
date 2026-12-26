@@ -280,7 +280,7 @@
 listen = ["192.168.1.10"]
 allow_from = ["192.168.1.0/24"]</code></pre>
         </figure>
-        <p>Only plain DNS on port 53 is answered on the network; the server never becomes an open resolver. Other addresses get no answer at all, each address may ask 100 times a second (bursts up to 200), and <code>allow_from</code> takes private networks only. On a rented server, <code>10.0.0.0/8</code> may include other customers: list only your own subnet. If an address can't be bound, the service doesn't start, and the log names the address. <code>dnsqb-service status</code> shows the listeners and how many queries were refused.</p>
+        <p>Only plain DNS on port 53 is answered on the network; the server never becomes an open resolver. Other addresses get no DNS answer, each address may ask 100 times a second (bursts up to 200; all IPv6 devices of one /64 together up to 1000), and <code>allow_from</code> takes private networks only. On a rented server, <code>10.0.0.0/8</code> may include other customers: list only your own subnet. If an address can't be bound, the service doesn't start, and the log names the address. <code>dnsqb-service status</code> shows the listeners and how many queries were refused.</p>
         <p>The settings page only listens on the server's own <code>127.0.0.1</code>; it is never reachable from the network. After 15 minutes without changes, or 8 hours in all, you sign in again. The service log records each change and each refused sign-in, never passwords or the domains looked up.</p>
       </div>
     </div>

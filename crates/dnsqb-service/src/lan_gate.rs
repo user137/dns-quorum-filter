@@ -1,12 +1,16 @@
 //! Who may query the server edition's LAN listeners (T-305 batch 6): the
 //! `[lan] allow_from` ACL, a per-source token bucket, and a per-source TCP
 //! connection cap. Checked on `recv_from` / `accept`, before anything is
-//! decoded or any other state is touched; a refusal sends nothing.
+//! decoded or any other state is touched; a refused datagram gets no
+//! answer, a refused TCP connection is closed right after the kernel's
+//! handshake (so a port scan still sees 53/tcp open).
 //!
 //! The bucket and connection tables are fixed arrays indexed by a keyed
-//! hash of the source (/32 for IPv4, /64 for IPv6): O(1) per packet, no
-//! eviction, bounded memory whatever the sources. Two sources that land in
-//! the same slot share it — a stricter limit for both, never a looser one.
+//! hash of the source address, and for IPv6 a second set by its /64 (a
+//! LAN is one /64; a host rotating its address stays inside it): O(1) per
+//! packet, no eviction, bounded memory whatever the sources. Two sources
+//! that land in the same slot share it — a stricter limit for both, never
+//! a looser one.
 
 use crate::ip_prefix::IpPrefix;
 use crate::plain_dns::SourceGate;
@@ -19,14 +23,22 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
 
-/// Slots in the bucket and connection tables.
+/// Slots in each bucket and connection table.
 const SLOTS: usize = 4096;
-/// Queries per second each source may send, sustained.
+/// Queries per second each source (IPv4 /32, IPv6 /128) may send, sustained.
 const RATE_PER_SECOND: u64 = 100;
 /// Queries a source may send in a burst.
 const BURST: u64 = 200;
+/// Queries per second one IPv6 /64 may send in all, sustained — a LAN is
+/// one /64, so this is the whole IPv6 side of a network; it stops a host
+/// that rotates its address from escaping [`RATE_PER_SECOND`].
+const NETWORK_RATE_PER_SECOND: u64 = 1000;
+/// Queries one IPv6 /64 may send in a burst.
+const NETWORK_BURST: u64 = 2000;
 /// TCP connections one source may hold at once (of the listener's 64).
 const TCP_PER_SOURCE: u8 = 4;
+/// TCP connections one IPv6 /64 may hold at once.
+const TCP_PER_NETWORK: u8 = 16;
 /// Tokens are counted in thousandths so a millisecond refills a whole
 /// number of them.
 const MILLI: u64 = 1000;
@@ -38,26 +50,81 @@ struct Bucket {
     refilled_at: Option<Instant>,
 }
 
+impl Bucket {
+    /// Credits the whole milliseconds since the last refill and returns the
+    /// tokens (in thousandths) now available, at most `burst`.
+    fn refill(&mut self, now: Instant, rate_per_second: u64, burst: u64) -> u64 {
+        let capacity = burst * MILLI;
+        match self.refilled_at {
+            None => {
+                self.refilled_at = Some(now);
+                self.milli_tokens = capacity;
+            }
+            Some(at) => {
+                let elapsed_ms = u64::try_from(now.saturating_duration_since(at).as_millis())
+                    .unwrap_or(u64::MAX);
+                // Only whole milliseconds are credited, and only they move
+                // the clock: the remainder carries over, so packets closer
+                // together than a millisecond can't erase the refill.
+                self.refilled_at = Some(
+                    at.checked_add(Duration::from_millis(elapsed_ms))
+                        .unwrap_or(now),
+                );
+                let refill = elapsed_ms.saturating_mul(rate_per_second * MILLI / 1000);
+                self.milli_tokens = self.milli_tokens.saturating_add(refill).min(capacity);
+            }
+        }
+        self.milli_tokens
+    }
+}
+
+/// The two levels a source is counted at: itself, and for IPv6 its /64.
+#[derive(Debug, Clone, Copy)]
+struct Slots {
+    host: usize,
+    network: Option<usize>,
+}
+
+#[derive(Debug)]
+struct Buckets {
+    host: Vec<Bucket>,
+    network: Vec<Bucket>,
+}
+
+#[derive(Debug)]
+struct Connections {
+    host: Vec<u8>,
+    network: Vec<u8>,
+}
+
 /// The LAN listeners' gate. One per process, shared by every LAN socket.
 #[derive(Debug)]
 pub(crate) struct LanGate {
     allow_from: Vec<IpPrefix>,
     seed: RandomState,
-    buckets: Mutex<Vec<Bucket>>,
-    connections: Arc<Mutex<Vec<u8>>>,
+    buckets: Mutex<Buckets>,
+    connections: Arc<Mutex<Connections>>,
     acl_dropped: AtomicU64,
     rate_limited: AtomicU64,
 }
 
-/// A held per-source TCP slot; released on drop.
+/// A held TCP connection's per-source (and per-/64) slots; released on drop.
 struct ConnectionSlot {
-    connections: Arc<Mutex<Vec<u8>>>,
-    slot: usize,
+    connections: Arc<Mutex<Connections>>,
+    slots: Slots,
 }
 
 impl Drop for ConnectionSlot {
     fn drop(&mut self) {
-        if let Some(count) = self.connections.lock().get_mut(self.slot) {
+        let mut connections = self.connections.lock();
+        if let Some(count) = connections.host.get_mut(self.slots.host) {
+            *count = count.saturating_sub(1);
+        }
+        if let Some(count) = self
+            .slots
+            .network
+            .and_then(|slot| connections.network.get_mut(slot))
+        {
             *count = count.saturating_sub(1);
         }
     }
@@ -76,8 +143,14 @@ impl LanGate {
         Self {
             allow_from,
             seed: RandomState::new(),
-            buckets: Mutex::new(vec![Bucket::default(); SLOTS]),
-            connections: Arc::new(Mutex::new(vec![0; SLOTS])),
+            buckets: Mutex::new(Buckets {
+                host: vec![Bucket::default(); SLOTS],
+                network: vec![Bucket::default(); SLOTS],
+            }),
+            connections: Arc::new(Mutex::new(Connections {
+                host: vec![0; SLOTS],
+                network: vec![0; SLOTS],
+            })),
             acl_dropped: AtomicU64::new(0),
             rate_limited: AtomicU64::new(0),
         }
@@ -101,50 +174,55 @@ impl LanGate {
         allowed
     }
 
-    /// The table slot of `ip`'s /32 or /64.
-    fn slot(&self, ip: IpAddr) -> usize {
-        let hash = match ip {
-            IpAddr::V4(v4) => self.seed.hash_one((4u8, v4.to_bits())),
-            IpAddr::V6(v6) => self.seed.hash_one((6u8, v6.to_bits() >> 64)),
-        };
+    fn index(&self, key: (u8, u128)) -> usize {
+        let hash = self.seed.hash_one(key);
         // `SLOTS` fits in u64 and the remainder is below it, so both
         // conversions hold; 0 is a valid slot either way.
         usize::try_from(hash % u64::try_from(SLOTS).unwrap_or(1)).unwrap_or(0)
     }
 
-    /// Takes one token from `ip`'s bucket.
+    /// `ip`'s slots: its own address, and for IPv6 its /64.
+    fn slots(&self, ip: IpAddr) -> Slots {
+        match ip {
+            IpAddr::V4(v4) => Slots {
+                host: self.index((4, u128::from(v4.to_bits()))),
+                network: None,
+            },
+            IpAddr::V6(v6) => Slots {
+                host: self.index((6, v6.to_bits())),
+                network: Some(self.index((64, v6.to_bits() >> 64))),
+            },
+        }
+    }
+
+    /// Takes one token from `ip`'s bucket and, for IPv6, its /64's — both
+    /// or neither.
     fn take_token(&self, ip: IpAddr) -> bool {
-        let slot = self.slot(ip);
+        let slots = self.slots(ip);
         let now = Instant::now();
         let mut buckets = self.buckets.lock();
-        let Some(bucket) = buckets.get_mut(slot) else {
+        let Buckets { host, network } = &mut *buckets;
+        let Some(host) = host.get_mut(slots.host) else {
             return false;
         };
-        let capacity = BURST * MILLI;
-        let available = match bucket.refilled_at {
-            None => {
-                bucket.refilled_at = Some(now);
-                capacity
-            }
-            Some(at) => {
-                let elapsed_ms = u64::try_from(now.saturating_duration_since(at).as_millis())
-                    .unwrap_or(u64::MAX);
-                // Only whole milliseconds are credited, and only they move
-                // the clock: the remainder carries over, so packets closer
-                // together than a millisecond can't erase the refill.
-                bucket.refilled_at = Some(
-                    at.checked_add(Duration::from_millis(elapsed_ms))
-                        .unwrap_or(now),
-                );
-                let refill = elapsed_ms.saturating_mul(RATE_PER_SECOND * MILLI / 1000);
-                bucket.milli_tokens.saturating_add(refill).min(capacity)
-            }
+        let host_ok = host.refill(now, RATE_PER_SECOND, BURST) >= MILLI;
+        let mut network = match slots.network {
+            Some(slot) => match network.get_mut(slot) {
+                Some(bucket) => Some(bucket),
+                None => return false,
+            },
+            None => None,
         };
-        if available >= MILLI {
-            bucket.milli_tokens = available - MILLI;
+        let network_ok = network.as_deref_mut().is_none_or(|bucket| {
+            bucket.refill(now, NETWORK_RATE_PER_SECOND, NETWORK_BURST) >= MILLI
+        });
+        if host_ok && network_ok {
+            host.milli_tokens -= MILLI;
+            if let Some(bucket) = network {
+                bucket.milli_tokens -= MILLI;
+            }
             true
         } else {
-            bucket.milli_tokens = available;
             self.rate_limited.fetch_add(1, Ordering::Relaxed);
             false
         }
@@ -162,24 +240,37 @@ impl SourceGate for LanGate {
         if !self.allowed(peer) {
             return None;
         }
-        let slot = self.slot(peer);
+        let slots = self.slots(peer);
         let mut connections = self.connections.lock();
-        let count = connections.get_mut(slot)?;
-        if *count >= TCP_PER_SOURCE {
+        let Connections { host, network } = &mut *connections;
+        let host = host.get_mut(slots.host)?;
+        let network = match slots.network {
+            Some(slot) => Some(network.get_mut(slot)?),
+            None => None,
+        };
+        if *host >= TCP_PER_SOURCE
+            || network
+                .as_ref()
+                .is_some_and(|count| **count >= TCP_PER_NETWORK)
+        {
             self.rate_limited.fetch_add(1, Ordering::Relaxed);
             return None;
         }
-        *count += 1;
+        *host += 1;
+        if let Some(count) = network {
+            *count += 1;
+        }
+        drop(connections);
         Some(Box::new(ConnectionSlot {
             connections: Arc::clone(&self.connections),
-            slot,
+            slots,
         }))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{LanGate, BURST, RATE_PER_SECOND, TCP_PER_SOURCE};
+    use super::{LanGate, BURST, NETWORK_BURST, RATE_PER_SECOND, TCP_PER_NETWORK, TCP_PER_SOURCE};
     use crate::plain_dns::SourceGate;
     use std::net::IpAddr;
     use std::time::Duration;
@@ -268,14 +359,53 @@ mod tests {
         );
     }
 
+    // A LAN is one /64: each IPv6 host has its own bucket, and the /64 as
+    // a whole a wider one, so rotating addresses gains a host nothing past
+    // the network's limit.
     #[tokio::test(start_paused = true)]
-    async fn an_ipv6_source_is_limited_per_64() {
+    async fn ipv6_hosts_are_limited_each_and_their_64_together() {
         let gate = gate(&["fd00::/48"]);
         for _ in 0..BURST {
             assert!(gate.admit_query(ip("fd00:0:0:1::1")));
         }
-        // Same /64, other host bits: same bucket.
-        assert!(!gate.admit_query(ip("fd00:0:0:1::ffff")));
+        assert!(!gate.admit_query(ip("fd00:0:0:1::1")));
+        // Another host in the same /64 has its own bucket.
+        assert!(gate.admit_query(ip("fd00:0:0:1::2")));
+        // Rotating host bits drains only the /64's bucket.
+        let mut admitted: u64 = 1 + BURST;
+        for host in 3..20_000u32 {
+            let source = IpAddr::from(std::net::Ipv6Addr::from(
+                0xfd00_0000_0000_0001_0000_0000_0000_0000_u128 + u128::from(host),
+            ));
+            if gate.admit_query(source) {
+                admitted += 1;
+            }
+        }
+        assert_eq!(admitted, NETWORK_BURST);
+        // Another /64 is untouched.
+        assert!(gate.admit_query(ip("fd00:0:0:2::1")));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ipv6_tcp_is_capped_per_host_and_per_64() {
+        let gate = gate(&["fd00::/48"]);
+        let first: Vec<_> = (0..TCP_PER_SOURCE)
+            .map(|_| gate.admit_connection(ip("fd00:0:0:1::1")))
+            .collect();
+        assert!(first.iter().all(Option::is_some));
+        assert!(gate.admit_connection(ip("fd00:0:0:1::1")).is_none());
+        let mut held = Vec::new();
+        for host in 2..100u16 {
+            if let Some(slot) = gate.admit_connection(IpAddr::from(std::net::Ipv6Addr::new(
+                0xfd00, 0, 0, 1, 0, 0, 0, host,
+            ))) {
+                held.push(slot);
+            }
+        }
+        assert_eq!(held.len() + first.len(), usize::from(TCP_PER_NETWORK));
+        assert!(gate.admit_connection(ip("fd00:0:0:2::1")).is_some());
+        drop(first);
+        assert!(gate.admit_connection(ip("fd00:0:0:1::1")).is_some());
     }
 
     #[tokio::test(start_paused = true)]

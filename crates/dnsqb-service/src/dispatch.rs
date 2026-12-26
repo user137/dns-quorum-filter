@@ -1977,7 +1977,9 @@ impl<C: DohClient + Sync> AppState<C> {
         let addrs = sockets.local_addrs();
         let gate = Arc::new(crate::lan_gate::LanGate::new(allow_from.clone()));
         let dyn_gate: crate::plain_dns::Gate = Some(gate.clone());
-        let tasks = crate::plain_dns::spawn(sockets, resolve, &self.plain_dns_counters, &dyn_gate);
+        // Own counters: a LAN drop must not show as the loopback card's.
+        let counters = Arc::new(crate::plain_dns::Counters::default());
+        let tasks = crate::plain_dns::spawn(sockets, resolve, &counters, &dyn_gate);
         tracing::info!("LAN listeners: plain DNS on {} address(es)", addrs.len());
         self.prewarm_providers();
         let listening = LanListening {
@@ -1985,9 +1987,30 @@ impl<C: DohClient + Sync> AppState<C> {
             addrs,
             allow_from,
             gate,
+            counters,
         };
         if self.lan.set(listening).is_err() {
             tracing::error!("LAN listeners started twice; the second set was dropped");
+        }
+    }
+
+    /// T-305 batch 6 — whether `server` is a LAN listener this process runs.
+    pub(crate) fn is_own_lan_listener(&self, server: Option<std::net::SocketAddr>) -> bool {
+        #[cfg(feature = "server")]
+        {
+            server.is_some_and(|server| {
+                self.lan.get().is_some_and(|lan| {
+                    lan.addrs.iter().any(|addr| {
+                        addr.port() == server.port()
+                            && addr.ip().to_canonical() == server.ip().to_canonical()
+                    })
+                })
+            })
+        }
+        #[cfg(not(feature = "server"))]
+        {
+            let _ = (self, server); // no LAN listeners without the `server` feature
+            false
         }
     }
 
@@ -2333,6 +2356,7 @@ struct LanListening {
     addrs: Vec<std::net::SocketAddr>,
     allow_from: Vec<crate::ip_prefix::IpPrefix>,
     gate: Arc<crate::lan_gate::LanGate>,
+    counters: Arc<crate::plain_dns::Counters>,
 }
 
 /// T-305 batch 6 — [`crate::admin::LanStatusView`] of `state`.
@@ -2346,6 +2370,10 @@ fn lan_status_view<C: DohClient + Sync>(
             allow_from: lan.allow_from.iter().map(ToString::to_string).collect(),
             acl_dropped: lan.gate.acl_dropped(),
             rate_limited: lan.gate.rate_limited(),
+            udp_dropped: lan
+                .counters
+                .udp_dropped
+                .load(std::sync::atomic::Ordering::Relaxed),
         })
     }
     #[cfg(not(feature = "server"))]
@@ -2827,12 +2855,31 @@ fn apply_admin_reset<C: DohClient + Sync>(
     // T-305 batch 3b: a hand-edited `[plain_dns]` takes effect too. A
     // stopped listener's sockets close as the runtime drops its tasks.
     drop(state.apply_plain_dns(config.plain_dns.enabled));
-    // T-305 batch 4: a hand-edited `[local_forwarder]` too.
-    state
-        .resolver_mode
-        .set_local_forwarder(crate::local_forward::LocalForwarder::from_config(
-            &config.local_forwarder,
-        ));
+    if config.lan != state.persist.lan {
+        // Bound at startup only, and every config write carries the running
+        // table (`PersistTarget::lan`): say so, or the next write puts the
+        // old ACL back without a word.
+        tracing::warn!(
+            "resolver_config.toml's [lan] differs from the running LAN listeners - they change \
+             only on restart, and a config write before then restores the running [lan]"
+        );
+    }
+    // T-305 batch 4: a hand-edited `[local_forwarder]` too — unless it now
+    // names one of our own running LAN listeners (load only checks the
+    // file's `[lan]`, which may no longer be what is bound): that would
+    // forward to ourselves.
+    if state.is_own_lan_listener(config.local_forwarder.server) {
+        tracing::warn!(
+            "[local_forwarder] server is one of the running LAN listeners - kept the current \
+             forwarder"
+        );
+    } else {
+        state
+            .resolver_mode
+            .set_local_forwarder(crate::local_forward::LocalForwarder::from_config(
+                &config.local_forwarder,
+            ));
+    }
     *state.overrides.write() = Arc::new(OverridesState {
         lists: overrides,
         invalid,
@@ -10259,6 +10306,16 @@ pub(crate) mod tests {
         assert_eq!(view.allow_from, ["127.0.0.0/8"]);
         assert_eq!(off.cert_sha256.as_deref(), Some("AB:CD"));
         assert!(!view.listening_on.is_empty());
+        // A forwarder pointed at one of these listeners would loop.
+        let Ok(own) = view.listening_on[0].parse::<std::net::SocketAddr>() else {
+            panic!("listening_on holds socket addresses");
+        };
+        assert!(state.is_own_lan_listener(Some(own)));
+        assert!(!state.is_own_lan_listener(Some(std::net::SocketAddr::from((
+            [192, 168, 1, 1],
+            own.port()
+        )))));
+        assert!(!state.is_own_lan_listener(None));
 
         let consent =
             consent_post(Arc::clone(&state), &serde_json::json!({ "granted": true })).await;

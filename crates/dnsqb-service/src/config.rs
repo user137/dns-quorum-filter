@@ -316,20 +316,21 @@ pub enum ConfigError {
     /// app has none, so its `port` may be anything.
     #[error("[admin] port {0} is also the DoH port; give the admin listener its own port")]
     AdminPortIsDohPort(u16),
-    /// A `[lan] listen` entry refused (T-305 batch 6). The entry is an
-    /// address the operator wrote, not a domain — safe to echo.
-    #[error("[lan] listen {value:?}: {reason}")]
+    /// A `[lan] listen` entry refused (T-305 batch 6). Named by position,
+    /// never echoed: the entry may be a host name, and service logs carry
+    /// no domains.
+    #[error("[lan] listen entry {index}: {reason}")]
     InvalidLanListen {
-        /// The entry as written.
-        value: String,
+        /// The entry's position, counting from 1.
+        index: usize,
         /// Why it was refused.
         reason: &'static str,
     },
-    /// A `[lan] allow_from` entry refused (T-305 batch 6).
-    #[error("[lan] allow_from {value:?}: {reason}")]
+    /// A `[lan] allow_from` entry refused (T-305 batch 6), by position.
+    #[error("[lan] allow_from entry {index}: {reason}")]
     InvalidLanAllowFrom {
-        /// The entry as written.
-        value: String,
+        /// The entry's position, counting from 1.
+        index: usize,
         /// Why it was refused.
         reason: &'static str,
     },
@@ -750,9 +751,9 @@ fn validate_lan(file: &LanConfigFile) -> Result<LanConfig, ConfigError> {
         });
     }
     let mut listen = Vec::with_capacity(file.listen.len());
-    for raw in &file.listen {
+    for (position, raw) in file.listen.iter().enumerate() {
         let invalid = |reason| ConfigError::InvalidLanListen {
-            value: raw.clone(),
+            index: position + 1,
             reason,
         };
         let ip: std::net::IpAddr = raw.parse().map_err(|_| invalid("not an IP address"))?;
@@ -766,9 +767,9 @@ fn validate_lan(file: &LanConfigFile) -> Result<LanConfig, ConfigError> {
     }
     let blocks = private_blocks();
     let mut allow_from = Vec::with_capacity(file.allow_from.len());
-    for raw in &file.allow_from {
+    for (position, raw) in file.allow_from.iter().enumerate() {
         let invalid = |reason| ConfigError::InvalidLanAllowFrom {
-            value: raw.clone(),
+            index: position + 1,
             reason,
         };
         let prefix: crate::ip_prefix::IpPrefix = raw
@@ -3046,8 +3047,19 @@ mod tests {
             "[lan]\nlisten = [\"10.0.0.2\", \"10.0.0.2\"]\nallow_from = [\"10.0.0.0/24\"]\n";
         assert!(matches!(
             load_text(twice),
-            Err(ConfigError::InvalidLanListen { .. })
+            Err(ConfigError::InvalidLanListen { index: 2, .. })
         ));
+        // The entry is named by position, never echoed: it may be a name.
+        let named =
+            "[lan]\nlisten = [\"10.0.0.2\", \"lan.example\"]\nallow_from = [\"10.0.0.0/24\"]\n";
+        match load_text(named) {
+            Err(err) => {
+                let text = err.to_string();
+                assert!(!text.contains("lan.example"), "{text}");
+                assert!(text.contains("entry 2"), "{text}");
+            }
+            Ok(_) => panic!("a name is not an address"),
+        }
         for ok in [
             "10.1.2.3",
             "172.16.0.5",

@@ -295,11 +295,13 @@ async fn status(command: &CliCommand, json: bool) -> ExitCode {
         say(&format!("port 53: {}", wire_name(&status.plain_dns.state)));
         if let Some(lan) = &status.plain_dns.lan {
             say(&format!(
-                "LAN: {} (allow_from {}); dropped: {} not allowed, {} over the rate limit",
+                "LAN: {} (allow_from {}); dropped: {} not allowed, {} over the rate limit, \
+                 {} under load",
                 lan.listening_on.join(", "),
                 lan.allow_from.join(", "),
                 lan.acl_dropped,
-                lan.rate_limited
+                lan.rate_limited,
+                lan.udp_dropped
             ));
         }
     }
