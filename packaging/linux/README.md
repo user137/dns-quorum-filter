@@ -19,9 +19,9 @@ filtering providers; `consent show` prints the text, and `consent grant` shows i
 
 ## Settings
 
-The service writes `/var/lib/dns-quorum-filter/resolver_config.toml` with the defaults on its
-first start. Stop the service, edit that file, check it, start it again: a change made while it
-runs is written over by the next settings change.
+The service writes `/var/lib/dns-quorum-filter/resolver_config.toml` at the first settings change
+(`consent grant` above); until then it runs on the defaults. Stop the service, edit that file,
+check it, start it again: a change made while it runs is written over by the next settings change.
 
 ```sh
 sudo systemctl stop dnsqb-service
@@ -30,9 +30,12 @@ sudo dnsqb-service config check --data-dir /var/lib/dns-quorum-filter
 sudo systemctl start dnsqb-service
 ```
 
-Edit the file in place (`sudoedit`, or `>>`): a file root creates or moves into that directory stays
-root's, and the service then can't read it. To start from the example, copy its lines into the
-existing file. systemd allows 5 starts in 10 minutes. After a failed start (a broken setting), fix the file, then
+Edit the file in place with `sudoedit`. A file root creates or moves there (a `mktemp` copy, or
+root's umask 077) can be mode 0600 and owned by root: the service can't read it. To use the
+example, add only the tables the file doesn't have yet (`[admin]`, `[plain_dns]`, `[lan]`,
+`[local_forwarder]`) at its end; never its `port` or `domain_sharing_consent` lines, which the file
+already has (a second copy is an error; `not_given` withdraws consent). systemd allows 5 starts in
+10 minutes. After a failed start (a broken setting), fix the file, then
 `sudo systemctl reset-failed dnsqb-service` before starting again. `resolver_config.example.toml` here shows the server
 tables (`[admin]`, `[plain_dns]`, `[lan]`, `[local_forwarder]`).
 
@@ -40,11 +43,12 @@ tables (`[admin]`, `[plain_dns]`, `[lan]`, `[local_forwarder]`).
 - Settings page: `127.0.0.1:8444`, over `ssh -L 8444:127.0.0.1:8444`; the first password via
   `sudo dnsqb-service admin setup-link --data-dir /var/lib/dns-quorum-filter`.
 - Optional keys for the encrypted query log and cache: systemd credentials `dnsqb-persistence-key`,
-  `dnsqb-personal-zone-key` (32 bytes each), `dnsqb-maxmind-credentials`, in `/etc/credstore`
-  (systemd 254 or newer).
+  `dnsqb-personal-zone-key` (32 bytes each), `dnsqb-maxmind-credentials`
+  (`{"account_id": "…", "license_key": "…"}`), in `/etc/credstore` (systemd 254 or newer).
 
 ## Removal
 
 `apt remove` / `dnf remove` stops and disables the service and keeps the data;
 `apt purge` deletes `/var/lib/private/dns-quorum-filter` too. After `dnf remove` (no purge on
-Fedora), delete the data yourself: `sudo rm -rf /var/lib/private/dns-quorum-filter`.
+Fedora), delete the data yourself:
+`sudo rm -rf /var/lib/private/dns-quorum-filter /var/lib/dns-quorum-filter`.

@@ -155,10 +155,9 @@ jobs:
           "$bin" --help > /dev/null
       - name: maintainer scripts pass shellcheck
         run: shellcheck packaging/linux/build-deb.sh packaging/linux/smoke-deb.sh packaging/linux/debian/postinst packaging/linux/debian/prerm packaging/linux/debian/postrm
-      - name: unit file verifies
+      # `systemd-analyze verify` gates inside the smoke, once the binary is installed.
+      - name: unit exposure score (log only)
         run: |
-          systemd-analyze verify packaging/linux/dnsqb-service.service || true
-          # The exposure score, for the log only.
           sudo install -m 0644 packaging/linux/dnsqb-service.service /etc/systemd/system/dnsqb-score.service
           sudo systemctl daemon-reload
           systemd-analyze security dnsqb-score.service --no-pager || true

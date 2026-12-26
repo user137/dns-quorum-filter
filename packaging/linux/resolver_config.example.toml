@@ -1,8 +1,9 @@
 # DNS Quorum Filter, server edition — an example resolver_config.toml.
 #
-# The service writes its own resolver_config.toml with the defaults on the
-# first start, in /var/lib/dns-quorum-filter. Edit that file with the service
-# stopped, then start it again: a change made while it runs is overwritten by
+# The service writes its own resolver_config.toml in /var/lib/dns-quorum-filter
+# at the first settings change (consent). Add only the tables it lacks, below
+# its last line; keep its own `port` and `domain_sharing_consent`. Edit that
+# file with the service stopped, then start it again: a change made while it runs is overwritten by
 # the next settings change (consent, a provider toggle). Every field, with its
 # default and validation: CONFIGURATION.md in the source repository.
 
