@@ -160,8 +160,7 @@ TASKS-DONE.md, never here.
 - **Server edition, supervised mode (T-305 batch 5, not released)** — admin sign-in (5b) is done; no server artifact is
   published. The session token lives in the tab's
   `sessionStorage`: a new tab or a closed browser means signing in again. The sign-in wait after 5 failures is global: any local account can keep it at 60 s
-  (the socket and the setup link are outside it). Windows Server has no local admin socket (7b): there the CLI
-  has no channel at all (exit 2), so no password, setup link or consent can be given. Only SIGTERM/SIGINT stop it — no Windows SCM stop (7b). Linux is
+  (the socket, the Windows admin pipe and the setup link are outside it). Linux is
   checked only in CI (no Linux VM yet, T-309). Consent can be given or withdrawn only while the service runs
   (`consent grant` against a stopped one exits 2); no `selftest` yet (T-310).
   LAN (batch 6): only plain DNS is served on the network — no DoH or DoT there (the certificate names only
@@ -186,10 +185,15 @@ TASKS-DONE.md, never here.
   Windows Server (batch 7b): only a CI smoke — no release artifact, unsigned binary, no MSI or winget, a
   PowerShell script installs it (T-313). No persistence (query log, cache, personal zone) and no MaxMind: the
   keys would need Credential Manager, which this edition doesn't use. Logs go to
-  `<data-dir>\logs\dnsqb-service.log` only, not the Event Log; a failed start shows in the SCM events as a
-  service-specific code. The admin CLI needs an administrator prompt. Any local account may open the admin pipe
-  for reading: each such client holds one of its 4 instances for up to 10 s, so one that keeps reopening it can
-  keep the admin CLI out (it gets nothing from the service). The scripts don't
+  `<data-dir>\logs\dnsqb-service.log` only, not the Event Log; a failed start exits without reporting a stop, so
+  the SCM events show it as an unexpected termination (the log names the cause), and `admin-pipe` stays behind
+  until the next start (harmless: the CLI pins the certificate). The admin CLI needs an administrator prompt. Any
+  local account may open the admin pipe for reading: each such client holds one of its 4 instances for up to 10 s,
+  so one that keeps reopening it can keep the admin CLI out (it gets nothing from the service; the log names it
+  at most once a minute). The service never creates its data directory: after deleting it, run the install
+  script again before starting the service. The keys could come from a `%CREDENTIALS_DIRECTORY%` set in the
+  service's environment (the Linux mechanism), but that path is neither documented for Windows nor tested. The
+  pipe audit line says only `(pipe)`, not which administrator. The scripts don't
   open the firewall for `[lan]`, and SCM recovery is 5 restarts 2 s apart, reset after 600 s without a failure:
   after that it stays stopped until started by hand.
   The `.rpm` is installed in a Fedora container, never started under systemd there (live Fedora: T-309).

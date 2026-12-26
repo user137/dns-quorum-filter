@@ -154,10 +154,16 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   any account `flock` it and keep the service from starting); a pre-existing shared directory is warned about.
 - **Windows Server service (T-305 batch 7b, unreleased)** — the same binary under the SCM as the virtual account
   `NT SERVICE\dnsqb-service` (no password, no rights beyond its own), installed by an administrator's script.
-  The data directory `%ProgramData%\dns-quorum-filter` is created in one call with its final access list
-  (SYSTEM and Administrators full, the service SID modify, inheritance off, owner Administrators), so there is no
-  moment an ordinary account could plant a file or link in it; a pre-existing one that is a reparse point, owned by
-  anyone else, or inheriting is refused before anything changes. Purge removes links without following them. The
+  The data directory `%ProgramData%\dns-quorum-filter` is created first, before the binary is copied or the service
+  exists, in one call with its final access list (SYSTEM and Administrators full; the service SID modify on what is
+  inside but on the directory itself no delete, so it cannot rename it and leave a link in its place; inheritance
+  off; owner Administrators), so there is no moment an ordinary account could plant a file or link in it. An
+  existing one is accepted only with exactly that owner and list and is never repaired: an ordinary account can
+  create a directory there but cannot make Administrators its owner, so a planted one, a link (also one whose
+  target is gone), or one that inherits is refused before anything changes. The service is created disabled and
+  may start only once it runs as its own account; a failed install removes it again. The service itself never
+  creates the directory: missing or a link, it does not start. Purge refuses while any process still runs as the
+  service and removes links without following them (each directory is checked again just before it is entered). The
   service does not use Credential Manager (an administrator could not clean the virtual account's vault): the TLS
   key is `tls-key.pem` in that directory, persistence keys and MaxMind are unavailable. The admin channel is a
   named pipe, not a port: `\\.\pipe\dnsqb-admin-<128-bit random>`, a new name per start, written to the data

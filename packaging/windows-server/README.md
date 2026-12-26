@@ -23,21 +23,27 @@ $data = "$env:ProgramData\dns-quorum-filter"
 & $exe status --data-dir $data            # 0: protected
 ```
 
-What the install does:
+What the install does, in this order:
+- Creates `%ProgramData%\dns-quorum-filter`, readable by administrators and the service only. The service may
+  change what is inside but cannot delete or rename the directory itself.
 - Copies the binary to `%ProgramFiles%\DNS Quorum Filter Server\`.
 - Creates the service `dnsqb-service`:
   - it runs under the virtual account `NT SERVICE\dnsqb-service`;
   - it starts manually;
   - after a failure it restarts up to 5 times, 2 s apart, then stays stopped. The count resets after 600 s
     without a failure.
-- Creates `%ProgramData%\dns-quorum-filter`, readable by administrators and the service only.
 
 The install starts nothing. It does not touch the network adapter's DNS, the firewall, or what starts with
-Windows. A data directory that already exists and was not created by the script is refused before anything
-changes. That covers a link, a directory with another owner, and one that inherits its access list.
+Windows. A data directory that already exists is accepted only with the owner and access list the script sets,
+and is never repaired: anything else is refused before anything changes. That covers a link (also one whose
+target is gone), a directory with another owner, one with another access list, and one that inherits. If a
+step fails after the service was created, the service is removed again.
 
-Running the script again stops the service, replaces the binary and keeps the data. The service stays
-stopped afterwards.
+The service never creates the data directory itself. If you delete it, run the install script again before
+starting the service.
+
+Running the script again disables the service, stops it, replaces the binary and keeps the data. The service
+gets its start type back and stays stopped afterwards.
 
 ## Settings
 
@@ -46,7 +52,8 @@ stopped afterwards.
 3. Check the file: `& $exe config check --data-dir $data`.
 4. Start the service.
 
-The log is `<data directory>\logs\dnsqb-service.log`. The SCM events show a failed start. The browser
+The log is `<data directory>\logs\dnsqb-service.log`. A failed start shows in the SCM events as an unexpected
+termination; the log names the cause. The browser
 settings page: `& $exe admin setup-link --data-dir $data` (SERVICES.md).
 
 ## Remove
@@ -55,3 +62,6 @@ settings page: `& $exe admin setup-link --data-dir $data` (SERVICES.md).
 .\uninstall-service.ps1          # removes the service and the binary, keeps the data
 .\uninstall-service.ps1 -Purge   # also deletes the data directory (links in it are removed, not followed)
 ```
+
+Both disable the service before stopping it, so a restart after a failure cannot start it half-way. Neither
+deletes anything while a process still runs as the service.
