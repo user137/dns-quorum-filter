@@ -8,7 +8,7 @@ set -eu
 deb=$1
 data=/var/lib/dns-quorum-filter
 cli="dnsqb-service"
-blocked=blocked-by-smoke.test
+blocked="blocked-by-smoke.test"
 
 fail() { echo "::error::$*" >&2; journalctl -u dnsqb-service --no-pager -n 50 >&2 || true; exit 1; }
 step() { echo "== $*"; }

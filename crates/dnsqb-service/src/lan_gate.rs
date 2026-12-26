@@ -282,6 +282,23 @@ mod tests {
         }
     }
 
+    /// The first of `candidates` sharing no host slot (and, with
+    /// `network_too`, no /64 slot) with any of `taken`: the seed is random,
+    /// so a fixed second address would share a slot once in about 4096 runs.
+    fn apart(gate: &LanGate, taken: &[IpAddr], candidates: &[&str], network_too: bool) -> IpAddr {
+        let used: Vec<_> = taken.iter().map(|ip| gate.slots(*ip)).collect();
+        for candidate in candidates.iter().map(|text| ip(text)) {
+            let slots = gate.slots(candidate);
+            if used.iter().all(|other| {
+                other.host != slots.host
+                    && (!network_too || other.network.is_none() || other.network != slots.network)
+            }) {
+                return candidate;
+            }
+        }
+        panic!("every candidate shares a slot");
+    }
+
     fn gate(prefixes: &[&str]) -> LanGate {
         LanGate::new(
             prefixes
@@ -319,9 +336,14 @@ mod tests {
         }
         assert!(!gate.admit_query(source));
         assert_eq!(gate.rate_limited(), 1);
-        // Another source has its own bucket (unless it shares the slot,
-        // which a random seed makes vanishingly unlikely for two hosts).
-        assert!(gate.admit_query(ip("10.0.0.8")));
+        // Another source has its own bucket.
+        let other = apart(
+            &gate,
+            &[source],
+            &["10.0.0.8", "10.0.0.9", "10.0.0.10"],
+            true,
+        );
+        assert!(gate.admit_query(other));
         // A tenth of a second refills RATE / 10 tokens.
         tokio::time::advance(Duration::from_millis(100)).await;
         for _ in 0..RATE_PER_SECOND / 10 {
@@ -370,10 +392,23 @@ mod tests {
         }
         assert!(!gate.admit_query(ip("fd00:0:0:1::1")));
         // Another host in the same /64 has its own bucket.
-        assert!(gate.admit_query(ip("fd00:0:0:1::2")));
+        let first = ip("fd00:0:0:1::1");
+        let neighbour = apart(
+            &gate,
+            &[first],
+            &["fd00:0:0:1::2", "fd00:0:0:1::3", "fd00:0:0:1::4"],
+            false,
+        );
+        let other_network = apart(
+            &gate,
+            &[first],
+            &["fd00:0:0:2::1", "fd00:0:0:3::1", "fd00:0:0:4::1"],
+            true,
+        );
+        assert!(gate.admit_query(neighbour));
         // Rotating host bits drains only the /64's bucket.
         let mut admitted: u64 = 1 + BURST;
-        for host in 3..20_000u32 {
+        for host in 5..20_000u32 {
             let source = IpAddr::from(std::net::Ipv6Addr::from(
                 0xfd00_0000_0000_0001_0000_0000_0000_0000_u128 + u128::from(host),
             ));
@@ -383,7 +418,7 @@ mod tests {
         }
         assert_eq!(admitted, NETWORK_BURST);
         // Another /64 is untouched.
-        assert!(gate.admit_query(ip("fd00:0:0:2::1")));
+        assert!(gate.admit_query(other_network));
     }
 
     #[tokio::test(start_paused = true)]
@@ -403,7 +438,13 @@ mod tests {
             }
         }
         assert_eq!(held.len() + first.len(), usize::from(TCP_PER_NETWORK));
-        assert!(gate.admit_connection(ip("fd00:0:0:2::1")).is_some());
+        let other_network = apart(
+            &gate,
+            &[ip("fd00:0:0:1::1")],
+            &["fd00:0:0:2::1", "fd00:0:0:3::1", "fd00:0:0:4::1"],
+            true,
+        );
+        assert!(gate.admit_connection(other_network).is_some());
         drop(first);
         assert!(gate.admit_connection(ip("fd00:0:0:1::1")).is_some());
     }
@@ -417,7 +458,13 @@ mod tests {
             .collect();
         assert!(held.iter().all(Option::is_some));
         assert!(gate.admit_connection(source).is_none());
-        assert!(gate.admit_connection(ip("10.0.0.8")).is_some());
+        let other = apart(
+            &gate,
+            &[source],
+            &["10.0.0.8", "10.0.0.9", "10.0.0.10"],
+            true,
+        );
+        assert!(gate.admit_connection(other).is_some());
         drop(held);
         assert!(gate.admit_connection(source).is_some());
     }
