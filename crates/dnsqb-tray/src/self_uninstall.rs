@@ -18,8 +18,9 @@
 //! unlocked files in that directory, and deleting them before the watcher's
 //! next tick reads `quit.flag` would leave the watcher respawning the service
 //! into a directory being erased. If any process survives the wait the helper
-//! `exit`s *without* deleting; otherwise it loops `Remove-Item -Recurse
-//! -Force` until the directory is gone.
+//! `exit`s *without* deleting; a junction or symlink anywhere in the folder
+//! (T-306) also stops it before anything is deleted; otherwise it loops
+//! `Remove-Item -Recurse -Force` until the directory is gone.
 //!
 //! T-303: only processes in the helper's own logon session count — the same
 //! app running for another Windows user blocked every wipe. Both failure ends
@@ -177,6 +178,26 @@ fn ps_single_quoted(text: &str) -> String {
     quoted
 }
 
+/// PowerShell `Test-Reparse`: `$true` if `quoted` itself or anything under it
+/// is a reparse point (junction, symlink, mount point). T-306: Windows
+/// PowerShell 5.1's `Remove-Item -Recurse` can delete through a junction into
+/// its target, so the wipe refuses such a tree instead. Walks with its own
+/// queue and never enters a reparse point, so the walk itself cannot leave
+/// the folder; an unreadable directory is skipped (its delete fails later and
+/// the user is told).
+fn reparse_check(quoted: &str) -> String {
+    format!(
+        "function Test-Reparse {{ $r=[IO.FileAttributes]::ReparsePoint; \
+         $q=New-Object Collections.Queue; \
+         $q.Enqueue((Get-Item -LiteralPath '{quoted}' -Force -ErrorAction SilentlyContinue)); \
+         while ($q.Count -gt 0) {{ $d=$q.Dequeue(); if ($null -eq $d) {{ continue }}; \
+         if ($d.Attributes -band $r) {{ return $true }}; \
+         if ($d.PSIsContainer) {{ Get-ChildItem -LiteralPath $d.FullName -Force \
+         -ErrorAction SilentlyContinue | ForEach-Object {{ $q.Enqueue($_) }} }} }}; \
+         return $false }}"
+    )
+}
+
 fn build_wipe_script_for(dir: &Path, localappdata: &Path, failure_text: &str) -> Option<String> {
     if localappdata.as_os_str().is_empty() || !dir.starts_with(localappdata) {
         return None;
@@ -190,10 +211,12 @@ fn build_wipe_script_for(dir: &Path, localappdata: &Path, failure_text: &str) ->
     //    process of this logon session to exit. 2. If any survived the wait,
     //    tell the user and `exit` *without* deleting — removing `stop.flag` /
     //    `quit.flag` from under a live watcher would leave it respawning the
-    //    service into a directory being erased. 3. Otherwise loop `Remove-Item`
+    //    service into a directory being erased. 2b. A reparse point in the
+    //    tree: tell the user, delete nothing (T-306). 3. Otherwise loop `Remove-Item`
     //    until the directory is gone, `removing.flag` only once nothing else
     //    is left; tell the user if the directory is still there.
     let tombstone = REMOVING_FLAG_NAME;
+    let reparse = reparse_check(&quoted);
     Some(format!(
         "$p='dnsqb-service','dnsqb-watcher','dnsqb-tray'; \
          $s=[Diagnostics.Process]::GetCurrentProcess().SessionId; \
@@ -203,6 +226,7 @@ fn build_wipe_script_for(dir: &Path, localappdata: &Path, failure_text: &str) ->
          'DNS Quorum Filter', {POPUP_STYLE}) | Out-Null; exit 1 }}; \
          $i=0; while ((Get-Live) -and $i -lt 40) {{ Start-Sleep -Milliseconds 500; $i++ }}; \
          if (Get-Live) {{ Show-Failure }}; \
+         {reparse}; if (Test-Reparse) {{ Show-Failure }}; \
          function Get-Rest {{ Get-ChildItem -LiteralPath '{quoted}' -Force \
          -ErrorAction SilentlyContinue | Where-Object {{ $_.Name -ne '{tombstone}' }} }}; \
          $j=0; while ((Test-Path -LiteralPath '{quoted}') -and $j -lt 30) {{ \
@@ -329,7 +353,11 @@ mod tests {
         build_wipe_script_for, helper_flags, package_family_name, physical_app_data_dir,
         powershell_exe, CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW,
     };
+    #[cfg(windows)]
+    use super::{ps_single_quoted, reparse_check};
     use std::path::Path;
+    #[cfg(windows)]
+    use std::{path::PathBuf, process::Command};
 
     const LOCALAPPDATA: &str = "C:\\Users\\x\\AppData\\Local";
 
@@ -433,6 +461,110 @@ mod tests {
             "wait loop, then the bail-if-still-running guard, then the delete loop"
         );
         assert!(script.contains(&format!("-LiteralPath '{}'", target())));
+    }
+
+    // T-306: a reparse point anywhere in the tree stops the wipe before any
+    // Remove-Item (PowerShell 5.1 deletes through a junction's target).
+    #[cfg(windows)]
+    #[test]
+    fn the_whole_wipe_script_parses_in_windows_powershell() {
+        let script = script_for(&target(), LOCALAPPDATA);
+        let check = format!(
+            "$e=$null; [Management.Automation.Language.Parser]::ParseInput('{}', [ref]$null, [ref]$e) | Out-Null; $e.Count",
+            ps_single_quoted(&script)
+        );
+        match Command::new(powershell_exe())
+            .args(["-NoProfile", "-NonInteractive", "-Command", &check])
+            .output()
+        {
+            Ok(out) => assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "0"),
+            Err(err) => panic!("powershell did not start: {err}"),
+        }
+    }
+
+    #[test]
+    fn wipe_script_refuses_a_reparse_point_before_it_deletes() {
+        let script = script_for(&target(), LOCALAPPDATA);
+        let check_at = script
+            .find("if (Test-Reparse) { Show-Failure }")
+            .unwrap_or(usize::MAX);
+        let delete_at = script.find("Remove-Item").unwrap_or(0);
+        let wait_bail_at = script
+            .find("if (Get-Live) { Show-Failure }")
+            .unwrap_or(usize::MAX);
+        assert!(wait_bail_at < check_at && check_at < delete_at);
+    }
+
+    /// Runs the script's own `Test-Reparse` on `dir` in a real Windows
+    /// PowerShell 5.1 (no wait loop, no delete).
+    #[cfg(windows)]
+    fn reparse_verdict(dir: &Path) -> String {
+        let Some(path) = dir.to_str() else {
+            panic!("temp path must be UTF-8");
+        };
+        let script = format!("{}; Test-Reparse", reparse_check(&ps_single_quoted(path)));
+        match Command::new(powershell_exe())
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .output()
+        {
+            Ok(out) if out.status.success() => {
+                String::from_utf8_lossy(&out.stdout).trim().to_string()
+            }
+            Ok(out) => panic!(
+                "powershell failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            ),
+            Err(err) => panic!("powershell did not start: {err}"),
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reparse_check_finds_a_nested_junction_and_passes_a_plain_tree() {
+        let Ok(root) = tempfile::tempdir() else {
+            panic!("temp dir");
+        };
+        let Ok(outside) = tempfile::tempdir() else {
+            panic!("temp dir");
+        };
+        let app = root.path().join("dns-quorum-filter");
+        let nested = app.join("logs").join("deep");
+        if let Err(err) = std::fs::create_dir_all(&nested) {
+            panic!("create: {err}");
+        }
+        if let Err(err) = std::fs::write(app.join("cert.pem"), b"x") {
+            panic!("write: {err}");
+        }
+        assert_eq!(reparse_verdict(&app), "False", "a plain tree");
+
+        let link = nested.join("link");
+        let cmd =
+            PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
+                .join("System32")
+                .join("cmd.exe");
+        match Command::new(cmd)
+            .arg("/c")
+            .arg("mklink")
+            .arg("/J")
+            .arg(&link)
+            .arg(outside.path())
+            .output()
+        {
+            Ok(out) if out.status.success() => {}
+            Ok(out) => panic!("mklink /J failed: {}", String::from_utf8_lossy(&out.stderr)),
+            Err(err) => panic!("cmd did not start: {err}"),
+        }
+        assert_eq!(
+            reparse_verdict(&app),
+            "True",
+            "a junction three levels down"
+        );
+        assert_eq!(reparse_verdict(&link), "True", "the root itself a junction");
+        // The junction itself, never its target, is what goes away.
+        if let Err(err) = std::fs::remove_dir(&link) {
+            panic!("remove the junction: {err}");
+        }
+        assert!(outside.path().exists());
     }
 
     // T-303 (VM smoke): a half-done wipe must keep the tombstone - the folder
