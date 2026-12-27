@@ -86,8 +86,17 @@ Tauri-команд, посилання на мокап. **Дизайн-ріше�
   «Підключення браузера» → перемикачі фільтрації з рядком приватності → компактна статистика →
   журнал → списки виключень → публічні списки блокування → «Розширені» → посилання «Видалити
   застосунок…» (розкриває «Розширені» й переводить фокус на кнопку видалення);
-- «Розширені»: провайдери → доменні зони країн → GeoIP → MaxMind → «Лише популярні сайти» →
-  поведінка при збоях → кеш → повне видалення.
+- «Розширені»: перевірка роботи (T-314) → провайдери → доменні зони країн → GeoIP → MaxMind →
+  «Лише популярні сайти» → поведінка при збоях → кеш → повне видалення.
+
+**T-314 (2026-12-27):** картка `#selftest-body` — перша в «Розширених»: опис, кнопка «Перевірити»
+(під час прогону — «Перевіряю…», вимкнена), результат: підсумок (`notice ok`/`warn`) і список рядків —
+значок, назва (`selftest.name.<name>`), порада (`selftest.advice.<name>.<cause>`, немає ключа — без
+поради), `detail` моноширинним із `translate="no"`. 409 → «вже перевіряю», 429 → «повторити через N с»
+(`Retry-After`); попередній результат лишається під повідомленням. Жива область (`role="status"`) — лише рядок
+стану (повідомлення, підсумок); список поза нею, під час прогону приглушений (`aria-busy`); кнопка — `aria-disabled`,
+фокус лишається. Серверна редакція бере `<ключ>.server`, де він є (вступ, DoH, поради «перезапустіть службу»). Без
+опитування, нічого не зберігається між відкриттями сторінки.
 
 «Підключення браузера» розгорнуте, доки `stats.last_query_unix_ms` не стане числом; тоді
 згортається в рядок «✓ Браузер підключено» з кнопкою «Показати налаштування». Це засувка на час
@@ -486,6 +495,7 @@ Timeout-режим, Кеш, Списки виключень, Лог-фільтр
 | — (нова, не в цій чернетці) → `GET /admin/cache-config` / `POST /admin/cache-config/apply` | ⚠️ реалізовано T-153 як `CacheConfigView`/`CacheConfigUpdate` (5 полів TTL-меж/ємності, SPEC.md §4.1) — окремий маршрут від `set_timeout_mode`, навмисно не злитий у `AdminConfigUpdate`, щоб звичайний тумблер провайдера не тягнув за собою скидання кешу як побічний ефект. Секція "Кеш" на `/admin/ui` — окрема картка, не частина "Розширені" (та секція ще не існує в реалізованому UI) | Кеш (нова секція, backend-роут реалізовано T-153; UI-картка — той самий зріз, другий коміт) | Ф1 |
 | — (нова, не в цій чернетці) → `GET /admin/cert-status` | ⚠️ реалізовано T-188 — `CertStatusResponse { trusted: CertTrustView }`, три-стан `TRUSTED` / `NOT_TRUSTED` / `UNKNOWN`. **T-211:** тепер чисте читання кешу `AppState.cert_trust` (`RwLock<Option<CertTrustView>>` — `None` «ще не перевіряли» → `UNKNOWN` на дроті), який тримає теплим фоновий 60 с-poll `cert_watch::run_cert_trust_watch` (+ синхронний poke із `install-cert`/`uninstall-local-state`); більше **не** спавнить `certutil` на виклик → прибрано з `FUZZ_EXCLUDED_ROUTES`. **T-204:** hero `/admin/ui` більше **не** fetch-ить цей маршрут — cert-гілка тепер у `AdminStatusResponse.hero_state`. Лишається для майстра трея / зовнішніх викликів | майстер трея | Батч 3.13 / T-211 |
 | — (нова, не в цій чернетці) → `POST /admin/install-cert` | ⚠️ реалізовано T-188 — `{}`-тіло, CSRF-гейт як усі write-маршрути; `trust_store::ensure_installed(cert.pem)` через `spawn_blocking` → `InstallCertResponse { outcome: INSTALLED \| ALREADY_INSTALLED }`. Прецедент мутації trust store з маршруту — `POST /admin/uninstall-local-state` (T-70). **T-211:** на успіху поки́дає `AppState.cert_trust = Trusted`, щоб hero флипнувся одразу. Лишається в `FUZZ_EXCLUDED_ROUTES` (мутує) — `cert-status` вже ні | Кнопка hero «Встановити сертифікат» | Батч 3.13 |
+| — (нова) → `POST /admin/selftest` | T-314 — `{}`-тіло (будь-яке поле → `400 MALFORMED_BODY`), CSRF-гейт; `SelftestResponse { checks: Vec<SelftestCheckView { name, result: ok\|fail\|warn\|skip\|info, cause, detail }> }` — збій перевірки все одно `200`; голий `409` поки йде інший прогін, голий `429` + `Retry-After` до 30 с після прогону з живим запитом; `route_topics` → `Log`; у `FUZZ_EXCLUDED_ROUTES` | Перевірка роботи | T-314 |
 | — (нова) → `POST /admin/request-remove-all` | ⚠️ реалізовано хвилею 14 (T-268), замінив `POST /admin/uninstall-local-state` (T-70, `UninstallLocalStateResponse`) — `{}`-тіло, CSRF-гейт; `RemoveAllRequestResponse { outcome: REQUESTED \| TRAY_NOT_RUNNING }`; сам нічого не видаляє — просить трей (`remove-all.flag`), трей показує власний confirm | Повне видалення | Ф3 |
 | `add_custom_provider(name, url)` | — | Провайдери | Ф2 |
 | `get_geoip_config()` / `set_blocked_countries(list)` | `GeoIPConfig` | GeoIP | Ф2 |

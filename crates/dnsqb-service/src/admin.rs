@@ -1974,6 +1974,9 @@ where
     }
 }
 
+/// T-314 — the header a `/admin/selftest` run's own `DoH` queries carry.
+pub(crate) const SELFTEST_MARKER_HEADER: &str = "x-dnsqb-selftest";
+
 /// T-305 batch 5b: the local admin socket's own route. Never in
 /// `dispatch::ROUTES`, so no TCP listener can reach it.
 #[cfg(feature = "server")]
@@ -2215,12 +2218,26 @@ impl AdminClient {
     /// [`AdminClientError::Request`] if the service isn't reachable or
     /// answers non-2xx.
     pub async fn dns_query(&self, wire: Vec<u8>) -> Result<Vec<u8>, AdminClientError> {
+        self.dns_query_marked(wire, None).await
+    }
+
+    /// [`Self::dns_query`] with a `/admin/selftest` run's marker in
+    /// [`SELFTEST_MARKER_HEADER`] (T-314), so the service logs it as its own.
+    pub(crate) async fn dns_query_marked(
+        &self,
+        wire: Vec<u8>,
+        marker: Option<&str>,
+    ) -> Result<Vec<u8>, AdminClientError> {
         const DNS_MESSAGE: &str = "application/dns-message";
-        let response = self
+        let mut request = self
             .client
             .post(format!("{}/dns-query", self.base_url))
             .header(reqwest::header::CONTENT_TYPE, DNS_MESSAGE)
-            .header(reqwest::header::ACCEPT, DNS_MESSAGE)
+            .header(reqwest::header::ACCEPT, DNS_MESSAGE);
+        if let Some(marker) = marker {
+            request = request.header(SELFTEST_MARKER_HEADER, marker);
+        }
+        let response = request
             .body(wire)
             .send()
             .await
@@ -2716,6 +2733,65 @@ impl AdminClient {
             .map_err(AdminClientError::Request)?;
         response.json().await.map_err(AdminClientError::Request)
     }
+
+    /// `POST /admin/selftest` (T-314): runs the checks of `dnsqb-service
+    /// selftest` inside the service.
+    ///
+    /// # Errors
+    ///
+    /// [`AdminClientError::Request`] on a transport failure or a non-2xx
+    /// status (409 while a run is going, 429 too soon after one that queried
+    /// the providers).
+    pub async fn selftest(&self) -> Result<SelftestResponse, AdminClientError> {
+        let response = self
+            .client
+            .post(format!("{}/admin/selftest", self.base_url))
+            .json(&serde_json::json!({}))
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(AdminClientError::Request)?;
+        response.json().await.map_err(AdminClientError::Request)
+    }
+}
+
+/// One check's result in [`SelftestResponse`] (T-314).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SelftestOutcomeView {
+    /// Works.
+    Ok,
+    /// Broken: the check's advice says what to do.
+    Fail,
+    /// Works, with a problem worth a look.
+    Warn,
+    /// Not checked; `cause` says why.
+    Skip,
+    /// A fact, not a verdict.
+    Info,
+}
+
+/// One line of `POST /admin/selftest`'s answer. `name` and `cause` are stable
+/// `snake_case` identifiers (the same as `dnsqb-service selftest --json`);
+/// `/admin/ui` picks its localized text by them. `detail` is a technical
+/// English line, never a domain the user queried.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelftestCheckView {
+    /// Which check.
+    pub name: String,
+    /// Its result.
+    pub result: SelftestOutcomeView,
+    /// Why this result.
+    pub cause: String,
+    /// Technical detail.
+    pub detail: String,
+}
+
+/// The body of `POST /admin/selftest` (T-314): the checks, in order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelftestResponse {
+    /// One entry per check.
+    pub checks: Vec<SelftestCheckView>,
 }
 
 /// What `POST /admin/request-remove-all` (хвиля 14, T-268) did. The route

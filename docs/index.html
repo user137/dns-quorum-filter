@@ -232,6 +232,7 @@
           <li><div>Add a harmless domain to your block list there and open it. Chromium browsers show <code>ERR_ADDRESS_INVALID</code>, Firefox shows “Hmm. We're having trouble finding that site.” The log shows the same domain as blocked at that moment.</div></li>
           <li><div>Remove the domain from the block list again.</div></li>
         </ol>
+        <p>If something doesn't work (coming in a later version): on the settings page, open <strong>Advanced settings → Check the installation</strong> and press <strong>Check</strong>. It goes through the service, the certificate, consent, the providers (one test query, which shows up in the log), port 53 and blocking, and says what to do about each problem. It can't see whether the browser is actually set to use the filter.</p>
       </div>
     </div>
   </section>
@@ -276,7 +277,7 @@ sudo systemctl enable dnsqb-service   # optional: start at boot</code></pre>
         <p>To change settings, stop the service, edit <code>resolver_config.toml</code> in the data directory, and start it again; an example is in <code>/usr/share/doc/dnsqb-service/</code>. Removing the package keeps the data; <code>apt purge</code> deletes it, and after <code>dnf remove</code> delete it yourself: <code>sudo rm -rf /var/lib/private/dns-quorum-filter /var/lib/dns-quorum-filter</code>.</p>
         <ol class="steps">
           <li><div>Allow sending domains to the filtering providers: <code>dnsqb-service consent grant --data-dir &lt;dir&gt;</code> shows the same text as the settings page and asks you to type yes.</div></li>
-          <li><div>Check the installation: <code>dnsqb-service selftest --data-dir &lt;dir&gt;</code> checks the settings, the service, consent, the providers (one test query), port 53 and blocking, and says what to do about each failure. It does not check the firewall or other machines on your network.</div></li>
+          <li><div>Check the installation: <code>dnsqb-service selftest --data-dir &lt;dir&gt;</code> checks the settings, the service, consent, the providers (one test query), port 53 and blocking, and says what to do about each failure. It does not check the firewall or other machines on your network. The settings page runs the same checks under <strong>Advanced settings → Check the installation</strong>.</div></li>
           <li><div>On the server, <code>dnsqb-service admin setup-link --data-dir &lt;dir&gt;</code> prints a one-time link (valid 10 minutes) and the certificate fingerprint.</div></li>
           <li><div>From your own computer, open a tunnel: <code>ssh -L 8444:127.0.0.1:8444 &lt;server&gt;</code>, then open the link. Check that the certificate's SHA-256 matches the printed fingerprint before you trust it.</div></li>
           <li><div>Choose a password of 15 to 128 characters; a long phrase is easiest to remember. Later, sign in at <code>https://127.0.0.1:8444/admin/ui</code> through the same tunnel.</div></li>

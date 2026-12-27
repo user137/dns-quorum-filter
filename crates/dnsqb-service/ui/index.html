@@ -263,6 +263,17 @@
       <span class="summary-chevron" aria-hidden="true">›</span>
     </summary>
     <div class="advanced-inner">
+      <!-- T-314: the self-test - the checks of `dnsqb-service selftest`, run
+           by the service itself (POST /admin/selftest). Button only, no poll:
+           a run sends one query to the providers. -->
+      <div id="selftest-body" class="card">
+        <h2 data-i18n="selftest.heading">Перевірка роботи</h2>
+        <p class="card-intro" id="selftest-intro">Перевіряє по черзі, чи працює фільтрація, і до кожної проблеми підказує, що зробити. Один прогін надсилає провайдерам один пробний запит, як один пошук у браузері, а тестові запити з'являються в журналі запитів. Чи справді ваш браузер налаштований на цей фільтр, перевірка не бачить.</p>
+        <button type="button" id="selftest-run-btn">Перевірити</button>
+        <div id="selftest-status" role="status" aria-live="polite"></div>
+        <ul id="selftest-list" class="selftest-list"></ul>
+      </div>
+
       <!-- T-72/T-73: the voter (provider) list. Own fetch/render cycle, not on
            the 2s status poll - the "add custom provider" sub-form has free-text
            inputs (id / URL / display name) that must not be wiped mid-typing,

@@ -183,7 +183,6 @@ mod rating_filter;
 mod reachability;
 mod refresh_schedule;
 mod run_mode;
-#[cfg(feature = "server")]
 mod selftest;
 #[cfg(feature = "server")]
 mod server_cli;
@@ -208,7 +207,8 @@ pub use admin::{
     CctldBlockStatusView, ConsentStorageView, EditionView, EncryptedPersistenceView, HeroStateView,
     NetworkStatusView, PlainDnsBindFailureView, PlainDnsConfigUpdate, PlainDnsStateView,
     PlainDnsStatusView, ProviderStatusView, QueryLogDiskView, RatingFilterStatusView,
-    StartupTaskView, ADMIN_DTO_SCHEMA_VERSION,
+    SelftestCheckView, SelftestOutcomeView, SelftestResponse, StartupTaskView,
+    ADMIN_DTO_SCHEMA_VERSION,
 };
 pub use admission::ConnectionGate;
 pub use baseline_selector::BASELINE_CHAIN;
@@ -222,7 +222,8 @@ pub use config::{
     PlainDnsConfig, RatingFilterConfig, ResolverConfig,
 };
 pub use dispatch::{
-    serve, AppState, CacheState, GeoipInit, GeoipState, OverridesState, PersistTarget, RuntimeInit,
+    serve, AppState, CacheState, GeoipInit, GeoipState, OverridesState, PersistPaths,
+    PersistTarget, RuntimeInit,
 };
 pub use geoip_updater::GeoipSource;
 pub use ip_prefix::{IpPrefix, IpPrefixError};

@@ -51,7 +51,7 @@ pub(crate) struct PersistedLogEntry {
     pub resolved_ip_country: Option<String>,
     pub latency_ms: u64,
     /// T-305 batch 3c. Absent = `doh` (a file written before the field), and
-    /// written only for `plain`, so a `DoH`-only log is byte-for-byte what an
+    /// written only for `plain`/`self_test`, so a `DoH`-only log is byte-for-byte what an
     /// older build writes and reads.
     #[serde(default, skip_serializing_if = "PTransport::is_doh")]
     pub transport: PTransport,
@@ -64,6 +64,7 @@ pub(crate) enum PTransport {
     #[default]
     Doh,
     Plain,
+    SelfTest,
 }
 
 impl PTransport {
@@ -78,6 +79,7 @@ impl From<Transport> for PTransport {
         match t {
             Transport::Doh => Self::Doh,
             Transport::Plain => Self::Plain,
+            Transport::SelfTest => Self::SelfTest,
         }
     }
 }
@@ -87,6 +89,7 @@ impl From<PTransport> for Transport {
         match t {
             PTransport::Doh => Self::Doh,
             PTransport::Plain => Self::Plain,
+            PTransport::SelfTest => Self::SelfTest,
         }
     }
 }

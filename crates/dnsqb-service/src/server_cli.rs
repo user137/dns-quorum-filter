@@ -19,7 +19,6 @@
 use std::io::{BufRead, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
 
 use zeroize::{Zeroize, Zeroizing};
 
@@ -28,18 +27,15 @@ use crate::admin::{
     LocalPasswordUpdate,
 };
 use crate::admin_auth::PasswordProblem;
-use crate::config::{DomainSharingConsent, ResolverConfig};
-use crate::overrides::OverrideLists;
+use crate::config::DomainSharingConsent;
 
 /// Where the privacy policy lives (same page the tray's consent dialog names).
 const PRIVACY_POLICY_URL: &str = "https://user137.github.io/dns-quorum-filter/privacy.html";
 
-/// How long a command waits for the service: a stopped-but-alive process
-/// still accepts TCP in the kernel and would otherwise hang the command.
-pub(crate) const SERVICE_TIMEOUT: Duration = Duration::from_secs(10);
-
-pub(crate) const EXIT_NEGATIVE: u8 = 1;
-pub(crate) const EXIT_UNREACHABLE: u8 = 2;
+pub(crate) use crate::selftest::{
+    config_report, explain, is_denied, wire_name, Refusal, EXIT_NEGATIVE, EXIT_UNREACHABLE,
+    SERVICE_TIMEOUT,
+};
 pub(crate) const EXIT_USAGE: u8 = 64;
 
 /// A password on stdin longer than this is refused unread (the rule's limit
@@ -161,86 +157,14 @@ fn check_data_dir(dir: &Path) -> Result<(), ExitCode> {
     }
 }
 
-/// Why a command can't go on: its exit code and what to tell the user.
-/// `selftest` puts the text in its report; the other commands print it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Refusal {
-    pub(crate) code: u8,
-    pub(crate) text: String,
-    /// The OS refused this account: `selftest` then advises root or an
-    /// administrator prompt instead of starting the service.
-    pub(crate) denied: bool,
-}
-
 impl Refusal {
-    pub(crate) fn new(code: u8, text: impl Into<String>) -> Self {
-        Self {
-            code,
-            text: text.into(),
-            denied: false,
-        }
-    }
-
-    pub(crate) fn denied_if(mut self, denied: bool) -> Self {
-        self.denied = denied;
-        self
-    }
-
     fn report(self) -> ExitCode {
         fail(self.code, &self.text)
     }
 }
 
-/// Whether `path` exists; an unreadable directory is not "absent".
-fn present(path: &Path) -> Result<bool, Refusal> {
-    path.try_exists().map_err(|err| {
-        Refusal::new(EXIT_NEGATIVE, format!("{}: {err}", path.display()))
-            .denied_if(err.kind() == std::io::ErrorKind::PermissionDenied)
-    })
-}
-
-/// One line per settings file and whether it is usable.
-pub(crate) fn config_report(dir: &Path) -> Result<Vec<(String, bool)>, Refusal> {
-    let config_path = dir.join("resolver_config.toml");
-    let overrides_path = dir.join("overrides.toml");
-    let config_present = present(&config_path)?;
-    let overrides_present = present(&overrides_path)?;
-    let mut lines = Vec::with_capacity(2);
-    if config_present {
-        // The admin-port check runs where the server starts, not in `load`.
-        match ResolverConfig::load(&config_path).and_then(|config| config.check_admin_port()) {
-            Ok(()) => lines.push((String::from("resolver_config.toml: ok"), true)),
-            Err(err) => lines.push((format!("resolver_config.toml: {err}"), false)),
-        }
-    } else {
-        lines.push((
-            String::from("resolver_config.toml: none, defaults apply"),
-            true,
-        ));
-    }
-    if overrides_present {
-        match OverrideLists::load(&overrides_path) {
-            Ok((_, invalid)) if invalid.is_empty() => {
-                lines.push((String::from("overrides.toml: ok"), true));
-            }
-            // The service skips these lines too; the count only, no domains.
-            Ok((_, invalid)) => lines.push((
-                format!(
-                    "overrides.toml: ok, {} invalid line(s) skipped",
-                    invalid.len()
-                ),
-                true,
-            )),
-            Err(err) => lines.push((format!("overrides.toml: {err}"), false)),
-        }
-    } else {
-        lines.push((String::from("overrides.toml: none"), true));
-    }
-    Ok(lines)
-}
-
 fn config_check(dir: &Path) -> ExitCode {
-    let lines = match config_report(dir) {
+    let lines = match config_report(dir, true) {
         Ok(lines) => lines,
         Err(refusal) => return refusal.report(),
     };
@@ -352,33 +276,6 @@ pub(crate) fn admin_channel(_command: &CliCommand) -> Result<AdminClient, Refusa
         EXIT_UNREACHABLE,
         "no command-line admin channel on this platform",
     ))
-}
-
-/// `err`, plus the hint to change accounts when the OS refused the socket.
-pub(crate) fn explain(err: &AdminClientError) -> String {
-    if !is_denied(err) {
-        return err.to_string();
-    }
-    if cfg!(windows) {
-        format!("{err}; run from an administrator prompt")
-    } else {
-        format!("{err}; run as the service's account or root")
-    }
-}
-
-/// Whether the OS refused this account somewhere in `err`'s chain.
-fn is_denied(err: &AdminClientError) -> bool {
-    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(err);
-    while let Some(current) = source {
-        if current
-            .downcast_ref::<std::io::Error>()
-            .is_some_and(|io| io.kind() == std::io::ErrorKind::PermissionDenied)
-        {
-            return true;
-        }
-        source = current.source();
-    }
-    false
 }
 
 async fn fetch_status(client: &AdminClient) -> Result<AdminStatusResponse, ExitCode> {
@@ -717,14 +614,6 @@ fn ask_yes(text: &str) -> bool {
     match stdin.lock().read_line(&mut answer) {
         Ok(read) if read > 0 => answer.trim() == "yes",
         _ => false,
-    }
-}
-
-/// A DTO enum's wire spelling (`PROTECTED`, `GIVEN`, ...).
-pub(crate) fn wire_name<T: serde::Serialize>(value: &T) -> String {
-    match serde_json::to_value(value) {
-        Ok(serde_json::Value::String(name)) => name,
-        _ => String::from("?"),
     }
 }
 

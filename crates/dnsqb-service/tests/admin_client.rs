@@ -30,8 +30,8 @@ use std::sync::Arc;
 use dnsqb_service::{
     generate_self_signed_cert, serve, AdminClient, AdminClientError, AppState, Cache, CacheConfig,
     CacheState, DohClient, GeoipInit, GeoipSource, GeoipState, LimitsConfig, OverrideLists,
-    OverridesState, PersistTarget, QueryLog, RatingFilterConfig, RuntimeInit, UpstreamError,
-    ZoneLists,
+    OverridesState, PersistPaths, PersistTarget, QueryLog, RatingFilterConfig, RuntimeInit,
+    SelftestOutcomeView, UpstreamError, ZoneLists,
 };
 use hickory_proto::op::Message;
 use hyper::service::service_fn;
@@ -56,7 +56,9 @@ impl DohClient for UnusedClient {
     }
 }
 
-fn test_state() -> Arc<AppState<UnusedClient>> {
+/// `data_dir`: run with that data directory and listen port (the self-test
+/// probes the service's own listener there); `None` like most tests.
+fn test_state(data_dir: Option<(&Path, u16)>) -> Arc<AppState<UnusedClient>> {
     Arc::new(AppState::new(
         UnusedClient,
         OverridesState {
@@ -82,7 +84,7 @@ fn test_state() -> Arc<AppState<UnusedClient>> {
         },
         QueryLog::default(),
         PersistTarget {
-            port: 0,
+            port: data_dir.map_or(0, |(_, port)| port),
             persist_query_log: false,
             query_log_retention: dnsqb_service::LogRetention::Day,
             persist_cache: false,
@@ -90,7 +92,10 @@ fn test_state() -> Arc<AppState<UnusedClient>> {
             limits: LimitsConfig::default(),
             admin: dnsqb_service::AdminConfig::default(),
             lan: dnsqb_service::LanConfig::default(),
-            paths: None,
+            paths: data_dir.map(|(dir, _)| PersistPaths {
+                config: dir.join("resolver_config.toml"),
+                overrides: dir.join("overrides.toml"),
+            }),
         },
     ))
 }
@@ -120,6 +125,12 @@ impl TestServer {
 /// (both `pub(crate)`) — kept minimal, no handshake/idle timeouts (this is a
 /// trusted local peer that always completes promptly).
 fn spawn_test_server() -> TestServer {
+    spawn_server(false)
+}
+
+/// [`spawn_test_server`]; `with_data_dir`: the state's data directory is the
+/// one holding `cert.pem`, and its port the listener's.
+fn spawn_server(with_data_dir: bool) -> TestServer {
     let dir = match tempfile::tempdir() {
         Ok(dir) => dir,
         Err(err) => panic!("temp dir: {err}"),
@@ -167,7 +178,7 @@ fn spawn_test_server() -> TestServer {
         Err(err) => panic!("TcpListener::from_std: {err}"),
     };
 
-    let state = test_state();
+    let state = test_state(with_data_dir.then_some((dir.path(), port)));
     tokio::spawn(async move {
         loop {
             let Ok((stream, _peer)) = listener.accept().await else {
@@ -396,4 +407,49 @@ async fn live_only_the_installed_cert_reaches_the_installed_service() {
         "the pin must not fall back to the system store, got {:?}",
         result.map(|status| status.port)
     );
+}
+
+#[tokio::test]
+async fn selftest_reaches_the_services_own_listener() {
+    let server = spawn_server(true);
+    let response = match server.client().selftest().await {
+        Ok(response) => response,
+        Err(err) => panic!("selftest round trip: {err}"),
+    };
+    let result_of = |name: &str| {
+        response
+            .checks
+            .iter()
+            .find(|check| check.name == name)
+            .map(|check| check.result)
+    };
+    assert_eq!(result_of("service"), Some(SelftestOutcomeView::Ok));
+    assert_eq!(
+        result_of("doh_listener"),
+        Some(SelftestOutcomeView::Ok),
+        "{:?}",
+        response.checks
+    );
+    // The page builds its text from these; none may be empty.
+    assert!(response.checks.iter().all(|check| !check.cause.is_empty()));
+    assert!(
+        result_of("filtering").is_some_and(|result| result != SelftestOutcomeView::Skip),
+        "the fixture must be one whose run queries the providers: {:?}",
+        response.checks
+    );
+
+    // T-314: the run's own queries are not the browser.
+    let stats = match server.client().status().await {
+        Ok(status) => status.stats,
+        Err(err) => panic!("status: {err}"),
+    };
+    assert_eq!((stats.doh_total, stats.last_doh_query_unix_ms), (0, None));
+
+    // A run that went out starts the interval.
+    match server.client().selftest().await {
+        Err(dnsqb_service::AdminClientError::Request(err)) => {
+            assert_eq!(err.status(), Some(reqwest::StatusCode::TOO_MANY_REQUESTS))
+        }
+        other => panic!("a second run within 30 s: {other:?}"),
+    }
 }

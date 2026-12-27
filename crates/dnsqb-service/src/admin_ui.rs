@@ -1652,6 +1652,7 @@ mod tests {
             "browserSetup.",
             "advanced.",
             "danger.",
+            "selftest.",
             "rating.",
             "blocklist.",
             "footer.",

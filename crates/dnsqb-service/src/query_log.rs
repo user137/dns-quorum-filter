@@ -170,6 +170,10 @@ pub enum Transport {
     Doh,
     /// Plain DNS on port 53 (UDP or TCP) — any program.
     Plain,
+    /// T-314 — a `DoH` query a `POST /admin/selftest` run sent to the
+    /// service's own listener: logged, but not the browser, so it neither
+    /// shows the browser as connected nor teaches the personal zone.
+    SelfTest,
 }
 
 /// How long the query log keeps entries (T-291, SPEC.md §6) — a closed set

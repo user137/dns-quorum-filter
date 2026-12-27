@@ -671,6 +671,7 @@ function applyEdition() {
   document.getElementById("danger-zone-body").hidden = server;
   document.getElementById("uninstall-jump-row").hidden = server;
   document.getElementById("access-body").hidden = !server;
+  syncSelftest();
 }
 
 const accessForm = document.getElementById("access-form");
@@ -880,6 +881,7 @@ function applyStaticTranslations() {
   syncBrowserSetupFold();
   syncBrowserFamilyLabel();
   syncUninstallButtonLabel();
+  syncSelftest();
 }
 
 async function setLocale(requested) {
@@ -5732,6 +5734,158 @@ disarmOnLeave(uninstallBtn, () => {
   if (confirmingUninstall) {
     confirmingUninstall = false;
     syncUninstallButtonLabel();
+  }
+});
+
+// T-314: the self-test card (#selftest-body) - the checks of `dnsqb-service
+// selftest`, run by the service itself. One click is one POST
+// /admin/selftest; nothing is polled or kept across page loads. The page
+// words each row by the check's stable (name, cause) pair; `detail` is the
+// service's technical English line, shown untranslated. 409 (a run is going)
+// and 429 (too soon after a run that queried the providers) keep the last
+// result on screen under their notice. Only the short status line is a live
+// region: a screen reader announces it, not all the rows on every render.
+const selftestBtn = document.getElementById("selftest-run-btn");
+const SELFTEST_MARK = { ok: "✓", fail: "✕", warn: "!", skip: "–", info: "i" };
+let selftestRunning = false;
+let selftestChecks = null;
+// A thunk returning [text, className], so a locale switch rewords it.
+let selftestNotice = null;
+
+function selftestText(key, fallback) {
+  const serverKey = `${key}.server`;
+  if (serverEdition() && DICT[serverKey] !== undefined) {
+    return t(serverKey);
+  }
+  return DICT[key] === undefined ? fallback : t(key);
+}
+
+function selftestRow(check) {
+  const item = document.createElement("li");
+  item.className = `selftest-row is-${check.result}`;
+  const mark = document.createElement("span");
+  mark.className = "selftest-mark";
+  mark.setAttribute("aria-hidden", "true");
+  mark.textContent = SELFTEST_MARK[check.result] ?? "?";
+  const verdict = document.createElement("span");
+  verdict.className = "visually-hidden";
+  verdict.textContent = `${selftestText(`selftest.result.${check.result}`, check.result)}: `;
+  const name = document.createElement("span");
+  name.className = "selftest-name";
+  name.textContent = selftestText(`selftest.name.${check.name}`, check.name);
+  item.append(mark, verdict, name);
+  const advice = selftestText(`selftest.advice.${check.name}.${check.cause}`, "");
+  if (advice) {
+    const text = document.createElement("p");
+    text.className = "selftest-advice";
+    text.textContent = advice;
+    item.appendChild(text);
+  }
+  if (check.detail) {
+    const detail = document.createElement("code");
+    detail.className = "selftest-detail";
+    detail.setAttribute("translate", "no");
+    detail.textContent = check.detail;
+    item.appendChild(detail);
+  }
+  return item;
+}
+
+function selftestStatusLines() {
+  const lines = [];
+  if (selftestRunning) {
+    lines.push([t("selftest.running"), "notice"]);
+  } else if (selftestNotice) {
+    lines.push(selftestNotice());
+  }
+  if (selftestChecks && !selftestRunning) {
+    const problems = selftestChecks.some(
+      (check) => check.result === "fail" || check.result === "warn",
+    );
+    lines.push(
+      problems
+        ? [t("selftest.summaryProblems"), "notice warn"]
+        : [t("selftest.summaryOk"), "notice ok"],
+    );
+  }
+  return lines;
+}
+
+function renderSelftest() {
+  const status = document.getElementById("selftest-status");
+  const lines = selftestStatusLines();
+  // Rewritten only when the words change, so the live region announces a
+  // new state, not every re-render.
+  if (status.dataset.lines !== JSON.stringify(lines)) {
+    status.dataset.lines = JSON.stringify(lines);
+    status.textContent = "";
+    for (const [text, className] of lines) {
+      const line = document.createElement("p");
+      line.className = className;
+      line.textContent = text;
+      status.appendChild(line);
+    }
+  }
+  const list = document.getElementById("selftest-list");
+  list.textContent = "";
+  // The last result stays while a run goes on, dimmed, until the new one.
+  list.classList.toggle("is-stale", selftestRunning);
+  list.setAttribute("aria-busy", String(selftestRunning));
+  for (const check of selftestChecks ?? []) {
+    list.appendChild(selftestRow(check));
+  }
+}
+
+function syncSelftest() {
+  document.getElementById("selftest-intro").textContent = tEdition("selftest.intro");
+  selftestBtn.textContent = selftestRunning
+    ? t("selftest.running")
+    : t("selftest.run");
+  // aria-disabled, not disabled: a disabled button drops keyboard focus.
+  selftestBtn.setAttribute("aria-disabled", String(selftestRunning));
+  renderSelftest();
+}
+
+async function runSelftest() {
+  const response = await adminFetch("/admin/selftest", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  if (response.status === 409) {
+    selftestNotice = () => [t("selftest.busy"), "notice warn"];
+    return;
+  }
+  if (response.status === 429) {
+    const header = Number.parseInt(response.headers.get("Retry-After") ?? "", 10);
+    const seconds = String(Number.isFinite(header) && header > 0 ? header : 30);
+    selftestNotice = () => [t("selftest.tooSoon", { seconds }), "notice warn"];
+    return;
+  }
+  if (!response.ok) {
+    throw await responseError(response);
+  }
+  const body = await response.json();
+  selftestNotice = null;
+  selftestChecks = body.checks;
+}
+
+selftestBtn.addEventListener("click", async () => {
+  if (selftestRunning) {
+    return;
+  }
+  selftestRunning = true;
+  syncSelftest();
+  try {
+    await runSelftest();
+  } catch (err) {
+    selftestNotice = () => [
+      t("error.generic", { message: errorMessage(err) }),
+      "error-panel",
+    ];
+  } finally {
+    selftestRunning = false;
+    syncSelftest();
   }
 });
 

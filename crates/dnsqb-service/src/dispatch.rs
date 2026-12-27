@@ -144,6 +144,7 @@ const ADMIN_PROVIDERS_SET_CATEGORY_ENABLED_PATH: &str = "/admin/providers/set-ca
 const ADMIN_LOG_PATH: &str = "/admin/log";
 const ADMIN_LOG_CLEAR_PATH: &str = "/admin/log/clear";
 pub(crate) const ADMIN_REQUEST_REMOVE_ALL_PATH: &str = "/admin/request-remove-all";
+const ADMIN_SELFTEST_PATH: &str = "/admin/selftest";
 const ADMIN_CERT_STATUS_PATH: &str = "/admin/cert-status";
 pub(crate) const ADMIN_INSTALL_CERT_PATH: &str = "/admin/install-cert";
 pub(crate) const ADMIN_UI_PATH: &str = "/admin/ui";
@@ -195,6 +196,7 @@ pub(crate) const ROUTES: &[(&str, &[Method])] = &[
     (ADMIN_LOG_PATH, &[Method::GET]),
     (ADMIN_LOG_CLEAR_PATH, &[Method::POST]),
     (ADMIN_REQUEST_REMOVE_ALL_PATH, &[Method::POST]),
+    (ADMIN_SELFTEST_PATH, &[Method::POST]),
     (ADMIN_CERT_STATUS_PATH, &[Method::GET]),
     (ADMIN_INSTALL_CERT_PATH, &[Method::POST]),
     (ADMIN_UI_PATH, &[Method::GET]),
@@ -616,6 +618,7 @@ impl PersistPaths {
 pub(crate) async fn resolve_doh_request<C: DohClient + Sync>(
     wire_bytes: &[u8],
     state: &AppState<C>,
+    transport: Transport,
 ) -> Result<Vec<u8>, ProtoError> {
     match crate::wire::precheck_raw(wire_bytes) {
         crate::wire::RawPrecheck::Drop => return Err(ProtoError::from("not a DNS query")),
@@ -623,7 +626,7 @@ pub(crate) async fn resolve_doh_request<C: DohClient + Sync>(
         crate::wire::RawPrecheck::Decode => {}
     }
     let query = decode_wire_message(wire_bytes)?;
-    match resolve_message(&query, state, Transport::Doh).await {
+    match resolve_message(&query, state, transport).await {
         Some(response) => encode_wire_message(&response),
         None => Err(ProtoError::from("a DNS response is not a query")),
     }
@@ -1067,6 +1070,12 @@ pub struct AppState<C: DohClient + Sync> {
     plain_dns_resolve: std::sync::OnceLock<crate::plain_dns::Resolve>,
     /// T-305 batch 5b — set once by a supervised start, before any request.
     server_edition: std::sync::atomic::AtomicBool,
+    /// T-314 — held for a whole `POST /admin/selftest` run (one at a time);
+    /// holds when the last run that sent the live query out started.
+    selftest: tokio::sync::Mutex<Option<tokio::time::Instant>>,
+    /// T-314 — the running `/admin/selftest`'s random marker; its own `DoH`
+    /// queries carry it ([`doh_transport`]).
+    selftest_marker: parking_lot::Mutex<Option<String>>,
     plain_dns_counters: Arc<crate::plain_dns::Counters>,
     /// T-305 batch 6 — the server's certificate fingerprint, set once at a
     /// supervised start ([`AdminStatusResponse::cert_sha256`]).
@@ -1227,6 +1236,8 @@ impl<C: DohClient + Sync> AppState<C> {
             }),
             plain_dns_resolve: std::sync::OnceLock::new(),
             server_edition: std::sync::atomic::AtomicBool::new(false),
+            selftest: tokio::sync::Mutex::new(None),
+            selftest_marker: parking_lot::Mutex::new(None),
             plain_dns_counters: Arc::default(),
             cert_sha256: std::sync::OnceLock::new(),
             lan_active: std::sync::atomic::AtomicBool::new(runtime.lan_active),
@@ -4565,6 +4576,155 @@ where
     }
 }
 
+/// How often `POST /admin/selftest` may send its live query out: one run asks
+/// every enabled provider and the baseline once, like one browser lookup.
+const SELFTEST_LIVE_INTERVAL: Duration = Duration::from_secs(30);
+
+/// `POST /admin/selftest`'s body: `{}`, nothing else.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SelftestRequest {}
+
+/// How long a run that would send the live query must still wait; `None`:
+/// it may go. A run that stays on this machine never waits.
+fn selftest_wait(
+    last_live: Option<tokio::time::Instant>,
+    now: tokio::time::Instant,
+    sends_live: bool,
+) -> Option<Duration> {
+    let last = last_live.filter(|_| sends_live)?;
+    let ready = last + SELFTEST_LIVE_INTERVAL;
+    (ready > now).then(|| ready - now)
+}
+
+/// `POST /admin/selftest` (T-314): the checks of `dnsqb-service selftest`,
+/// run by the service itself. 409 while a run is going, 429 + `Retry-After`
+/// within [`SELFTEST_LIVE_INTERVAL`] of a run that queried the providers. A
+/// failed check is still a 200: the route worked, the installation did not.
+async fn serve_admin_selftest<C, B>(req: Request<B>, state: &AppState<C>) -> Response<Full<Bytes>>
+where
+    C: DohClient + Sync,
+    B: Body<Data = Bytes> + Send + 'static,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    let content_type = req
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok());
+    if !content_type_is_json(content_type) {
+        return status_response(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+    let limited = Limited::new(req.into_body(), MAX_ADMIN_BODY_SIZE);
+    let Ok(body) = limited.collect().await else {
+        return bad_request(AdminErrorReason::MalformedBody);
+    };
+    if serde_json::from_slice::<SelftestRequest>(&body.to_bytes()).is_err() {
+        return bad_request(AdminErrorReason::MalformedBody);
+    }
+    let Ok(mut last_live) = state.selftest.try_lock() else {
+        return status_response(StatusCode::CONFLICT);
+    };
+    let facts = selftest_facts(state);
+    let sends_live = crate::selftest::sends_live_query(&facts);
+    let now = tokio::time::Instant::now();
+    if let Some(wait) = selftest_wait(*last_live, now, sends_live) {
+        let mut response = status_response(StatusCode::TOO_MANY_REQUESTS);
+        let secs = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+        response
+            .headers_mut()
+            .insert(header::RETRY_AFTER, http::HeaderValue::from(secs.max(1)));
+        return response;
+    }
+    let Ok(marker) = crate::selftest::random_marker() else {
+        return status_response(StatusCode::INTERNAL_SERVER_ERROR);
+    };
+    let _marked = SelftestMarkerGuard::set(&state.selftest_marker, marker.clone());
+    // Set before the run, so a client that hangs up after the query went out
+    // still started the interval; restored below when nothing went out.
+    let previous = *last_live;
+    if sends_live {
+        *last_live = Some(now);
+    }
+    let collected = crate::selftest::collect_in_service(facts, &marker, |label| {
+        let filter = LogFilter {
+            domain_contains: Some(label),
+            decision: None,
+            voter: None,
+        };
+        state
+            .query_log
+            .search(SystemTime::now(), &filter, 1, None)
+            .entries
+            .first()
+            .map(|paged| LogEntryView::from_entry(&paged.entry))
+    })
+    .await;
+    let inputs = match collected {
+        Ok(inputs) => inputs,
+        Err(err) => {
+            *last_live = previous;
+            tracing::warn!("selftest: the local checks did not finish: {err}");
+            return status_response(StatusCode::INTERNAL_SERVER_ERROR);
+        }
+    };
+    if inputs.live.is_none() {
+        *last_live = previous;
+    }
+    drop(last_live);
+    let (checks, _) = crate::selftest::evaluate(&inputs);
+    json_response(&crate::admin::SelftestResponse {
+        checks: checks
+            .into_iter()
+            .map(crate::selftest::Check::into_view)
+            .collect(),
+    })
+}
+
+/// Holds a run's marker in [`AppState`] for exactly as long as the run: the
+/// slot is cleared on drop, so a run the client abandons leaves no marker.
+struct SelftestMarkerGuard<'a> {
+    slot: &'a parking_lot::Mutex<Option<String>>,
+}
+
+impl<'a> SelftestMarkerGuard<'a> {
+    fn set(slot: &'a parking_lot::Mutex<Option<String>>, marker: String) -> Self {
+        *slot.lock() = Some(marker);
+        Self { slot }
+    }
+}
+
+impl Drop for SelftestMarkerGuard<'_> {
+    fn drop(&mut self) {
+        *self.slot.lock() = None;
+    }
+}
+
+/// How a `/dns-query` request arrived: [`Transport::SelfTest`] only when it
+/// carries the marker of the run going on now, so no outside client can
+/// hide its queries from the "browser connected" signal for longer than a
+/// run it can't see the marker of.
+fn doh_transport<C: DohClient + Sync>(headers: &http::HeaderMap, state: &AppState<C>) -> Transport {
+    let Some(sent) = headers.get(crate::admin::SELFTEST_MARKER_HEADER) else {
+        return Transport::Doh;
+    };
+    match state.selftest_marker.lock().as_deref() {
+        Some(marker) if marker.as_bytes() == sent.as_bytes() => Transport::SelfTest,
+        _ => Transport::Doh,
+    }
+}
+
+/// What a `/admin/selftest` run reads from `state` before it starts.
+fn selftest_facts<C: DohClient + Sync>(state: &AppState<C>) -> crate::selftest::ServiceFacts {
+    crate::selftest::ServiceFacts {
+        status: admin_status(state, true),
+        app_data: state.persist.paths.as_ref().map(PersistPaths::app_data_dir),
+        server_edition: state.edition() == crate::admin::EditionView::Server,
+        cert_trust: state.cert_trust_snapshot(),
+        overrides: overrides_view(&state.overrides.read().lists, true),
+        forwarder_suffixes: state.live_resolver_config().local_forwarder.suffixes,
+    }
+}
+
 /// The request half of [`serve_admin_request_remove_all`], with the tray's
 /// liveness passed in: no live tray → nothing written, since no one would
 /// consume the flag and a later tray must never find a pending request.
@@ -4729,6 +4889,7 @@ where
     B: Body<Data = Bytes> + Send + 'static,
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
+    let transport = doh_transport(req.headers(), state);
     let wire_bytes = match *req.method() {
         Method::GET => wire_bytes_from_get(req.uri().query().unwrap_or_default()),
         Method::POST => {
@@ -4769,7 +4930,7 @@ where
         Err(_) => return status_response(StatusCode::BAD_REQUEST),
     };
 
-    let resolved = resolve_doh_request(&wire_bytes, state).await;
+    let resolved = resolve_doh_request(&wire_bytes, state, transport).await;
 
     match resolved {
         Ok(bytes) => Response::builder()
@@ -4856,6 +5017,7 @@ where
         ADMIN_LOG_PATH => serve_admin_log(req.uri().query(), &state),
         ADMIN_LOG_CLEAR_PATH => serve_admin_log_clear(req, &state).await,
         ADMIN_REQUEST_REMOVE_ALL_PATH => serve_admin_request_remove_all(req, &state).await,
+        ADMIN_SELFTEST_PATH => serve_admin_selftest(req, &state).await,
         ADMIN_CERT_STATUS_PATH => serve_admin_cert_status(&state),
         ADMIN_INSTALL_CERT_PATH => serve_admin_install_cert(req, &state).await,
         ADMIN_UI_PATH => admin_ui::serve_html(req.method()),
@@ -4945,7 +5107,10 @@ fn route_topics(path: &str) -> Option<&'static [Topic]> {
         | ADMIN_PROVIDERS_REMOVE_PATH
         | ADMIN_PROVIDERS_SET_ENABLED_PATH
         | ADMIN_PROVIDERS_SET_CATEGORY_ENABLED_PATH => Some(&[Topic::Providers]),
-        ADMIN_LOG_CLEAR_PATH | ADMIN_QUERY_LOG_POLICY_PATH => Some(&[Topic::Log]),
+        // A self-test run writes its own queries into the log.
+        ADMIN_LOG_CLEAR_PATH | ADMIN_QUERY_LOG_POLICY_PATH | ADMIN_SELFTEST_PATH => {
+            Some(&[Topic::Log])
+        }
         _ => None,
     }
 }
@@ -4962,7 +5127,11 @@ pub(crate) mod tests {
         ADMIN_REQUEST_REMOVE_ALL_PATH, BLOCKLIST_SOURCES, DEFAULT_LOG_LIMIT, DNS_QUERY_PATH,
         I18N_ROUTES, MAX_LOG_LIMIT, MAX_MESSAGE_SIZE, ROUTES,
     };
-    use super::{request_remove_all, route_topics, ADMIN_SHUTDOWN_PATH};
+    use super::{
+        doh_transport, request_remove_all, route_topics, selftest_facts, selftest_wait,
+        SelftestMarkerGuard, ADMIN_RESET_PATH, ADMIN_SELFTEST_PATH, ADMIN_SHUTDOWN_PATH,
+        SELFTEST_LIVE_INTERVAL,
+    };
     use crate::admin::{
         AdminConfigUpdate, AdminStatusResponse, BlocklistSourceStatusView, CacheConfigUpdate,
         CacheConfigView, CategoryToggleState, CertStatusResponse, CertTrustView, DecisionView,
@@ -4972,6 +5141,7 @@ pub(crate) mod tests {
         RemoveAllRequestOutcomeView, RemoveAllRequestResponse, WatchdogStatusView,
         ZoneListStatusView,
     };
+    use crate::admin::{SelftestCheckView, SelftestOutcomeView, SelftestResponse};
     use crate::blocklist_updater::{BlocklistBundleState, BlocklistSourceStatus};
     use crate::cache::{Cache, CacheConfig, CacheEntry, CacheKey, Verdict};
     use crate::change_bus::Topic;
@@ -4981,6 +5151,7 @@ pub(crate) mod tests {
     };
     use crate::geoip_updater::MaxmindHealth;
     use crate::overrides::{ListKind, OverrideEntry, OverrideLists};
+    use crate::query_log::Transport;
     use crate::query_log::{DecisionSource, LogEntry, QueryLog};
     use crate::quorum::{VoterRecord, VoterVerdict};
     use crate::reachability::NetworkReachability;
@@ -5032,7 +5203,7 @@ pub(crate) mod tests {
             geoip_country: None,
             resolved_ip_country: None,
             latency_ms: 5,
-            transport: crate::query_log::Transport::default(),
+            transport: Transport::default(),
         }
     }
 
@@ -5190,6 +5361,9 @@ pub(crate) mod tests {
     ///
     /// - `/admin/install-cert` (T-188) — `trust_store::ensure_installed`
     ///   mutates `CurrentUser\Root`.
+    /// - `/admin/selftest` (T-314) — probes the service's own listeners and,
+    ///   on a state with a data directory, sends a query to the providers;
+    ///   one run at a time (409), so a fuzz case would mostly measure that.
     ///
     /// `/admin/uninstall-local-state` (T-70) was here too until хвиля 14
     /// replaced it with `/admin/request-remove-all`, which removes nothing
@@ -5205,7 +5379,7 @@ pub(crate) mod tests {
     /// `serve_matches_the_documented_admin_route_allowlist` +
     /// `serve_enforces_the_route_table_it_matched_above`, plus each route's
     /// own gate tests below.
-    const FUZZ_EXCLUDED_ROUTES: &[&str] = &[ADMIN_INSTALL_CERT_PATH];
+    const FUZZ_EXCLUDED_ROUTES: &[&str] = &[ADMIN_INSTALL_CERT_PATH, ADMIN_SELFTEST_PATH];
 
     fn fuzzable_routes() -> impl Iterator<Item = &'static (&'static str, &'static [Method])> {
         ROUTES
@@ -5422,7 +5596,7 @@ pub(crate) mod tests {
         let wire_bytes = query_bytes("example.com.", RecordType::A);
         let state = state_with(client);
 
-        let response_bytes = match resolve_doh_request(&wire_bytes, &state).await {
+        let response_bytes = match resolve_doh_request(&wire_bytes, &state, Transport::Doh).await {
             Ok(bytes) => bytes,
             Err(err) => panic!("must resolve: {err}"),
         };
@@ -5453,7 +5627,7 @@ pub(crate) mod tests {
         let Ok(no_question) = crate::wire::encode_wire_message(&query) else {
             panic!("fixture must encode");
         };
-        let response_bytes = match resolve_doh_request(&no_question, &state).await {
+        let response_bytes = match resolve_doh_request(&no_question, &state, Transport::Doh).await {
             Ok(bytes) => bytes,
             Err(err) => panic!("FORMERR is an answer, not an error: {err}"),
         };
@@ -5466,7 +5640,9 @@ pub(crate) mod tests {
         let Ok(a_response) = crate::wire::encode_wire_message(&query) else {
             panic!("fixture must encode");
         };
-        assert!(resolve_doh_request(&a_response, &state).await.is_err());
+        assert!(resolve_doh_request(&a_response, &state, Transport::Doh)
+            .await
+            .is_err());
 
         assert_eq!(state.client.calls.load(Ordering::SeqCst), 0);
         assert!(state
@@ -5493,7 +5669,7 @@ pub(crate) mod tests {
             ..crate::config::PersonalZoneConfig::default()
         });
         let wire = query_bytes("missing.example.", RecordType::A);
-        if let Err(err) = resolve_doh_request(&wire, &state).await {
+        if let Err(err) = resolve_doh_request(&wire, &state, Transport::Doh).await {
             panic!("NXDOMAIN is an answer: {err}");
         }
         assert_eq!(state.personal_zone_stats.read().tracked_domain_count(), 0);
@@ -5510,7 +5686,7 @@ pub(crate) mod tests {
             ..crate::config::PersonalZoneConfig::default()
         });
         let wire = query_bytes("present.example.", RecordType::A);
-        if let Err(err) = resolve_doh_request(&wire, &state).await {
+        if let Err(err) = resolve_doh_request(&wire, &state, Transport::Doh).await {
             panic!("must resolve: {err}");
         }
         assert_eq!(state.personal_zone_stats.read().tracked_domain_count(), 1);
@@ -5537,11 +5713,9 @@ pub(crate) mod tests {
             Ok(query) => query,
             Err(err) => panic!("decode: {err}"),
         };
-        assert!(
-            super::resolve_message(&query, &state, crate::query_log::Transport::Plain)
-                .await
-                .is_some()
-        );
+        assert!(super::resolve_message(&query, &state, Transport::Plain)
+            .await
+            .is_some());
         assert_eq!(state.personal_zone_stats.read().tracked_domain_count(), 0);
         let logged: Vec<crate::query_log::Transport> = state
             .query_log
@@ -5549,10 +5723,10 @@ pub(crate) mod tests {
             .iter()
             .map(|entry| entry.transport)
             .collect();
-        assert_eq!(logged, [crate::query_log::Transport::Plain]);
+        assert_eq!(logged, [Transport::Plain]);
 
         let other = query_bytes("other.example.", RecordType::A);
-        if let Err(err) = resolve_doh_request(&other, &state).await {
+        if let Err(err) = resolve_doh_request(&other, &state, Transport::Doh).await {
             panic!("must resolve: {err}");
         }
         assert_eq!(state.personal_zone_stats.read().tracked_domain_count(), 1);
@@ -5581,7 +5755,7 @@ pub(crate) mod tests {
             ),
         ] {
             let wire = query_bytes(name, qtype);
-            let response_bytes = match resolve_doh_request(&wire, &state).await {
+            let response_bytes = match resolve_doh_request(&wire, &state, Transport::Doh).await {
                 Ok(bytes) => bytes,
                 Err(err) => panic!("{name}: {err}"),
             };
@@ -5621,7 +5795,7 @@ pub(crate) mod tests {
                 },
             ));
         let wire = query_bytes("dc1.corp.local.", RecordType::A);
-        let response_bytes = match resolve_doh_request(&wire, &state).await {
+        let response_bytes = match resolve_doh_request(&wire, &state, Transport::Doh).await {
             Ok(bytes) => bytes,
             Err(err) => panic!("forwarded: {err}"),
         };
@@ -5631,7 +5805,7 @@ pub(crate) mod tests {
         assert_eq!(decoded.metadata.response_code, ResponseCode::NoError);
         assert_eq!(decoded.answers.len(), 1);
         let wire = query_bytes("printer.local.", RecordType::A);
-        let response_bytes = match resolve_doh_request(&wire, &state).await {
+        let response_bytes = match resolve_doh_request(&wire, &state, Transport::Doh).await {
             Ok(bytes) => bytes,
             Err(err) => panic!("local: {err}"),
         };
@@ -5660,7 +5834,7 @@ pub(crate) mod tests {
         };
         let state = state_with(client);
         let header = [0x12, 0x34, 0x01, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0];
-        let response_bytes = match resolve_doh_request(&header, &state).await {
+        let response_bytes = match resolve_doh_request(&header, &state, Transport::Doh).await {
             Ok(bytes) => bytes,
             Err(err) => panic!("FORMERR is an answer: {err}"),
         };
@@ -5669,7 +5843,9 @@ pub(crate) mod tests {
         };
         assert_eq!(decoded.metadata.id, 0x1234);
         assert_eq!(decoded.metadata.response_code, ResponseCode::FormErr);
-        assert!(resolve_doh_request(&header[..11], &state).await.is_err());
+        assert!(resolve_doh_request(&header[..11], &state, Transport::Doh)
+            .await
+            .is_err());
         assert_eq!(state.client.calls.load(Ordering::SeqCst), 0);
     }
 
@@ -5690,7 +5866,7 @@ pub(crate) mod tests {
         let wire_bytes = query_bytes("example.com.", RecordType::A);
         let state = state_with(client);
 
-        if let Err(err) = resolve_doh_request(&wire_bytes, &state).await {
+        if let Err(err) = resolve_doh_request(&wire_bytes, &state, Transport::Doh).await {
             panic!("must resolve: {err}");
         }
 
@@ -5711,7 +5887,7 @@ pub(crate) mod tests {
         let wire_bytes = query_bytes("example.com.", RecordType::A);
         let state = state_with(client);
 
-        if let Err(err) = resolve_doh_request(&wire_bytes, &state).await {
+        if let Err(err) = resolve_doh_request(&wire_bytes, &state, Transport::Doh).await {
             panic!("must resolve: {err}");
         }
 
@@ -5746,7 +5922,7 @@ pub(crate) mod tests {
         let wire_bytes = query_bytes("example.com.", RecordType::A);
         let state = state_with(client);
 
-        if let Err(err) = resolve_doh_request(&wire_bytes, &state).await {
+        if let Err(err) = resolve_doh_request(&wire_bytes, &state, Transport::Doh).await {
             panic!("must resolve: {err}");
         }
 
@@ -5799,7 +5975,7 @@ pub(crate) mod tests {
         let wire_bytes = query_bytes("example.com.", RecordType::TXT);
         let state = state_with(client);
 
-        if let Err(err) = resolve_doh_request(&wire_bytes, &state).await {
+        if let Err(err) = resolve_doh_request(&wire_bytes, &state, Transport::Doh).await {
             panic!("must resolve: {err}");
         }
 
@@ -5822,7 +5998,7 @@ pub(crate) mod tests {
         let wire_bytes = query_bytes("example.com.", RecordType::TXT);
         let state = state_with(client);
 
-        if let Err(err) = resolve_doh_request(&wire_bytes, &state).await {
+        if let Err(err) = resolve_doh_request(&wire_bytes, &state, Transport::Doh).await {
             panic!("must resolve: {err}");
         }
         assert_eq!(state.client.calls.load(Ordering::SeqCst), 1);
@@ -7656,7 +7832,7 @@ pub(crate) mod tests {
         // Prime the query log with one entry so the test can prove reset
         // actually clears it, not just that it returns 200.
         let wire_bytes = query_bytes("example.com.", RecordType::A);
-        if let Err(err) = resolve_doh_request(&wire_bytes, &state).await {
+        if let Err(err) = resolve_doh_request(&wire_bytes, &state, Transport::Doh).await {
             panic!("priming query must resolve: {err}");
         }
         assert_eq!(
@@ -7707,7 +7883,8 @@ pub(crate) mod tests {
         // `resolve-fixture.test` was never part of the Instant-response
         // fixtures above).
         let blocklisted_wire_bytes = query_bytes("reset-fixture.test.", RecordType::A);
-        if let Err(err) = resolve_doh_request(&blocklisted_wire_bytes, &state).await {
+        if let Err(err) = resolve_doh_request(&blocklisted_wire_bytes, &state, Transport::Doh).await
+        {
             panic!("post-reset blocklisted query must still resolve: {err}");
         }
         let entries = state.query_log.snapshot(std::time::SystemTime::now());
@@ -8648,7 +8825,7 @@ pub(crate) mod tests {
         let state = state_with(client);
         let wire_bytes = query_bytes("cache-flush.test", RecordType::A);
 
-        let first = match resolve_doh_request(&wire_bytes, &state).await {
+        let first = match resolve_doh_request(&wire_bytes, &state, Transport::Doh).await {
             Ok(bytes) => bytes,
             Err(err) => panic!("must resolve: {err}"),
         };
@@ -8658,7 +8835,7 @@ pub(crate) mod tests {
 
         // Same domain again, still no config change - must be a cache hit,
         // no new upstream calls.
-        let second = match resolve_doh_request(&wire_bytes, &state).await {
+        let second = match resolve_doh_request(&wire_bytes, &state, Transport::Doh).await {
             Ok(bytes) => bytes,
             Err(err) => panic!("must resolve: {err}"),
         };
@@ -8680,7 +8857,7 @@ pub(crate) mod tests {
         };
         assert_eq!(apply_response.status(), StatusCode::OK);
 
-        let third = match resolve_doh_request(&wire_bytes, &state).await {
+        let third = match resolve_doh_request(&wire_bytes, &state, Transport::Doh).await {
             Ok(bytes) => bytes,
             Err(err) => panic!("must resolve: {err}"),
         };
@@ -10382,7 +10559,7 @@ pub(crate) mod tests {
             status.plain_dns.bind_failure,
             Some(PlainDnsBindFailureView::PortInUse)
         );
-        let doh = resolve_doh_request(&plain_query("localhost.", 9), &state).await;
+        let doh = resolve_doh_request(&plain_query("localhost.", 9), &state, Transport::Doh).await;
         assert!(doh.is_ok(), "DoH must keep answering");
     }
 
@@ -10561,7 +10738,7 @@ pub(crate) mod tests {
 
     async fn response_code_of(state: &AppState<MockClient>, qtype: RecordType) -> ResponseCode {
         let wire_bytes = query_bytes("example.com.", qtype);
-        let bytes = match resolve_doh_request(&wire_bytes, state).await {
+        let bytes = match resolve_doh_request(&wire_bytes, state, Transport::Doh).await {
             Ok(bytes) => bytes,
             Err(err) => panic!("must answer: {err}"),
         };
@@ -11990,6 +12167,216 @@ pub(crate) mod tests {
         assert_eq!(response.status(), StatusCode::OK);
     }
 
+    // T-314: `POST /admin/selftest`.
+
+    async fn selftest_response(
+        state: &Arc<AppState<MockClient>>,
+        req: Request<Full<Bytes>>,
+    ) -> http::Response<Full<Bytes>> {
+        match serve(req, Arc::clone(state)).await {
+            Ok(response) => response,
+            Err(err) => match err {},
+        }
+    }
+
+    fn selftest_post() -> Request<Full<Bytes>> {
+        admin_post_json(ADMIN_SELFTEST_PATH, &serde_json::json!({}))
+    }
+
+    async fn selftest_checks(response: http::Response<Full<Bytes>>) -> Vec<SelftestCheckView> {
+        assert_eq!(response.status(), StatusCode::OK);
+        match serde_json::from_slice::<SelftestResponse>(&body_bytes(response).await) {
+            Ok(body) => body.checks,
+            Err(err) => panic!("selftest body: {err}"),
+        }
+    }
+
+    #[test]
+    fn selftest_waits_only_after_a_run_that_queried_the_providers() {
+        let now = tokio::time::Instant::now();
+        let ten = Duration::from_secs(10);
+        assert_eq!(selftest_wait(None, now, true), None);
+        assert_eq!(selftest_wait(Some(now), now, false), None);
+        assert_eq!(
+            selftest_wait(Some(now), now, true),
+            Some(SELFTEST_LIVE_INTERVAL)
+        );
+        assert_eq!(
+            selftest_wait(Some(now), now + ten, true),
+            SELFTEST_LIVE_INTERVAL.checked_sub(ten)
+        );
+        assert_eq!(
+            selftest_wait(Some(now), now + SELFTEST_LIVE_INTERVAL, true),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn selftest_refuses_a_non_json_request_and_any_field() {
+        let state = state_with(no_op_client());
+        let Ok(plain) = Request::builder()
+            .method(Method::POST)
+            .uri(ADMIN_SELFTEST_PATH)
+            .header(header::CONTENT_TYPE, "text/plain")
+            .body(Full::new(Bytes::from_static(b"{}")))
+        else {
+            panic!("fixture request must build");
+        };
+        assert_eq!(
+            selftest_response(&state, plain).await.status(),
+            StatusCode::UNSUPPORTED_MEDIA_TYPE
+        );
+        let extra = admin_post_json(ADMIN_SELFTEST_PATH, &serde_json::json!({"live": true}));
+        let (_, rejection) = rejection_of(selftest_response(&state, extra).await).await;
+        assert_eq!(rejection.reason, AdminErrorReason::MalformedBody);
+        let Ok(get) = Request::builder()
+            .method(Method::GET)
+            .uri(ADMIN_SELFTEST_PATH)
+            .body(Full::new(Bytes::new()))
+        else {
+            panic!("fixture request must build");
+        };
+        assert_eq!(
+            selftest_response(&state, get).await.status(),
+            StatusCode::METHOD_NOT_ALLOWED
+        );
+    }
+
+    #[tokio::test]
+    async fn selftest_without_a_data_directory_runs_the_local_checks_only() {
+        let state = state_with(no_op_client());
+        let checks = selftest_checks(selftest_response(&state, selftest_post()).await).await;
+        let by_name = |name: &str| {
+            checks
+                .iter()
+                .find(|c| c.name == name)
+                .map(|c| (c.result, c.cause.as_str()))
+        };
+        assert_eq!(
+            by_name("service"),
+            Some((SelftestOutcomeView::Ok, "answers"))
+        );
+        for name in ["configuration", "doh_listener", "filtering", "block"] {
+            assert_eq!(
+                by_name(name),
+                Some((SelftestOutcomeView::Skip, "no_data_dir")),
+                "{name}: {checks:?}"
+            );
+        }
+        for absent in ["data_directory", "browser_sign_in", "lan"] {
+            assert_eq!(by_name(absent), None, "{absent}");
+        }
+        assert_eq!(
+            by_name("certificate"),
+            Some((SelftestOutcomeView::Info, "unknown"))
+        );
+        // Nothing left the machine, so a second run right away is fine.
+        let again = selftest_response(&state, selftest_post()).await;
+        assert_eq!(again.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn selftest_answers_409_while_a_run_is_going() {
+        let state = state_with(no_op_client());
+        let running = state.selftest.lock().await;
+        assert_eq!(
+            selftest_response(&state, selftest_post()).await.status(),
+            StatusCode::CONFLICT
+        );
+        drop(running);
+        assert_eq!(
+            selftest_response(&state, selftest_post()).await.status(),
+            StatusCode::OK
+        );
+    }
+
+    #[tokio::test]
+    async fn selftest_answers_429_within_the_interval_of_a_run_that_went_out() {
+        let dir = tempdir();
+        let state = state_in(dir.path());
+        assert!(
+            crate::selftest::sends_live_query(&selftest_facts(&state)),
+            "the fixture must be one whose run queries the providers"
+        );
+        *state.selftest.lock().await = Some(tokio::time::Instant::now());
+        let response = selftest_response(&state, selftest_post()).await;
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        let retry = response
+            .headers()
+            .get(header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u64>().ok());
+        assert!(
+            retry.is_some_and(|secs| (29..=30).contains(&secs)),
+            "{retry:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_run_that_sent_nothing_out_starts_no_interval() {
+        // No cert.pem: the own listener can't be asked, so neither can the
+        // providers, although the facts say this run would query them.
+        let dir = tempdir();
+        let state = state_in(dir.path());
+        assert!(crate::selftest::sends_live_query(&selftest_facts(&state)));
+        let checks = selftest_checks(selftest_response(&state, selftest_post()).await).await;
+        let by_name = |name: &str| {
+            checks
+                .iter()
+                .find(|c| c.name == name)
+                .map(|c| (c.result, c.cause.as_str()))
+        };
+        assert_eq!(
+            by_name("doh_listener").map(|(result, _)| result),
+            Some(SelftestOutcomeView::Fail)
+        );
+        assert_eq!(
+            by_name("filtering"),
+            Some((SelftestOutcomeView::Skip, "not_checked"))
+        );
+        assert_eq!(*state.selftest.lock().await, None);
+        let second = selftest_response(&state, selftest_post()).await;
+        assert_eq!(second.status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn only_the_running_selftests_marker_marks_a_doh_query() {
+        let state = state_with(no_op_client());
+        let with = |value: &str| {
+            let mut headers = http::HeaderMap::new();
+            if let Ok(value) = http::HeaderValue::from_str(value) {
+                headers.insert(crate::admin::SELFTEST_MARKER_HEADER, value);
+            }
+            headers
+        };
+        assert_eq!(doh_transport(&with("abc"), &state), Transport::Doh);
+        {
+            let _run = SelftestMarkerGuard::set(&state.selftest_marker, String::from("abc"));
+            assert_eq!(doh_transport(&with("abc"), &state), Transport::SelfTest);
+            assert_eq!(doh_transport(&with("abd"), &state), Transport::Doh);
+            assert_eq!(
+                doh_transport(&http::HeaderMap::new(), &state),
+                Transport::Doh
+            );
+        }
+        assert_eq!(doh_transport(&with("abc"), &state), Transport::Doh);
+    }
+
+    #[tokio::test]
+    async fn selftest_and_reset_run_side_by_side() {
+        let state = state_with(no_op_client());
+        let reset = || admin_post_json(ADMIN_RESET_PATH, &serde_json::json!({}));
+        // Without a data directory a reset has nothing to reread: whatever it
+        // answers alone, it must answer the same next to a self-test run.
+        let alone = selftest_response(&state, reset()).await.status();
+        let (selftest, beside) = tokio::join!(
+            selftest_response(&state, selftest_post()),
+            selftest_response(&state, reset())
+        );
+        assert_eq!(selftest.status(), StatusCode::OK);
+        assert_eq!(beside.status(), alone);
+    }
+
     // Хвиля 14 (T-268): `/admin/request-remove-all` hands the request to the
     // tray and removes nothing itself.
 
@@ -12263,6 +12650,7 @@ pub(crate) mod tests {
         ("/admin/log", &[Method::GET]),
         ("/admin/log/clear", &[Method::POST]),
         ("/admin/request-remove-all", &[Method::POST]),
+        ("/admin/selftest", &[Method::POST]),
         ("/admin/cert-status", &[Method::GET]),
         ("/admin/install-cert", &[Method::POST]),
         ("/admin/ui", &[Method::GET]),

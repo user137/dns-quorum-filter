@@ -196,6 +196,8 @@ const calls = [
   ["renderBlocklistBundles", `renderBlocklistBundles(${JSON.stringify(status({ blocklist_bundles: { enabled: true, active: true, sources: null, available_sources: ["hagezi-multi-pro", "hagezi-nrd", "hagezi-dga", "old-x"], loaded: [{ id: "hagezi-multi-pro", last_updated: Date.now() - 5 * 3600e3, last_error: null }, { id: "old-x", last_updated: Date.now() - 50 * 3600e3, last_error: null }] } }))})`],
   ["renderBlocklistBundlesInactive", `renderBlocklistBundles(${JSON.stringify(status({ blocklist_bundles: { enabled: true, active: false, sources: ["hagezi-tif"], available_sources: ["hagezi-tif"], loaded: [] } }))})`],
   ["renderRemoveAllResult", `renderRemoveAllResult({ outcome: "REQUESTED" }); renderRemoveAllResult({ outcome: "TRAY_NOT_RUNNING" })`],
+  // T-314: one row per (name, cause) pair en.json words, each result kind, and every notice.
+  ["renderSelftest", `selftestChecks = ${JSON.stringify(Object.keys(dicts.en).filter((k) => k.startsWith("selftest.advice.")).map((k, i) => { const [, , name, cause] = k.split("."); return { name, cause, result: ["ok", "fail", "warn", "skip", "info"][i % 5], detail: "d" }; }))}; for (const notice of [null, () => [t("selftest.busy"), "notice warn"], () => [t("selftest.tooSoon", { seconds: "30" }), "notice warn"], () => [t("error.generic", { message: "x" }), "error-panel"]]) { selftestNotice = notice; selftestRunning = !notice; syncSelftest(); } lastStatus = { edition: "SERVER" }; syncSelftest(); lastStatus = null; selftestChecks = null; selftestNotice = null; selftestRunning = false; syncSelftest()`],
   ["errors", `renderError(new Error("boom")); renderOverridesError(new Error("boom")); renderCacheConfigError(new Error("boom")); renderCctldBlockError(new Error("boom")); renderGeoipError(new Error("boom")); renderMaxmindError(new Error("boom")); renderLogError(new Error("boom")); renderProvidersError(new Error("boom")); renderRatingFilterError(new Error("boom")); renderBlocklistBundlesError(new Error("boom")); renderRemoveAllError(new Error("boom"));`],
   ["plurals", `[0,1,2,3,5,11,21,100].forEach((n) => { tPlural("filterControls.fanoutPartiesClause", n); tPlural("filterControls.fanoutChecksClause", n); tPlural("blocklist.activeCount", n); tPlural("blocklist.updated.hours", n); tPlural("blocklist.updated.days", n); tPlural("zoneDomainCount", n); })`],
   ["applyStatic", `applyStaticTranslations()`],
@@ -208,7 +210,7 @@ const calls = [
   ["serverEditionTexts", `lastStatus = { edition: "SERVER" }; renderProtectionHero(heroPresentation("SERVICE_UNREACHABLE")); errorMessage(new TypeError("Failed to fetch")); lastStatus = null`],
 ];
 
-const RAW_KEY = /^(hero|consent|startupTask|error|app|warning|common|timeoutConfig|overrides|cacheConfig|cctldBlock|geoip|maxmind|log|providers|filterControls|browserSetup|advanced|danger|rating|blocklist|footer|fieldHelp|localeSwitcher|signIn|session|access)\.[A-Za-z0-9.]+$/;
+const RAW_KEY = /^(hero|consent|startupTask|error|app|warning|common|timeoutConfig|overrides|cacheConfig|cctldBlock|geoip|maxmind|log|providers|filterControls|browserSetup|advanced|danger|rating|blocklist|footer|fieldHelp|localeSwitcher|signIn|session|access|selftest)\.[A-Za-z0-9.]+$/;
 const TOKEN = /\{[A-Za-z_][A-Za-z0-9_]*\}/;
 let failures = 0;
 // Wave 25 (T-285): the project-site link in the footer opens a new tab, so it must carry noopener.

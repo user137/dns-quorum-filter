@@ -683,3 +683,20 @@ details.bl-sources > summary {
 details.bl-sources > summary::-webkit-details-marker { display: none; }
 details.bl-sources > summary .chev { margin-inline-start: auto; transition: transform .12s; }
 details.bl-sources[open] > summary .chev { transform: rotate(90deg); }
+
+/* T-314: the self-test card (#selftest-body, main.js). */
+.selftest-list.is-stale { opacity: 0.55; }
+#selftest-run-btn[aria-disabled="true"] { opacity: 0.6; cursor: progress; }
+.selftest-list { list-style: none; margin: var(--s2) 0 0; padding: 0; }
+.selftest-row { padding: var(--s2) 0; border-top: 1px solid var(--divider); }
+.selftest-row:first-child { border-top: none; }
+.selftest-mark { display: inline-block; width: var(--s5); font-weight: 700; color: var(--text-muted); }
+.selftest-row.is-ok .selftest-mark { color: var(--good); }
+.selftest-row.is-fail .selftest-mark { color: var(--bad); }
+.selftest-row.is-warn .selftest-mark { color: var(--warn); }
+.selftest-name { font-weight: 600; }
+.selftest-advice { margin: var(--s1) 0 0 var(--s5); font-size: 13px; }
+.selftest-detail {
+  display: block; margin: var(--s1) 0 0 var(--s5); font-size: var(--fs-sm);
+  color: var(--text-muted); overflow-wrap: anywhere;
+}

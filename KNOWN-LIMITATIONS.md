@@ -157,6 +157,12 @@ TASKS-DONE.md, never here.
   error reply without a question section is not accepted (the question must match), so such a server's
   FORMERR/REFUSED becomes SERVFAIL after 4 s. The additional section (SRV glue) is not passed on. Each
   `/admin/reset` starts a fresh 64-forward limit while older forwards finish.
+- **"Check" button in `/admin/ui` (T-314, branch `t305-port53`, not in 1.0.0)** — runs the `selftest` checks
+  inside the service. It can't see whether the browser is pointed at this DoH; with `[limits]
+  max_concurrent_connections = 1` its probe of the service's own listener can be refused while the page holds
+  the only slot; firewall and queries from other machines are not checked; its test queries stay in the query log
+  (marked as its own, so they don't count as the browser). The CLI `selftest`'s queries carry no such mark: on the
+  server they still move the "last query" line. Checked in Firefox on a desktop instance only, not on the server's page.
 - **Server edition, supervised mode (T-305 batch 5, not released)** — admin sign-in (5b) is done; no server artifact is
   published. The session token lives in the tab's
   `sessionStorage`: a new tab or a closed browser means signing in again. The sign-in wait after 5 failures is global: any local account can keep it at 60 s

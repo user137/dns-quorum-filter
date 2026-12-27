@@ -101,7 +101,7 @@ Modules under `crates/dnsqb-service/src/`:
 | `listener` | `bind_listener` / `BindError`; `127.0.0.1`-only; explicit error on port conflict, never a silent fallback |
 | `plain_dns` / `lan_gate` | T-305 3b: UDP+TCP on `127.0.0.1`/`::1`:53, `[plain_dns] enabled`, `POST /admin/plain-dns`, `BIND_FAILED` never fails startup. Batch 6 (`server`): `[lan] listen` bound under `--supervised`, `SourceGate` (ACL → per-address + per-IPv6-/64 buckets → TCP caps) before anything else; bootstrap = `plain_dns \|\| LAN` (`refresh_bootstrap`) |
 | `windows_service` | T-305 7b, `server` + Windows: `--windows-service` → `dnsqb_winsvc::run` (SCM dispatcher before any runtime; the workspace's only `unsafe`, in crate `crates/dnsqb-winsvc`) → `orchestrate::run_with(ServiceHooks{stop, ready})`; log file in `<data-dir>\logs`; keys via `key_store::use_server_files` (file backend, no Credential Manager) |
-| `run_mode` / `server_cli` | T-305 batch 5: `Invocation::{Run(RunMode), Cli}`; `--supervised --data-dir <abs>` and `config check`/`status`/`consent` only with the `server` feature (else exit 64); supervised = stderr log, no watchdog/flags, SIGTERM → shutdown; keys from `$CREDENTIALS_DIRECTORY`; CLI only via `AdminClient`, never the lock; `selftest` (T-310): pure `selftest::evaluate` over collected probes — SERVICES.md |
+| `run_mode` / `server_cli` | T-305 batch 5: `Invocation::{Run(RunMode), Cli}`; `--supervised --data-dir <abs>` and `config check`/`status`/`consent` only with the `server` feature (else exit 64); supervised = stderr log, no watchdog/flags, SIGTERM → shutdown; keys from `$CREDENTIALS_DIRECTORY`; CLI only via `AdminClient`, never the lock; `selftest` (T-310) and `/admin/selftest` (T-314) share pure `selftest::evaluate` — SERVICES.md |
 | `admin_auth` / `admin_socket` / `admin_pipe` / `admin_local` | T-305 batch 5b, `server` only: argon2id browser password in `admin-auth` (0600, exact params or refused), sessions, wait after 5 failures, setup token; Unix `admin.sock` 0600 = OS-identity admin channel; Windows (7b) `admin_pipe` — TLS inside a named pipe, random name in `<data-dir>\admin-pipe`, default pipe ACL = admins + service; both call `admin_local::route` (`/admin/local/*`: password, setup-link — never in `ROUTES`) |
 | `admin_gate` | T-305 batch 5b, `server` only: the two server channels — DoH port (`/dns-query`, `/health` only) and the `127.0.0.1:[admin] port` listener; pure `classify` (closed by default) → loopback Host/authority → same-origin `Origin` on writes → Bearer session; sign-in routes + audit line; SSE `StreamGuard`. `orchestrate::Channel` picks it from `RunMode` |
 | `local_forward` | T-305 batch 4: `[local_forwarder]` (`server` non-public IP, `suffixes` no public suffix); `precheck_query_with` → `QueryPrecheck::Forward` before consent, unlogged; RFC 5452 random ID, OS-chosen port, connected socket, question match, UDP resend, TC→TCP, AD cleared; live on `ResolverMode` (also bootstrap proxy lookups) |
@@ -134,10 +134,10 @@ in `FUZZ_EXCLUDED_ROUTES`); `POST /admin/blocklist-bundles` (T-218 Батч 7.4 
 `BlocklistBundlesConfigUpdate { enabled, sources: Option<Vec<String>> }`, full replace; shares
 `persist_lock`; validates `sources` (only when `Some`) via
 `validate_blocklist_bundle_sources` → `400`; wakes `run_blocklist_updater`; **no** cache-rebuild
-branch — see the `dispatch` row for why; **not** in `FUZZ_EXCLUDED_ROUTES`);
+branch (`dispatch` row); **not** in `FUZZ_EXCLUDED_ROUTES`);
 `POST /admin/cctld-block` (Фаза 5, Батч 5.1, `CctldBlockConfigUpdate { blocked_codes:
 Vec<String> }`, full replace; shares `persist_lock`; validates codes via `validate_cctld_codes` →
-`400`; no wake call — this list has no background updater; **not** in `FUZZ_EXCLUDED_ROUTES`);
+`400`; no updater to wake; **not** in `FUZZ_EXCLUDED_ROUTES`); `POST /admin/selftest` (T-314, 409/429);
 `POST /admin/consent` (T-286, `ConsentUpdate { granted }`, `persist_lock` + `persist_live_config`;
 no consent = hero `CONSENT_REQUIRED`, tray `ConsentRequired` above `Paused`);
 `POST /admin/request-remove-all` (хвиля 14, removes nothing: writes `remove-all.flag` for a live
