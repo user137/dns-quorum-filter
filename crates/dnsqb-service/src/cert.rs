@@ -10,7 +10,7 @@
 //! **The private key goes to platform secure storage, not a file next to the
 //! config (SPEC.md §2, T-67).** [`write_cert_and_key_to_app_data`] writes only
 //! the public `cert.pem` to disk; the key is handed to [`key_store`] (Windows
-//! Credential Manager via `keyring`). A pre-T-67 install's ACL-locked plaintext
+//! Credential Manager via `keyring-core`). A pre-T-67 install's ACL-locked plaintext
 //! `key.pem` is copied once into the store by [`migrate_legacy_key_into_store`]
 //! and then erased by [`discard_legacy_key_file`] — but only after the stored
 //! key has been proven to load against `cert.pem`, so a mismatched plaintext
@@ -134,7 +134,7 @@ pub struct CertFiles {
 
 /// Write the public `cert.pem` to `%LOCALAPPDATA%\dns-quorum-filter\` and hand
 /// the private key to platform secure storage ([`key_store`]; Windows
-/// Credential Manager via `keyring`) under the entry derived from that
+/// Credential Manager via `keyring-core`) under the entry derived from that
 /// directory (SPEC.md §2, T-67). Takes `certified_key` **by value**: this
 /// function is where the key's storage/zeroize lifecycle starts and ends.
 /// After the key bytes are handed off it clears the in-memory copies —

@@ -1,7 +1,7 @@
 # DNS Quorum Filter Server: Windows Server
 
-These scripts install the server edition of `dnsqb-service` as a Windows service. Nothing is released yet; from
-the first release after T-313 the release page carries `dns-quorum-filter-server-windows-x64.zip` (the signed
+These scripts install the server edition of `dnsqb-service` as a Windows service. Releases built after T-313
+carry `dns-quorum-filter-server-windows-x64.zip` (the signed
 server binary, these scripts and this file; test-signed like the desktop binaries, the release's `.cer` belongs
 to the MSIX only). Check it against the release's `SHA256SUMS` (`Get-FileHash <file> -Algorithm SHA256`), unzip
 it, and run `Get-ChildItem | Unblock-File` in that folder: the download is marked as from the internet and the
@@ -20,7 +20,7 @@ Run everything from a Windows PowerShell 5.1 window opened as administrator. Pow
 ## Install and first start
 
 ```powershell
-.\install-service.ps1 -BinaryPath ..\..\target\release\dnsqb-service.exe
+.\install-service.ps1 -BinaryPath .\dnsqb-service.exe   # from the zip; from a build: ..\..\target\release\dnsqb-service.exe
 Start-Service dnsqb-service
 $exe = "$env:ProgramFiles\DNS Quorum Filter Server\dnsqb-service.exe"
 $data = "$env:ProgramData\dns-quorum-filter"

@@ -439,16 +439,15 @@ re-deriving), never narrative that belongs in `TASKS-DONE.md`/`DECISIONS.md` ins
   extra is exposed" test can't be made stronger by tightening an assertion, ask whether the property
   even has an external observation point before writing the test — if it doesn't, the fix is making
   the property into data, not writing a cleverer probe.**
-- **`keyring` 4.x (T-67):** the crate refuses to compile without the `v1` or `cli` feature
-  (`compile_error!`), so `default-features = false` still needs `features = ["v1"]`. `v1` bundles
-  the Apple/Windows/Linux store crates; the non-Windows ones are `cfg`-gated and land in
-  `Cargo.lock` only (never compiled or `cargo deny`-evaluated for the windows-msvc graph target —
-  same shape as the old `tauri` rows). The all-in-one `keyring::Entry` works with **no**
-  `set_default_store` call. Binary secrets go through `set_secret`/`get_secret` (not
-  `set_password`); delete is `delete_credential`; a missing entry is `Err(keyring::Error::NoEntry)`
-  on both `get_secret` and `delete_credential` (map it to `Ok(None)`/`Ok(())` yourself — delete is
-  **not** idempotent by default). All four facts confirmed by a throwaway `cargo run` probe before
-  writing `key_store.rs`, per this project's verify-empirically discipline.
+- **`keyring-core` 1.x + `windows-native-keyring-store` (T-67, direct since T-313):** no store is
+  installed by default — `keyring_core::Entry::new` gives `NoDefaultStore` until
+  `set_default_store(windows_native_keyring_store::Store::new()?)` ran once (`key_store::entry`
+  does it in a `LazyLock`). The `keyring` crate's `v1` module did exactly that, but `v1` is
+  mandatory there and lists the Apple/Linux stores too: lockfile-only, yet `cargo audit` reads the
+  whole lockfile (RUSTSEC-2026-0724 on `zbus`). Binary secrets go through `set_secret`/`get_secret`
+  (not `set_password`); delete is `delete_credential`; a missing entry is `Err(Error::NoEntry)` on
+  both `get_secret` and `delete_credential` (map it to `Ok(None)`/`Ok(())` yourself — delete is
+  **not** idempotent by default).
 - **`rustls::pki_types::PrivateKeyDer::Pkcs8(k)` — the byte accessor is `k.secret_pkcs8_der()`,
   not `secret_der()`** (which only exists on the outer `PrivateKeyDer` enum). `key_store` stores
   raw PKCS#8 DER, and `migrate_legacy_key_into_store` only accepts a `PrivateKeyDer::Pkcs8` arm

@@ -273,8 +273,8 @@ live WebSearch) — не доказ, що цей конкретний leaf ко�
     прибрана в T-163 разом з останнім plaintext-секретом на диску — MaxMind-
     креденшели теж переїхали в secret store (`key_store::maxmind_credentials_entry`),
     тепер `dnsqb-service` не пише на диск жодного секрету. macOS Keychain / Linux
-    Secret Service `keyring` абстрагує, але тут не перевірено (немає доступу до
-    цих платформ) — **T-71**.
+    Secret Service — окреме сховище `keyring-core` для кожної ОС, додає **T-71** (з
+    T-313 `key_store` встановлює лише Windows-сховище — DECISIONS.md 2026-12-27).
     Вибір `keyring` замість точкового `unsafe` DPAPI-виклику — рішення
     користувача (план T-67), саме заради збереження forbid-інваріанта й
     forward-fit під T-71.
@@ -2150,8 +2150,8 @@ T-172), UX-батч T-176/T-177 у релізі. Деталі — TASKS.md §"Ф
 - **Вимога до всіх попередніх фаз (архітектурний інваріант), і будь-якої майбутньої, що додає
   platform-specific код:** платформна специфіка ховається за абстракційними межами, які
   виносяться під `#[cfg(target_os)]` / трейт **без переписування**, не хардкодяться безповоротно
-  на Windows. Стан на 2026-08-31: `key_store` (через `keyring`) уже так спроєктований — Windows
-  Credential Manager / macOS Keychain / Linux Secret Service за одним API; `trust_store` цю межу
+  на Windows. Стан на 2026-08-31: `key_store` уже так спроєктований — сховище за одним API
+  (`keyring-core`; з T-313 встановлено лише Windows Credential Manager, macOS/Linux додає порт); `trust_store` цю межу
   **ще не має** (ні трейта, ні `#[cfg(target_os)]`) — порт будує її з нуля, названо явно
   заздалегідь, щоб не було сюрпризом. Будь-який spawned system process (`certutil`,
   `rundll32`) сьогодні резолвиться абсолютним шляхом від `%SystemRoot%` — на

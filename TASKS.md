@@ -999,9 +999,9 @@ TASKS-DONE.md (не відкладається до завершення всь�
 **Стояча вимога до всіх попередніх фаз (архітектурний інваріант, не задача цієї фази):**
 платформна специфіка ховається за абстракційними межами, які виносяться під `#[cfg(target_os)]`
 / трейт **без переписування** — не хардкодяться безповоротно на Windows. Стан меж на 2026-08-31:
-- `key_store.rs` — **готово**: `keyring` уже абстрагує (Windows Credential Manager / macOS
-  Keychain / Linux Secret Service), фіча `v1` тягне всі три back-end'и; лишається зняти
-  `#[ignore]` / перевірити на реальному macOS/Linux.
+- `key_store.rs` — межа є (`keyring-core` за одним API), але з T-313 встановлено лише сховище Windows: порт
+  додає під `cfg` `apple-native-keyring-store` / `zbus-secret-service-keyring-store` (Linux-сховище повертає
+  `zbus` у `Cargo.lock` — `cargo audit` знову його бачитиме) і перевіряє на реальному macOS/Linux.
 - `trust_store.rs` — **межі ще немає** (ні трейта, ні `#[cfg(target_os)]`): порт на Keychain /
   NSS будує її з нуля. Названо явно заздалегідь, щоб не було сюрпризом.
 - Spawned system process — `icacls` прибрано (T-163); лишаються `certutil` (`trust_store`),
