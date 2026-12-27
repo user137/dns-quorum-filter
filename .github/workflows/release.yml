@@ -448,7 +448,8 @@ jobs:
           if-no-files-found: error
           path: build-a/out/*
 
-  # T-103: only on a `v*` tag. Re-proves the cross-path bit-identical property
+  # T-103: only on a `v*` tag. Checks the tag against the crate versions (T-315),
+  # then re-proves the cross-path bit-identical property
   # of the Windows binaries for this exact tag (ci.yml's `repro` runs on branch
   # pushes, not here). Before checksums-provenance, so nothing that fails it is
   # ever attested.
@@ -462,6 +463,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: build-b
+      # T-315: every file of the release carries the crate version (MSIX, .deb, .rpm),
+      # so a tag that names another version would publish mislabelled files.
+      - name: The tag matches every crate version
+        shell: pwsh
+        working-directory: build-a
+        run: |
+          $ErrorActionPreference = "Stop"
+          $meta = cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw "cargo metadata failed ($LASTEXITCODE)" }
+          $bad = @($meta.packages | Where-Object { "v$($_.version)" -ne $env:GITHUB_REF_NAME })
+          foreach ($p in $meta.packages) { Write-Host "$($p.name) $($p.version)" }
+          if ($bad.Count -gt 0) {
+            Write-Host "::error::tag $env:GITHUB_REF_NAME does not match $(($bad | ForEach-Object { "$($_.name) $($_.version)" }) -join ', ')"
+            exit 1
+          }
       - name: Compute path-independence RUSTFLAGS
         shell: pwsh
         run: |
