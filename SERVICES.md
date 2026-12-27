@@ -112,7 +112,7 @@ dnsqb-service --supervised --data-dir /var/lib/dnsqb   # шлях лише аб�
   Перший запуск: `systemctl start` → `sudo dnsqb-service consent grant --data-dir /var/lib/dns-quorum-filter`;
   налаштування — зупинити, правити `resolver_config.toml` у теці даних, `config check`, запустити (тека з'являється
   лише після першого старту); після збою старту — `systemctl reset-failed`, бо 5 стартів за 10 хв рахують і ручні. Оновлення перезапускає працюючу службу; `remove`/`dnf remove` — зупиняє, вимикає, лишає дані;
-  `apt purge` — видаляє теку. Смоук `.deb` — `packaging/linux/smoke-deb.sh` (CI, обидві архітектури).
+  `apt purge` — видаляє теку. Смоук `.deb`/`.rpm` — `packaging/linux/smoke-package.sh` (`.deb` у CI, обидві архітектури; обидва — на VM T-309).
 - **Windows Server (батч 7b, ще не випущено — лише артефакт CI-смоуку).** Той самий `dnsqb-service.exe` (фіча
   `server`) як служба Windows `dnsqb-service`: SCM запускає `--supervised --data-dir <тека> --windows-service`.
   Диспетчер SCM — у крейті `dnsqb-winsvc` (єдиний `unsafe` проєкту — розгортання макроса `windows-service`).

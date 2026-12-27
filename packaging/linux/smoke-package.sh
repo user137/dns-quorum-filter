@@ -1,11 +1,22 @@
 #!/bin/sh
-# Smoke test of the .deb on a throwaway Debian/Ubuntu host with systemd
-# (T-305 batch 7a): CI runners now, the T-309 VMs later. Run as root:
-#   sudo sh packaging/linux/smoke-deb.sh dist/dnsqb-service_<version>_<arch>.deb
-# Changes the host (installs, starts, purges the package): never run it on a
-# machine you keep.
+# Smoke test of the .deb or .rpm on a throwaway host with systemd: the .deb
+# on CI runners (T-305 batch 7a), both on the T-309 VMs (Ubuntu, Fedora
+# Server). CI never runs the .rpm branch: its Fedora container has no systemd.
+# Run as root:
+#   sudo sh packaging/linux/smoke-package.sh dist/dnsqb-service_<version>_<arch>.deb
+#   sudo sh packaging/linux/smoke-package.sh dist/dnsqb-service-<version>-1.<arch>.rpm
+# Changes the host (installs, starts, removes the package and its data):
+# never run it on a machine you keep.
 set -eu
-deb=$1
+case "$1" in
+    /*) pkg=$1 ;;
+    *) pkg=./$1 ;;
+esac
+case "$pkg" in
+    *.deb) kind=deb ;;
+    *.rpm) kind=rpm ;;
+    *) echo "usage: smoke-package.sh <package.deb|package.rpm>" >&2; exit 64 ;;
+esac
 data=/var/lib/dns-quorum-filter
 cli="dnsqb-service"
 blocked="blocked-by-smoke.test"
@@ -36,6 +47,32 @@ wait_ready() {
     done
 }
 
+# Waits up to 20 s for a MainPID other than $1 and an active service.
+wait_new_pid() {
+    i=0
+    while [ "$(main_pid)" = "$1" ] || [ "$(main_pid)" = 0 ] \
+        || [ "$(systemctl is-active dnsqb-service || true)" != active ]; do
+        i=$((i + 1))
+        [ "$i" -le 40 ] || fail "$2"
+        sleep 0.5
+    done
+}
+
+# A failed start logs its reason before the process exits, and with
+# Type=exec the unit is "active" until then: waits up to 20 s for it to leave.
+wait_not_active() {
+    i=0
+    while [ "$(systemctl is-active dnsqb-service || true)" = active ]; do
+        i=$((i + 1))
+        [ "$i" -le 40 ] || fail "$1"
+        sleep 0.5
+    done
+}
+
+pkg_install() {
+    if [ "$kind" = deb ]; then apt-get install -y -q "$@"; else dnf install -y -q "$@"; fi
+}
+
 # A record of $2 from server $1, with dig's extra flags after.
 answer() {
     server=$1
@@ -44,8 +81,12 @@ answer() {
     dig +short +time=5 +tries=1 "$@" "@$server" "$name" A
 }
 
+command -v dig > /dev/null || {
+    if [ "$kind" = deb ]; then pkg_install bind9-dnsutils; else pkg_install bind-utils; fi
+}
+
 step "install: nothing enabled or started"
-apt-get install -y -q "./$deb"
+pkg_install "$pkg"
 systemctl is-enabled dnsqb-service > /dev/null 2>&1 && fail "the package enabled the service"
 systemctl is-active dnsqb-service > /dev/null 2>&1 && fail "the package started the service"
 [ -x /usr/bin/dnsqb-service ] || fail "no binary"
@@ -135,20 +176,13 @@ journalctl -u dnsqb-service --no-pager -n 40
 step "kill -9: systemd restarts it"
 pid=$(main_pid)
 kill -9 "$pid"
-i=0
-while [ "$(main_pid)" = "$pid" ] \
-    || [ "$(systemctl is-active dnsqb-service || true)" != active ]; do
-    i=$((i + 1))
-    [ "$i" -le 40 ] || fail "not restarted after kill -9"
-    sleep 0.5
-done
+wait_new_pid "$pid" "not restarted after kill -9"
 wait_ready
 
 step "upgrade in place keeps data and restarts the running service"
 pid=$(main_pid)
-apt-get install -y -q --reinstall "./$deb"
-wait_state active
-[ "$(main_pid)" != "$pid" ] || fail "the upgrade did not restart the service"
+if [ "$kind" = deb ]; then apt-get install -y -q --reinstall "$pkg"; else dnf reinstall -y -q "$pkg"; fi
+wait_new_pid "$pid" "the upgrade did not restart the service"
 wait_ready
 grep -q 'domain_sharing_consent = "given"' "$config" || fail "upgrade lost the config"
 
@@ -172,7 +206,7 @@ time.sleep(30)
         [ "$i" -le 20 ] || fail "the bind failure does not name the address"
         sleep 0.5
     done
-    [ "$(systemctl is-active dnsqb-service || true)" != active ] || fail "started although its LAN address is taken"
+    wait_not_active "started although its LAN address is taken"
     kill "$holder"
     wait "$holder" 2> /dev/null || true
     systemctl stop dnsqb-service || true
@@ -187,7 +221,7 @@ cp "$config" "$good"
 echo 'no_such_setting = 1' >> "$config"
 "$cli" config check --data-dir "$data" > /dev/null 2>&1 && fail "config check accepted a broken file"
 for _ in 1 2 3 4 5 6; do systemctl start dnsqb-service 2> /dev/null || true; done
-[ "$(systemctl is-active dnsqb-service || true)" != active ] || fail "started with a broken file"
+wait_not_active "started with a broken file"
 # Written back in place: a file root creates there stays root's, and the service can't read it.
 cat "$good" > "$config"
 rm "$good"
@@ -213,7 +247,7 @@ until journalctl -u dnsqb-service --no-pager --since "-30s" | grep -q "failed to
     [ "$i" -le 20 ] || fail "the unreadable overrides.toml is not named in the log"
     sleep 0.5
 done
-[ "$(systemctl is-active dnsqb-service || true)" != active ] || fail "started without the blocklist"
+wait_not_active "started without the blocklist"
 systemctl stop dnsqb-service || true
 chown --reference="$data" "$overrides"
 cmp -s "$saved" "$overrides" || fail "the operator's overrides.toml was changed"
@@ -225,12 +259,18 @@ wait_state active
 wait_ready
 [ "$(answer 127.0.0.1 "$blocked")" = 0.0.0.0 ] || fail "the blocklist is not back"
 
-step "remove disables and stops it and keeps the data, purge deletes it"
+step "remove disables and stops it and keeps the data; purge (or the README's rm) deletes it"
 systemctl enable dnsqb-service
-apt-get remove -y -q dnsqb-service
+if [ "$kind" = deb ]; then apt-get remove -y -q dnsqb-service; else dnf remove -y -q dnsqb-service; fi
 systemctl is-active dnsqb-service > /dev/null 2>&1 && fail "still running after remove"
 [ -e /etc/systemd/system/multi-user.target.wants/dnsqb-service.service ] && fail "still enabled after remove"
 [ -d /var/lib/private/dns-quorum-filter ] || fail "remove deleted the data"
-apt-get purge -y -q dnsqb-service
+if [ "$kind" = deb ]; then
+    apt-get purge -y -q dnsqb-service
+else
+    # rpm has no purge: the README's command (packaging/linux/README.md, "Removal").
+    rm -rf /var/lib/private/dns-quorum-filter /var/lib/dns-quorum-filter
+fi
 [ -e /var/lib/private/dns-quorum-filter ] && fail "purge left the data"
+[ -e /var/lib/dns-quorum-filter ] && fail "purge left the data link"
 echo "smoke: all passed"

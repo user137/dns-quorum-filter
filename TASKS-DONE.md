@@ -9229,6 +9229,25 @@ TASKS.md); переклади 35 локалей — машинні, без на�
   (дві копії одного exe): `0.0.0.0:0` — без запиту, `0.0.0.0:31337` — запит. Виправлено на порт від ОС (`a2d2a83`;
   Windows і Linux рандомізують ефемерний порт — RFC 5452 §9.2). Повторно на release.yml 51461488461 (`032b2cc`): ті самі
   A/SRV/PTR через DoH (35–242 мс), запиту немає, нових правил «Query User» немає. Тестові правила-блоки з досліду видалено.
+- [x] T-309 — Linux VM смоук (2026-12-27, гілка `t305-port53`, пакети з CI-прогону 51995535534 на `270e8e6`,
+  артефакт `dnsqb-service-x86_64-unknown-linux-musl` sha256:4a35ef1b…). Дві VM у Hyper-V (Gen2, Secure Boot «Microsoft
+  UEFI CA», Default Switch): Ubuntu Server 26.04 з офіційного хмарного образу (підпис ключем D2EB…7C81 з keyserver і
+  пакета `ubuntu-keyring`, qcow2 → сирий диск через 7-Zip → VHD-футер → VHDX, cloud-init NoCloud) і Fedora Server 45
+  з netinst ISO + kickstart на томі `OEMDRV` (CHECKSUM підписаний ключем Fedora 45, відбиток звірено з
+  fedoraproject.org/security). Пройшло на обох: повний `smoke-package.sh` (`.deb` / `.rpm`); `systemd-resolved` на
+  127.0.0.53/54 поруч із нашим 127.0.0.1:53; AppArmor — служба `unconfined`, відмови лише в профілі `who`; SELinux
+  enforcing — 0 AVC, але домен `unconfined_service_t` (KNOWN-LIMITATIONS); LAN з ACL (дозволений клієнт отримує
+  `0.0.0.0` UDP/TCP і `::`, хост поза `allow_from` — тиша, лічильник `not allowed`, 8443/8444 з LAN закриті); ufw і
+  firewalld (Server: увімкнений типово) закривають 53, доки не дозволено; бюджет systemd — рівно 5 `kill -9` до
+  `failed`, `selftest` 2; `enable` + перезавантаження зі статичною адресою — 0 перезапусків, `selftest` 0; справжнє
+  оновлення 0.9.0 → 0.9.1~t309 (перепакований той самий бінарник) — новий PID, конфіг/blocklist/сертифікат ті самі;
+  `/admin/ui` через `ssh -L` (200, статус 401 `NO_PASSWORD`, чужий `Host` 403); resolved → 127.0.0.1 і холодний
+  старт — без петлі bootstrap, `selftest` 0; доменів у журналі немає. Знайдено й виправлено: гонка в смоуку (з
+  `Type=exec` юніт «active», доки процес після записаної в журнал помилки старту ще не вийшов — `wait_not_active`
+  у трьох місцях); порада `selftest` для зупиненої служби — з `systemctl reset-failed` (після вичерпаного бюджету
+  `start` сам не спрацює). `smoke-deb.sh` → `smoke-package.sh` (`.deb` і `.rpm`, сам ставить `dig`, чекає нового PID
+  після оновлення). Адреса з DHCP, що змінилась при завантаженні, валить старт `[lan]` (Default Switch видає нову
+  оренду щоразу) — у README пакета й на сайті: статична адреса для `[lan]`, команди firewalld/ufw.
 - [x] T-310 — `dnsqb-service selftest [--json]` (2026-12-26, гілка `t305-port53`): модуль `selftest` — чисте
   `evaluate` над зібраними фактами (15 перевірок, назви стабільні для моніторингу) і оболонка з пробами; нові
   `AdminClient::{dns_query, overrides, log_matching}` на наявних маршрутах (authz не змінено); `server_cli` віддає

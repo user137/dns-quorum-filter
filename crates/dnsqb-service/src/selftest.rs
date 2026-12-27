@@ -231,8 +231,8 @@ const ACCESS_ADVICE: &str = "run it as root: sudo dnsqb-service selftest --data-
 const ACCESS_ADVICE: &str = "run it from an administrator prompt";
 
 #[cfg(unix)]
-const SERVICE_ADVICE: &str =
-    "start it: systemctl start dnsqb-service; see why it stopped: journalctl -u dnsqb-service";
+const SERVICE_ADVICE: &str = "start it: systemctl reset-failed dnsqb-service; systemctl start \
+     dnsqb-service; see why it stopped: journalctl -u dnsqb-service";
 #[cfg(not(unix))]
 const SERVICE_ADVICE: &str = "start it: Start-Service dnsqb-service; its log is in \
      <data-dir>\\logs\\dnsqb-service.log";

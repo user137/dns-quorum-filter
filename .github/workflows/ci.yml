@@ -183,7 +183,7 @@ jobs:
           file "$bin" | grep -Eq 'static-pie linked|statically linked' || { echo "::error::not a static binary"; exit 1; }
           "$bin" --help > /dev/null
       - name: maintainer scripts pass shellcheck
-        run: shellcheck packaging/linux/build-deb.sh packaging/linux/smoke-deb.sh packaging/linux/debian/postinst packaging/linux/debian/prerm packaging/linux/debian/postrm
+        run: shellcheck packaging/linux/build-deb.sh packaging/linux/smoke-package.sh packaging/linux/debian/postinst packaging/linux/debian/prerm packaging/linux/debian/postrm
       # `systemd-analyze verify` gates inside the smoke, once the binary is installed.
       - name: unit exposure score (log only)
         run: |
@@ -218,7 +218,7 @@ jobs:
       - name: smoke the .deb
         run: |
           command -v dig || { sudo apt-get update -q; sudo apt-get install -y -q --no-install-recommends bind9-dnsutils; }
-          sudo sh packaging/linux/smoke-deb.sh "dist/dnsqb-service_${VERSION}_$(dpkg --print-architecture).deb"
+          sudo sh packaging/linux/smoke-package.sh "dist/dnsqb-service_${VERSION}_$(dpkg --print-architecture).deb"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dnsqb-service-${{ env.TARGET }}

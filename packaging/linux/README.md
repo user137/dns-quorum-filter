@@ -1,6 +1,7 @@
 # DNS Quorum Filter, server edition — Linux package
 
-Not released yet: these packages come only from CI artifacts (T-305 batch 7a).
+Not released yet: these packages come only from CI artifacts (T-305 batch 7a). Tested on
+Ubuntu Server 26.04 and Fedora Server 45 (T-309).
 
 The package installs `/usr/bin/dnsqb-service` and the `dnsqb-service` systemd unit. It enables
 nothing, starts nothing, and leaves `resolv.conf`, systemd-resolved and the firewall alone; on a first
@@ -46,6 +47,12 @@ already has (a second copy is an error; `not_given` withdraws consent). systemd 
 `sudo systemctl reset-failed dnsqb-service` before starting again. `resolver_config.example.toml` here shows the server
 tables (`[admin]`, `[plain_dns]`, `[lan]`, `[local_forwarder]`).
 
+- `[lan]`: give the server a static address. `listen` names that address, and if it is missing at
+  start (a new DHCP lease) the service does not start; the log names the address. The package
+  opens no firewall port: Fedora Server's firewalld and an enabled ufw drop the network's queries
+  until you allow them, for example
+  `sudo firewall-cmd --permanent --add-service=dns && sudo firewall-cmd --reload` or
+  `sudo ufw allow from 192.168.1.0/24 to any port 53`.
 - DoH: `https://127.0.0.1:8443/dns-query`.
 - Settings page: `127.0.0.1:8444`, over `ssh -L 8444:127.0.0.1:8444`; the first password via
   `sudo dnsqb-service admin setup-link --data-dir /var/lib/dns-quorum-filter`.
