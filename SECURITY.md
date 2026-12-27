@@ -16,7 +16,8 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
 
 - **Local DoH cert compromise** — the largest single attack surface in the project. Mitigated by
   using a single self-signed leaf certificate on `127.0.0.1` (never a local CA): a compromised
-  private key spoofs localhost only, not arbitrary domains. See SPEC.md §2. **Current storage
+  private key spoofs localhost only, not arbitrary domains; since T-308 the leaf is also limited to TLS server use
+  (KeyUsage `digitalSignature`, EKU `serverAuth` — not code signing). See SPEC.md §2. **Current storage
   posture (T-67, 2026-08-31):** the private key is held in the OS secret store — Windows
   Credential Manager via `keyring-core` + `windows-native-keyring-store` (`key_store.rs`), keyed on an entry name derived
   from the app-data directory (`dns-quorum-filter` / `doh-tls-private-key:<sha1(dir)[..8]>`) so a
