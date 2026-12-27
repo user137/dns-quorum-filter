@@ -9229,6 +9229,14 @@ TASKS.md); переклади 35 локалей — машинні, без на�
   (дві копії одного exe): `0.0.0.0:0` — без запиту, `0.0.0.0:31337` — запит. Виправлено на порт від ОС (`a2d2a83`;
   Windows і Linux рандомізують ефемерний порт — RFC 5452 §9.2). Повторно на release.yml 51461488461 (`032b2cc`): ті самі
   A/SRV/PTR через DoH (35–242 мс), запиту немає, нових правил «Query User» немає. Тестові правила-блоки з досліду видалено.
+- [x] T-308 (3), (4) — сертифікат лише для TLS-сервера; майбутній mtime `removing.flag` (2026-12-27, гілка `t305-port53`,
+  хвиля крок 3). (3) `cert::generate_self_signed_cert`: KeyUsage `digitalSignature` (критичне, ключ ECDSA — без
+  `keyEncipherment`) + EKU `serverAuth`; тест через `x509-parser` (лише ці біти). Діє на новий сертифікат —
+  встановлений міняється лише «Перевипустити сертифікат» або видаленням `cert.pem`. `admin_client` (справжній TLS
+  через `reqwest`/webpki, що перевіряє EKU) зелений. (4) `removal_in_progress`: mtime у майбутньому (годинник
+  переведено назад) — «видалення триває», як нечитаний; `remove-all.flag` свідомо лишився суворим (майбутній —
+  `Stale`, без руйнівного діалогу; тест `a_remove_all_flag_from_the_future_is_not_fresh`). Тест першим (обидва падали).
+  (2) — не зроблено: потрібен `unsafe` (TASKS).
 - [x] T-311 — тест лишав `persistence-key` у Credential Manager (2026-12-27, гілка `t305-port53`, хвиля крок 2). Знайдено
   бісекцією за списком імен (`cmdkey /list` до й після, лише назви записів): лише
   `dispatch::tests::live_resolver_config_matches_a_fully_non_default_file_after_reset` — `/admin/reset` з

@@ -182,14 +182,15 @@ pub fn set_removing_flag(app_data_dir: &Path) -> std::io::Result<()> {
 }
 
 /// Whether a full removal is under way: `removing.flag` exists and is younger
-/// than [`REMOVING_FLAG_WINDOW`]. An unreadable mtime counts as under way —
-/// refusing one start is the safe error, the window still ends it.
+/// than [`REMOVING_FLAG_WINDOW`]. An unreadable mtime, or one in the future (a
+/// clock set back), counts as under way — refusing one start is the safe
+/// error, and the window still ends it once the clock passes the mtime.
 #[must_use]
 pub fn removal_in_progress(app_data_dir: &Path, now: SystemTime) -> bool {
     match std::fs::metadata(flag_path(app_data_dir, REMOVING_FLAG_NAME)) {
-        Ok(meta) => meta
-            .modified()
-            .map_or(true, |mtime| is_fresh(now, mtime, REMOVING_FLAG_WINDOW)),
+        Ok(meta) => meta.modified().map_or(true, |mtime| {
+            mtime > now || is_fresh(now, mtime, REMOVING_FLAG_WINDOW)
+        }),
         Err(_) => false,
     }
 }
@@ -295,6 +296,18 @@ mod tests {
         assert!(!removal_in_progress(dir.path(), later), "stale");
         clear_removing_flag(dir.path());
         assert!(!removal_in_progress(dir.path(), now), "cleared");
+    }
+
+    // T-308 (4): a clock set back after the flag was written puts its mtime
+    // in the future; that is "under way", like an unreadable mtime.
+    #[test]
+    fn a_removing_flag_from_the_future_still_blocks_starts() {
+        let dir = tempdir();
+        if let Err(err) = set_removing_flag(dir.path()) {
+            panic!("set: {err}");
+        }
+        let earlier = SystemTime::now() - Duration::from_secs(3600);
+        assert!(removal_in_progress(dir.path(), earlier));
     }
 
     #[test]

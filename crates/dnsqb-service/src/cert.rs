@@ -51,7 +51,10 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use rcgen::{CertificateParams, CertifiedKey, DistinguishedName, DnType, IsCa, KeyPair};
+use rcgen::{
+    CertificateParams, CertifiedKey, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa,
+    KeyPair, KeyUsagePurpose,
+};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::PrivateKeyDer;
 use zeroize::{Zeroize, Zeroizing};
@@ -114,6 +117,9 @@ pub fn generate_self_signed_cert() -> Result<CertifiedKey<KeyPair>, CertError> {
     params.not_before = rcgen::date_time_ymd(2020, 1, 1);
     params.not_after = rcgen::date_time_ymd(2120, 1, 1);
     params.is_ca = IsCa::ExplicitNoCa;
+    // T-308 (3): a TLS server key only (ECDSA, so no keyEncipherment).
+    params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+    params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
 
     let mut distinguished_name = DistinguishedName::new();
     distinguished_name.push(DnType::CommonName, CERT_COMMON_NAME);
@@ -404,6 +410,34 @@ mod tests {
         assert!(
             !carries_key_cert_sign,
             "a leaf cert must never carry the keyCertSign KeyUsage bit"
+        );
+    }
+
+    // T-308 (3): usable only as a TLS server certificate - without these
+    // extensions a leaf is valid for any purpose, code signing included.
+    #[test]
+    fn generated_cert_is_limited_to_tls_server_use() {
+        let der = generate_der();
+        let cert = parse(&der);
+        let Ok(Some(usage)) = cert.key_usage() else {
+            panic!("certificate must carry a KeyUsage extension");
+        };
+        assert!(usage.critical, "KeyUsage must be critical");
+        assert!(usage.value.digital_signature());
+        assert_eq!(usage.value.flags, 1, "digitalSignature only");
+        let Ok(Some(eku)) = cert.extended_key_usage() else {
+            panic!("certificate must carry an ExtendedKeyUsage extension");
+        };
+        assert!(eku.value.server_auth);
+        assert!(
+            !eku.value.any
+                && !eku.value.client_auth
+                && !eku.value.code_signing
+                && !eku.value.email_protection
+                && !eku.value.time_stamping
+                && !eku.value.ocsp_signing
+                && eku.value.other.is_empty(),
+            "serverAuth only"
         );
     }
 
