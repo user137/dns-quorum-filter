@@ -180,10 +180,24 @@ jobs:
         run: |
           bin="target/$TARGET/release/dnsqb-service"
           file "$bin"
-          file "$bin" | grep -Eq 'static-pie linked|statically linked' || { echo "::error::not a static binary"; exit 1; }
+          # aarch64 musl is static-pie only from Rust 1.102 (the target spec lacks it before): plain static there.
+          if [ "${{ matrix.arch }}" = x86_64 ]; then want='static-pie linked'; else want='static-pie linked|statically linked'; fi
+          file "$bin" | grep -Eq "$want" || { echo "::error::not a static binary of the expected kind"; exit 1; }
           "$bin" --help > /dev/null
       - name: maintainer scripts pass shellcheck
-        run: shellcheck packaging/linux/build-deb.sh packaging/linux/smoke-package.sh packaging/linux/debian/postinst packaging/linux/debian/prerm packaging/linux/debian/postrm
+        run: shellcheck packaging/linux/build-deb.sh packaging/linux/build-rpm.sh packaging/linux/pkg-version.sh packaging/linux/smoke-package.sh packaging/linux/debian/postinst packaging/linux/debian/prerm packaging/linux/debian/postrm
+      - name: package version mapping
+        run: |
+          check() { out=$(sh packaging/linux/pkg-version.sh "$@" 2> /dev/null) && rc=0 || rc=$?; [ "$out:$rc" = "$want" ] || { echo "::error::pkg-version.sh $* gave $out:$rc, want $want"; exit 1; }; }
+          want=1.0.0:0 check 1.0.0
+          want=1.0.0~rc.1:0 check 1.0.0-rc.1
+          want=0.9.1~beta.2:0 check 0.9.1-beta.2
+          want=:64 check 1.0.0+build.5
+          want=:64 check v1.0.0
+          want=:64 check ''
+          want=:64 check
+          want=:64 check 1.0.0 extra
+          dpkg --compare-versions 1.0.0~rc.1 lt 1.0.0
       # `systemd-analyze verify` gates inside the smoke, once the binary is installed.
       - name: unit exposure score (log only)
         run: |
@@ -197,23 +211,7 @@ jobs:
           version=$(cargo metadata --no-deps --format-version 1 --locked | python3 -c "import json, sys; print(next(p['version'] for p in json.load(sys.stdin)['packages'] if p['name'] == 'dnsqb-service'))")
           echo "VERSION=$version" >> "$GITHUB_ENV"
           sh packaging/linux/build-deb.sh "${{ matrix.arch }}" "target/$TARGET/release/dnsqb-service" "$version"
-          # rpmbuild with the systemd macros, in Fedora 45 (pinned by digest); installed there too.
-          docker run --rm -v "$PWD:/src" -w /src \
-            fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c sh -euc '
-              dnf install -y -q rpm-build systemd-rpm-macros rpmlint
-              rpmbuild -bb --define "_topdir /tmp/rpm" --define "_version '"$version"'" \
-                --define "_binary /src/target/'"$TARGET"'/release/dnsqb-service" \
-                --define "_srcdir /src/packaging/linux" packaging/linux/rpm/dnsqb-service.spec
-              cp /tmp/rpm/RPMS/*/*.rpm dist/
-              rpmlint dist/*.rpm || true
-              # The container image skips docs (tsflags=nodocs); a real install has them.
-              dnf install -y -q --setopt=tsflags= dist/*.rpm
-              test ! -e /etc/systemd/system/multi-user.target.wants/dnsqb-service.service
-              dnsqb-service --help > /dev/null
-              mkdir -p /tmp/check
-              cp /usr/share/doc/dnsqb-service/resolver_config.example.toml /tmp/check/resolver_config.toml
-              dnsqb-service config check --data-dir /tmp/check
-              chown -R '"$(id -u):$(id -g)"' dist'
+          sh packaging/linux/build-rpm.sh "${{ matrix.arch }}" "target/$TARGET/release/dnsqb-service" "$version"
           ls -l dist
       - name: smoke the .deb
         run: |
@@ -286,14 +284,21 @@ jobs:
       - name: Build in path B
         working-directory: build-b
         run: cargo build --release --workspace --locked
+      # T-313: the Windows Server binary ships in the release too.
+      - name: Build the server edition in path A
+        working-directory: build-a
+        run: cargo build --release --locked -p dnsqb-service --features server --target-dir target/server
+      - name: Build the server edition in path B
+        working-directory: build-b
+        run: cargo build --release --locked -p dnsqb-service --features server --target-dir target/server
       - name: Compare release binary hashes
         shell: pwsh
         run: |
-          $names = 'dnsqb-service.exe', 'dnsqb-watcher.exe', 'dnsqb-tray.exe'
+          $names = 'release/dnsqb-service.exe', 'release/dnsqb-watcher.exe', 'release/dnsqb-tray.exe', 'server/release/dnsqb-service.exe'
           $mismatch = $false
           foreach ($n in $names) {
-            $a = (Get-FileHash "build-a/target/release/$n" -Algorithm SHA256).Hash
-            $b = (Get-FileHash "build-b/target/release/$n" -Algorithm SHA256).Hash
+            $a = (Get-FileHash "build-a/target/$n" -Algorithm SHA256).Hash
+            $b = (Get-FileHash "build-b/target/$n" -Algorithm SHA256).Hash
             if ($a -ne $b) {
               Write-Host "MISMATCH  $n"
               Write-Host "  A: $a"

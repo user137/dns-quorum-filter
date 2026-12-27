@@ -266,6 +266,7 @@
       <h2>Coming later: the server edition</h2>
       <div class="prose">
         <p>A build for Linux and Windows servers is in progress and has not been released yet. It is the same filter without the tray icon: systemd on Linux or the Windows service manager starts and restarts it, and you manage it from the command line or from the same settings page, behind a password.</p>
+        <p>From its first release, the Releases page will carry the Linux packages, a Windows Server zip and one <code>SHA256SUMS</code> for every file. Check a download with <code>sha256sum -c SHA256SUMS --ignore-missing</code>, and where it came from with the GitHub CLI: <code>gh attestation verify &lt;file&gt; --repo user137/dns-quorum-filter</code> shows that this project's release workflow built it. The packages are not GPG-signed and there is no apt or rpm repository yet. Unzip the Windows Server zip and run <code>Get-ChildItem | Unblock-File</code> in that folder before the install script.</p>
         <p>The Linux package (<code>.deb</code> or <code>.rpm</code>, for x86_64 and ARM64) installs the service and starts nothing. Start it once, then run these commands on the server while it runs, as root: the admin socket is readable by root and the service only. The data directory is <code>/var/lib/dns-quorum-filter</code>.</p>
         <figure class="code">
           <figcaption>Shell</figcaption>

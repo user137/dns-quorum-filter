@@ -227,7 +227,13 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   not trusted; production trust comes only from Microsoft Store re-signing the MSIX at
   publication** (a real cert can be supplied as the `CODESIGN_PFX` secret to sign strictly
   instead). The `v*`-tag release job re-proves reproducibility before it publishes a **draft**
-  release; a human publishes it.
+  release; a human publishes it. T-313: the server edition is in the release too — the Windows Server binary
+  (`ci.yml` `repro` and the tag gate rebuild it twice) and the Linux musl binaries (built twice in two paths in
+  `release.yml`, `--remap-path-prefix` + `-ffile-prefix-map`); the `.deb`/`.rpm`/`.msix`/`.zip` containers carry
+  file times and are not reproducible. One `SHA256SUMS` covers every release file, and each file gets a GitHub
+  build provenance attestation (`actions/attest`, Sigstore; SLSA Build L2 — a GitHub-hosted runner, not an
+  isolated builder), checked with `gh attestation verify --signer-workflow … --source-ref refs/tags/<tag>`.
+  Linux packages are not GPG-signed and there is no repository yet.
 - MSIX packaging (Батч 3.8, T-156) — `runFullTrust`, not an AppContainer sandbox: the app already
   needs ordinary Win32 access outside any package (spawning siblings, `CurrentUser\Root`,
   Credential Manager), and grants no capability beyond that (no hidden MITM/proxy — this is a DoH

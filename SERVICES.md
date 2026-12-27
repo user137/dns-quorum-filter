@@ -103,7 +103,7 @@ dnsqb-service --supervised --data-dir /var/lib/dnsqb   # шлях лише аб�
   працюють, режим bootstrap увімкнено незалежно від `[plain_dns]`. `status` друкує адреси, `allow_from` і
   лічильники відкинутих запитів (`plain_dns.lan` у DTO). `/admin/reset` не змінює LAN-слухачів: змінений `[lan]` —
   попередження в журналі; `[local_forwarder] server`, що вказує на працюючий LAN-слухач, не застосовується.
-- **Linux-пакет (батч 7a, ще не випущено — лише артефакти CI).** `.deb`/`.rpm` (x86_64, aarch64; статичний musl,
+- **Linux-пакет (батч 7a; у релізі з T-313 — `release.yml` `linux-packages`, ще не випущено).** `.deb`/`.rpm` (x86_64, aarch64; статичний musl,
   `packaging/linux/`): `/usr/bin/dnsqb-service`, unit `dnsqb-service.service`, приклад конфігу й README у
   `/usr/share/doc/dnsqb-service/`. Встановлення нічого не вмикає й не запускає, не чіпає `resolv.conf`,
   systemd-resolved, firewall. Unit: `DynamicUser`, тека даних `/var/lib/dns-quorum-filter` (насправді
@@ -113,7 +113,7 @@ dnsqb-service --supervised --data-dir /var/lib/dnsqb   # шлях лише аб�
   налаштування — зупинити, правити `resolver_config.toml` у теці даних, `config check`, запустити (тека з'являється
   лише після першого старту); після збою старту — `systemctl reset-failed`, бо 5 стартів за 10 хв рахують і ручні. Оновлення перезапускає працюючу службу; `remove`/`dnf remove` — зупиняє, вимикає, лишає дані;
   `apt purge` — видаляє теку. Смоук `.deb`/`.rpm` — `packaging/linux/smoke-package.sh` (`.deb` у CI, обидві архітектури; обидва — на VM T-309).
-- **Windows Server (батч 7b, ще не випущено — лише артефакт CI-смоуку).** Той самий `dnsqb-service.exe` (фіча
+- **Windows Server (батч 7b; у релізі з T-313 — zip `dns-quorum-filter-server-windows-x64.zip`, ще не випущено).** Той самий `dnsqb-service.exe` (фіча
   `server`) як служба Windows `dnsqb-service`: SCM запускає `--supervised --data-dir <тека> --windows-service`.
   Диспетчер SCM — у крейті `dnsqb-winsvc` (єдиний `unsafe` проєкту — розгортання макроса `windows-service`).
   `Running` звітується лише після прив'язки всіх слухачів (зламаний конфіг — не «успішний» `sc start`), Stop —

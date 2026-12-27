@@ -175,20 +175,22 @@ TASKS-DONE.md, never here.
   running table back — `/admin/reset` warns, an edit without a reset doesn't (the same holds for `[admin]` and
   `[limits]`). The `/admin/ui` port-53 card describes only the loopback listener; the LAN listeners show in
   `status` only.
-  Linux package (batch 7a): only CI artifacts — not in a release, unsigned, no apt/rpm repository (T-313). The
+  Linux package (batch 7a): in the release from T-313 (with `SHA256SUMS` and build provenance), but not GPG-signed
+  and without an apt/rpm repository; the `.deb`/`.rpm` themselves are not reproducible (file times). The
   admin socket sits in the 0700 data directory, so the CLI needs `sudo` (no `dnsqb-admin` group). Keys come in
   through `ImportCredential=`, which needs systemd 254 (older: no keys, persistence refused with a reason). The
   data directory exists only after the first start, and the settings file is edited with the service stopped,
   in place: a file root creates or moves there with mode 0600 (`mktemp`, umask 077) is unreadable to the
   service, and the start fails (`CONFIG_UNREADABLE`, the log names the file). The aarch64 binary is
-  static but not PIE (x86_64 is static-pie): no ASLR on ARM64 (T-313). One `[lan]` address that appears more
+  static but not PIE (x86_64 is static-pie): no ASLR on ARM64 — the Rust 1.98 target spec has no static-pie for
+  aarch64 musl; moving the toolchain to 1.102 or later lifts it (T-313). One `[lan]` address that appears more
   than ~10 s after boot uses up the 5 restarts, and the whole service (loopback too) stays failed until
   `reset-failed` — enable the distribution's wait-online service. A `[lan]` address from DHCP that changes
   at boot does the same (T-309: Hyper-V's Default Switch gives a new lease each boot): `[lan]` needs a static
   address. On Fedora (SELinux enforcing) the service runs as `unconfined_service_t`: no policy module confines
   it, so "no AVC denials" (T-309) says little.
-  Windows Server (batch 7b): only a CI smoke — no release artifact, unsigned binary, no MSI or winget, a
-  PowerShell script installs it (T-313). No persistence (query log, cache, personal zone) and no MaxMind: the
+  Windows Server (batch 7b): a release zip from T-313, test-signed like the desktop binaries, no MSI or winget, a
+  PowerShell script installs it and does not check that the binary is the server edition (T-313). No persistence (query log, cache, personal zone) and no MaxMind: the
   keys would need Credential Manager, which this edition doesn't use. Logs go to
   `<data-dir>\logs\dnsqb-service.log` only, not the Event Log; a failed start exits without reporting a stop, so
   the SCM events show it as an unexpected termination (the log names the cause, except for a missing data

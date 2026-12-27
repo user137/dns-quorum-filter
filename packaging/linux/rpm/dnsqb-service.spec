@@ -3,6 +3,8 @@
 # --define "_binary /path/to/dnsqb-service" --define "_srcdir packaging/linux".
 Name:           dnsqb-service
 Version:        %{_version}
+# No %{?dist}: one static binary serves every rpm distribution, and a tag
+# such as .fc45 would claim the package is for that release only.
 Release:        1
 Summary:        DNS Quorum Filter, server edition
 License:        Apache-2.0

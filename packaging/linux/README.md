@@ -1,7 +1,15 @@
 # DNS Quorum Filter, server edition — Linux package
 
-Not released yet: these packages come only from CI artifacts (T-305 batch 7a). Tested on
-Ubuntu Server 26.04 and Fedora Server 45, x86_64 (T-309).
+Not released yet. From the first release after T-313 the release page carries the `.deb` and `.rpm` for x86_64
+and aarch64, the bare static binary, and one `SHA256SUMS` for every file; until then they come only from CI
+artifacts. Tested on Ubuntu Server 26.04 and Fedora Server 45, x86_64 (T-309).
+
+Check a download: `sha256sum -c SHA256SUMS --ignore-missing`, and where it came from (needs the GitHub CLI,
+signed in): `gh attestation verify <file> --repo user137/dns-quorum-filter --signer-workflow
+user137/dns-quorum-filter/.github/workflows/release.yml --source-ref refs/tags/<tag>`. The packages are not
+GPG-signed and there is no apt/rpm repository. Install: `sudo apt install ./dnsqb-service_<version>_amd64.deb` or
+`sudo dnf install ./dnsqb-service-<version>-1.x86_64.rpm`. A pre-release such as `1.0.0-rc.1` carries the package
+version `1.0.0~rc.1`, which sorts below `1.0.0` (the file name keeps the `-`).
 
 The package installs `/usr/bin/dnsqb-service` and the `dnsqb-service` systemd unit. It enables
 nothing, starts nothing, and leaves `resolv.conf`, systemd-resolved and the firewall alone; on a first

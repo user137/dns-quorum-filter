@@ -1,16 +1,18 @@
 #!/bin/sh
-# Builds dist/dnsqb-service_<version>_<arch>.deb from a prebuilt binary
-# (T-305 batch 7a). Usage: build-deb.sh <x86_64|aarch64> <binary> <version>
+# Builds dist/dnsqb-service_<cargo-version>_<arch>.deb from a prebuilt binary
+# (T-305 batch 7a, T-313). Usage: build-deb.sh <x86_64|aarch64> <binary> <cargo-version>
 set -eu
+[ $# -eq 3 ] || { echo "usage: build-deb.sh <x86_64|aarch64> <binary> <cargo-version>" >&2; exit 64; }
 arch_in=$1
 binary=$2
-version=$3
+cargo_version=$3
 case "$arch_in" in
     x86_64) arch=amd64 ;;
     aarch64) arch=arm64 ;;
     *) echo "unknown architecture: $arch_in" >&2; exit 64 ;;
 esac
 here=$(cd "$(dirname "$0")" && pwd)
+version=$(sh "$here/pkg-version.sh" "$cargo_version")
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 install -D -m 0755 "$binary" "$root/usr/bin/dnsqb-service"
@@ -24,4 +26,6 @@ for script in postinst prerm postrm; do
     install -m 0755 "$here/debian/$script" "$root/DEBIAN/$script"
 done
 mkdir -p dist
-dpkg-deb --root-owner-group --build "$root" "dist/dnsqb-service_${version}_${arch}.deb"
+# The file carries the Cargo version: GitHub renames release assets with "~" in
+# the name, which would break `sha256sum -c`; apt reads the version from control.
+dpkg-deb --root-owner-group --build "$root" "dist/dnsqb-service_${cargo_version}_${arch}.deb"

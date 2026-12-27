@@ -425,9 +425,9 @@ on the cargo jobs (not `repro`), `concurrency: cancel-in-progress`, and `paths-i
 `.github/workflows/release.yml` (T-102/T-103/T-156) — `workflow_dispatch` builds + signs the 3
 binaries (ephemeral `test-signed`, or strict with a `CODESIGN_PFX` secret), then a `msix` job
 packs+signs a `.msix` via `packaging/pack-msix.ps1` (same signing model); a `v*` tag additionally
-re-proves reproducibility and opens a **draft** GitHub release (3 `.exe` + `SHA256SUMS` +
-`.msix`(+`.cer`)). No rust-cache anywhere in this workflow — every build is a clean build. To
-exercise it without a real tag: `gh workflow run release.yml` (must be on `main`).
+re-proves reproducibility and opens a **draft** GitHub release; T-313 adds the server edition (Linux
+`.deb`/`.rpm`, Windows Server zip), one `SHA256SUMS` and provenance for all (`checksums-provenance`). No
+rust-cache here. Without a tag: `gh workflow run release.yml --ref <branch>`.
 
 `packaging/pack-msix.ps1` — runnable standalone (`.\packaging\pack-msix.ps1 -BinDir
 target\release -OutFile dist\dns-quorum-filter.msix`), needs the Windows SDK's `makeappx.exe`/

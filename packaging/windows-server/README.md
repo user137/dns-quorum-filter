@@ -1,9 +1,15 @@
 # DNS Quorum Filter Server: Windows Server
 
-These scripts install the server edition of `dnsqb-service` as a Windows service. Nothing is released yet. The
-CI job `windows-server` builds the binary and runs `smoke-service.ps1`.
+These scripts install the server edition of `dnsqb-service` as a Windows service. Nothing is released yet; from
+the first release after T-313 the release page carries `dns-quorum-filter-server-windows-x64.zip` (the signed
+server binary, these scripts and this file; test-signed like the desktop binaries, the release's `.cer` belongs
+to the MSIX only). Check it against the release's `SHA256SUMS` (`Get-FileHash <file> -Algorithm SHA256`), unzip
+it, and run `Get-ChildItem | Unblock-File` in that folder: the download is marked as from the internet and the
+scripts would not run. Then `.\install-service.ps1 -BinaryPath .\dnsqb-service.exe`. The script does not check
+that the binary is the server edition (the desktop `dnsqb-service.exe` in the same release has no service mode):
+use the one from the zip. The CI job `windows-server` builds the binary and runs `smoke-service.ps1`.
 
-Build the binary with the `server` feature:
+To build the binary yourself, with the `server` feature:
 
 ```
 cargo build --release --locked -p dnsqb-service --features server
