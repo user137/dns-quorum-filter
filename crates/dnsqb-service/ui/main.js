@@ -264,6 +264,21 @@ function serverEdition() {
   return currentSession !== null || (lastStatus !== null && lastStatus.edition === "SERVER");
 }
 
+// T-316: the edition's name, after the app's in the header and the tab
+// title. A product name like the app's, so not translated. Every
+// EditionView has one (admin_ui's test); a page this service serves never
+// meets another.
+const EDITION_NAMES = { DESKTOP: "Desktop", SERVER: "Server" };
+// Only the server edition asks for a sign-in.
+let signInAsked = false;
+
+function renderEditionName() {
+  const edition = lastStatus?.edition ?? (serverEdition() || signInAsked ? "SERVER" : null);
+  const name = edition === null ? "" : (EDITION_NAMES[edition] ?? "");
+  document.getElementById("app-edition").textContent = name;
+  document.title = name ? `DNS Quorum Filter ${name}` : "DNS Quorum Filter";
+}
+
 // The server-edition wording of a key when the dictionary has one.
 function tEdition(key, vars) {
   const serverKey = `${key}.server`;
@@ -321,6 +336,8 @@ async function adminFetch(url, init = {}, { signInOnRefusal = true } = {}) {
     if (!signInOnRefusal) {
       return response;
     }
+    signInAsked = true;
+    renderEditionName();
     await signIn(body);
   }
 }
@@ -672,6 +689,7 @@ function applyEdition() {
   document.getElementById("uninstall-jump-row").hidden = server;
   document.getElementById("access-body").hidden = !server;
   syncSelftest();
+  renderEditionName();
 }
 
 const accessForm = document.getElementById("access-form");

@@ -170,6 +170,26 @@ mod tests {
     };
     use http::{HeaderValue, Method, StatusCode};
 
+    // T-316: the header and the tab title name the edition. The match makes a
+    // new `EditionView` fail to compile here until the page names it too.
+    #[test]
+    fn every_edition_has_a_name_on_the_page() {
+        use crate::admin::EditionView;
+        for edition in [EditionView::Desktop, EditionView::Server] {
+            let entry = match edition {
+                EditionView::Desktop => "DESKTOP: \"Desktop\"",
+                EditionView::Server => "SERVER: \"Server\"",
+            };
+            let wire = serde_json::to_string(&edition).unwrap_or_default();
+            assert!(
+                entry.starts_with(wire.trim_matches('"')),
+                "{wire} vs {entry}"
+            );
+            assert!(MAIN_JS.contains(entry), "main.js must name {entry}");
+        }
+        assert!(INDEX_HTML.contains(r#"id="app-edition""#));
+    }
+
     // T-70: MSIX has no uninstall-time code hook, so the danger-zone card is
     // the only place the trusted cert / Credential Manager secrets ever get
     // cleared — it must actually call the real route, warn about the

@@ -78,6 +78,7 @@ body {
   line-height: 1.5;
 }
 h1 { font-size: var(--fs-lg); margin: 0; }
+.app-edition { font-weight: 400; color: var(--text-muted); }
 /* h1 and the language picker share one header row. */
 .app-header {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
