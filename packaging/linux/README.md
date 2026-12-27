@@ -1,7 +1,7 @@
 # DNS Quorum Filter, server edition — Linux package
 
 Not released yet: these packages come only from CI artifacts (T-305 batch 7a). Tested on
-Ubuntu Server 26.04 and Fedora Server 45 (T-309).
+Ubuntu Server 26.04 and Fedora Server 45, x86_64 (T-309).
 
 The package installs `/usr/bin/dnsqb-service` and the `dnsqb-service` systemd unit. It enables
 nothing, starts nothing, and leaves `resolv.conf`, systemd-resolved and the firewall alone; on a first

@@ -8,6 +8,7 @@
 # Changes the host (installs, starts, removes the package and its data):
 # never run it on a machine you keep.
 set -eu
+[ $# -eq 1 ] || { echo "usage: smoke-package.sh <package.deb|package.rpm>" >&2; exit 64; }
 case "$1" in
     /*) pkg=$1 ;;
     *) pkg=./$1 ;;
@@ -82,7 +83,7 @@ answer() {
 }
 
 command -v dig > /dev/null || {
-    if [ "$kind" = deb ]; then pkg_install bind9-dnsutils; else pkg_install bind-utils; fi
+    if [ "$kind" = deb ]; then apt-get update -q && pkg_install bind9-dnsutils; else pkg_install bind-utils; fi
 }
 
 step "install: nothing enabled or started"
@@ -194,7 +195,7 @@ if [ -n "$lan_ip" ]; then
 import socket, time
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 s.bind(('$lan_ip', 53))
-time.sleep(30)
+time.sleep(60)
 " &
     holder=$!
     sleep 1
@@ -221,7 +222,9 @@ cp "$config" "$good"
 echo 'no_such_setting = 1' >> "$config"
 "$cli" config check --data-dir "$data" > /dev/null 2>&1 && fail "config check accepted a broken file"
 for _ in 1 2 3 4 5 6; do systemctl start dnsqb-service 2> /dev/null || true; done
-wait_not_active "started with a broken file"
+# Not just "not active": with Restart=on-failure an auto-restart is still due until the start limit is
+# used up, and it would pick up the file restored below without reset-failed.
+wait_state failed
 # Written back in place: a file root creates there stays root's, and the service can't read it.
 cat "$good" > "$config"
 rm "$good"
@@ -229,6 +232,7 @@ rm "$good"
 systemctl reset-failed dnsqb-service
 systemctl start dnsqb-service
 wait_state active
+wait_ready
 
 step "an unreadable overrides.toml stops the start instead of dropping the blocklist"
 systemctl stop dnsqb-service
@@ -272,5 +276,5 @@ else
     rm -rf /var/lib/private/dns-quorum-filter /var/lib/dns-quorum-filter
 fi
 [ -e /var/lib/private/dns-quorum-filter ] && fail "purge left the data"
-[ -e /var/lib/dns-quorum-filter ] && fail "purge left the data link"
+{ [ -e /var/lib/dns-quorum-filter ] || [ -L /var/lib/dns-quorum-filter ]; } && fail "purge left the data link"
 echo "smoke: all passed"

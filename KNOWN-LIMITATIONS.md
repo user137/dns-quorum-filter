@@ -161,7 +161,7 @@ TASKS-DONE.md, never here.
   published. The session token lives in the tab's
   `sessionStorage`: a new tab or a closed browser means signing in again. The sign-in wait after 5 failures is global: any local account can keep it at 60 s
   (the socket, the Windows admin pipe and the setup link are outside it). Linux is
-  checked only in CI (no Linux VM yet, T-309). Consent can be given or withdrawn only while the service runs
+  checked in CI and on Ubuntu Server 26.04 and Fedora Server 45 VMs, x86_64 only (T-309; ARM64 only in CI). Consent can be given or withdrawn only while the service runs
   (`consent grant` against a stopped one exits 2). `selftest` (T-310) checks neither the firewall nor queries from
   other machines, names the holder of a taken port 53 only as advice (`ss`/`netstat`), takes the forwarder suffixes
   from the file rather than the running service, and its test queries stay in the query log (and the cache).
@@ -206,7 +206,7 @@ TASKS-DONE.md, never here.
   pipe audit line says only `(pipe)`, not which administrator. The scripts don't
   open the firewall for `[lan]`, and SCM recovery is 5 restarts 2 s apart, reset after 600 s without a failure:
   after that it stays stopped until started by hand.
-  The `.rpm` is installed in a Fedora container, never started under systemd there (live Fedora: T-309).
+  CI installs the `.rpm` in a Fedora container without systemd; it runs under systemd only on the T-309 VM.
 - **Bootstrap addresses are hard-coded (T-305 batch 3a)** — with the plain-DNS listener on, the
   baseline hosts are reached only at `PINNED_BASELINE`'s addresses (from the providers' docs,
   2026-11-28); a retired address is lost silently until `examples/bootstrap_probe` (release
