@@ -5,7 +5,10 @@
 # Build metadata ("+...") is refused: neither format orders it the way SemVer
 # does. Usage: pkg-version.sh <cargo-version>
 set -eu
-[ $# -eq 1 ] && [ -n "$1" ] || { echo "usage: pkg-version.sh <cargo-version>" >&2; exit 64; }
+if [ $# -ne 1 ] || [ -z "$1" ]; then
+    echo "usage: pkg-version.sh <cargo-version>" >&2
+    exit 64
+fi
 case "$1" in
     *[!0-9A-Za-z.-]*) echo "unsupported version: $1" >&2; exit 64 ;;
     [0-9]*) ;;

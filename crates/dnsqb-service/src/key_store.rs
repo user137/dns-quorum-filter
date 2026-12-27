@@ -23,13 +23,13 @@
 //! both see "no key" and race to store different ones.
 //!
 //! This is the crate's single boundary to the OS secret store — the only
-//! module that names [`keyring`]. `keyring` (`v1` feature) resolves per
-//! platform: Windows Credential Manager (DPAPI-backed) now, macOS Keychain /
-//! Linux Secret Service when T-71 ports the rest of the service — so the
-//! `unsafe` FFI stays entirely inside `windows-native-keyring-store`, and this
-//! crate's `#![forbid(unsafe_code)]` is untouched. macOS/Linux back ends are
-//! abstracted but **unverified** here (no build/test access — DECISIONS.md
-//! 2026-08-25); T-71 owns them.
+//! module that names [`keyring_core`]. The store is Windows Credential Manager
+//! (DPAPI-backed) through `windows-native-keyring-store`, installed once as
+//! `keyring_core`'s default ([`entry`]) — what the `keyring` crate's `v1` module
+//! did, without the macOS/Linux stores it also pulled in (T-313). The `unsafe`
+//! FFI stays entirely inside `windows-native-keyring-store`, and this crate's
+//! `#![forbid(unsafe_code)]` is untouched. macOS/Linux: T-71 adds their store
+//! here.
 //!
 //! **Entry names are derived from the app-data directory, not fixed constants.**
 //! A Credential Manager entry is per-Windows-user and machine-global — it does
@@ -45,12 +45,37 @@ use std::io::{self, Write};
 use std::path::Path;
 
 #[cfg(windows)]
-use keyring::Entry;
+use keyring_core::Entry;
 use zeroize::Zeroizing;
 
 /// The `keyring` "service" component, shared by every entry this crate creates.
 #[cfg(windows)]
 const KEY_STORE_SERVICE: &str = "dns-quorum-filter";
+
+/// Whether Credential Manager could be installed as `keyring_core`'s default
+/// store; set up on the first [`entry`] call.
+#[cfg(windows)]
+static STORE_READY: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| match windows_native_keyring_store::Store::new() {
+        Ok(store) => {
+            keyring_core::set_default_store(store);
+            true
+        }
+        Err(err) => {
+            tracing::warn!(error = %err, "Windows Credential Manager is unavailable");
+            false
+        }
+    });
+
+/// The Credential Manager entry `user` under [`KEY_STORE_SERVICE`]; every
+/// store call goes through here, so the store is always installed first.
+#[cfg(windows)]
+fn entry(user: &str) -> Result<Entry, keyring_core::Error> {
+    if !*STORE_READY {
+        return Err(keyring_core::Error::NoDefaultStore);
+    }
+    Entry::new(KEY_STORE_SERVICE, user)
+}
 
 /// T-305 batch 7b: the server edition on Windows keeps its secrets as Linux
 /// does (the TLS key a file in the data directory, the other keys only from
@@ -148,7 +173,7 @@ pub enum KeyStoreError {
     /// The OS credential store rejected the operation — backend unavailable,
     /// access denied, an ambiguous match.
     ///
-    /// The wrapped [`keyring::Error`]'s `Display` describes *store access*
+    /// The wrapped [`keyring_core::Error`]'s `Display` describes *store access*
     /// failures; it never carries a domain name or query string the way
     /// [`reqwest::Error`] does (CLAUDE.md's "no domain names in service logs"
     /// gotcha). Keeping the real payload is therefore both safe and genuinely
@@ -158,7 +183,7 @@ pub enum KeyStoreError {
     /// text that this type structurally cannot contain.
     #[cfg(windows)]
     #[error("OS credential store error: {0}")]
-    Backend(#[from] keyring::Error),
+    Backend(#[from] keyring_core::Error),
     /// No secret store for this edition here (T-305 batch 5; the server
     /// edition on Windows, batch 7b): a key can only be read from a systemd
     /// credential ([`load_secret`]), never stored.
@@ -480,7 +505,7 @@ pub(crate) fn store_secret(entry: &str, bytes: &[u8]) -> Result<(), KeyStoreErro
     if server_files() {
         return Err(KeyStoreError::Unavailable);
     }
-    Entry::new(KEY_STORE_SERVICE, entry)?.set_secret(bytes)?;
+    self::entry(entry)?.set_secret(bytes)?;
     Ok(())
 }
 
@@ -506,9 +531,9 @@ pub(crate) fn load_secret(entry: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Key
     if server_files() {
         return load_credential(entry);
     }
-    match Entry::new(KEY_STORE_SERVICE, entry)?.get_secret() {
+    match self::entry(entry)?.get_secret() {
         Ok(bytes) => Ok(Some(Zeroizing::new(bytes))),
-        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(keyring_core::Error::NoEntry) => Ok(None),
         Err(err) => Err(err.into()),
     }
 }
@@ -527,8 +552,8 @@ pub(crate) fn delete_secret(entry: &str) -> Result<(), KeyStoreError> {
     if server_files() {
         return delete_named_credential(entry);
     }
-    match Entry::new(KEY_STORE_SERVICE, entry)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+    match self::entry(entry)?.delete_credential() {
+        Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
         Err(err) => Err(err.into()),
     }
 }

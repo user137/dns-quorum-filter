@@ -198,7 +198,7 @@ dnsqb-service --supervised --data-dir /var/lib/dnsqb   # шлях лише аб�
    витрачає бюджет рестартів (див. `dnsqb-watcher`).
 1. Завантажує (або, при першому запуску, генерує і зберігає) self-signed TLS-лист-сертифікат —
    публічний `cert.pem` у `%LOCALAPPDATA%\dns-quorum-filter\`, приватний ключ у Windows
-   Credential Manager через крейт `keyring` (T-48/T-142/T-67; запис
+   Credential Manager через `keyring-core` (до T-313 — крейт `keyring`; T-48/T-142/T-67; запис
    `dns-quorum-filter`/`doh-tls-private-key:<sha1(теки)[..8]>`). Plaintext `key.pem` від
    pre-T-67-інсталяції одноразово переноситься у сховище й видаляється (занулюється перед
    unlink). Якщо `cert.pem` є, а ключа в сховищі нема — сертифікат перегенеровується
