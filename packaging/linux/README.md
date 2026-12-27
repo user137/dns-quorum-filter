@@ -1,7 +1,7 @@
 # DNS Quorum Filter, server edition — Linux package
 
 Releases built after T-313 carry the `.deb` and `.rpm` for x86_64 and aarch64, the bare static binary
-(`chmod +x` after downloading it), and one `SHA256SUMS` for every file; earlier ones have none. Tested on Ubuntu Server 26.04 and Fedora Server 45, x86_64 (T-309).
+(`chmod +x` after downloading it), and one `SHA256SUMS` for every file (earlier releases have no Linux files). Tested on Ubuntu Server 26.04 and Fedora Server 45, x86_64 (T-309).
 
 Check a download: `sha256sum -c SHA256SUMS --ignore-missing`, and where it came from (needs the GitHub CLI,
 signed in): `gh attestation verify <file> --repo user137/dns-quorum-filter --signer-workflow

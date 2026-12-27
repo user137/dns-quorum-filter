@@ -2,7 +2,7 @@
 
 These scripts install the server edition of `dnsqb-service` as a Windows service. Releases built after T-313
 carry `dns-quorum-filter-server-windows-x64.zip` (the signed
-server binary, these scripts and this file; test-signed like the desktop binaries, the release's `.cer` belongs
+server binary, these scripts and this file; signed the same way as the desktop binaries (test-signed unless the release says otherwise), the release's `.cer` belongs
 to the MSIX only). Check it against the release's `SHA256SUMS` (`Get-FileHash <file> -Algorithm SHA256`), unzip
 it, and run `Get-ChildItem | Unblock-File` in that folder: the download is marked as from the internet and the
 scripts would not run. Then `.\install-service.ps1 -BinaryPath .\dnsqb-service.exe`. The script does not check

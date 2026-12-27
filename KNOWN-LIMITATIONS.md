@@ -189,7 +189,7 @@ TASKS-DONE.md, never here.
   at boot does the same (T-309: Hyper-V's Default Switch gives a new lease each boot): `[lan]` needs a static
   address. On Fedora (SELinux enforcing) the service runs as `unconfined_service_t`: no policy module confines
   it, so "no AVC denials" (T-309) says little.
-  Windows Server (batch 7b): a release zip from T-313, test-signed like the desktop binaries, no MSI or winget, a
+  Windows Server (batch 7b): a release zip from T-313, signed the same way as the desktop binaries (test-signed without a production certificate), no MSI or winget, a
   PowerShell script installs it and does not check that the binary is the server edition (T-313). No persistence (query log, cache, personal zone) and no MaxMind: the
   keys would need Credential Manager, which this edition doesn't use. Logs go to
   `<data-dir>\logs\dnsqb-service.log` only, not the Event Log; a failed start exits without reporting a stop, so

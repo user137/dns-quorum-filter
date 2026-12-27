@@ -21,7 +21,9 @@ on:
 permissions:
   contents: read
 
-# Re-tagging the same version supersedes the earlier run. No rust-cache in this
+# Re-tagging the same version supersedes a run still in progress; never re-cut a
+# version that was published (the .deb/.rpm would carry new bytes under the same
+# version, and an installed host would not upgrade). No rust-cache in this
 # workflow: every build here must be a clean rebuild (reproducibility gate +
 # signing integrity).
 concurrency:
@@ -36,17 +38,26 @@ jobs:
     runs-on: windows-latest
     outputs:
       mode: ${{ steps.sign.outputs.mode }}
+      unsigned: ${{ steps.unsigned.outputs.hashes }}
+    # The shipped binaries are built exactly like repro-gate's path A (same
+    # directory, same RUSTFLAGS), and repro-gate compares its A with the hashes
+    # recorded here before signing: the reproducibility claim is about these files.
+    defaults:
+      run:
+        working-directory: build-a
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: build-a
+          persist-credentials: false
 
-      # Same reproducibility flags the `repro` job in ci.yml proved bit-identical
-      # (single checkout here, so only the workspace root + CARGO_HOME to remap).
       - name: Reproducible-build RUSTFLAGS
         shell: pwsh
         run: |
           $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
           $flags = @(
-            "--remap-path-prefix=$env:GITHUB_WORKSPACE=src"
+            "--remap-path-prefix=$env:GITHUB_WORKSPACE\build-a=src"
+            "--remap-path-prefix=$env:GITHUB_WORKSPACE\build-b=src"
             "--remap-path-prefix=$cargoHome=cargo"
             "-Clink-arg=/Brepro"
             "-Ctarget-feature=+crt-static"
@@ -60,6 +71,18 @@ jobs:
       # so it never replaces the desktop dnsqb-service.exe.
       - name: Build the server edition
         run: cargo build --release --locked -p dnsqb-service --features server --target-dir target/server
+
+      - name: Unsigned hashes
+        id: unsigned
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pairs = foreach ($n in 'release/dnsqb-service.exe', 'release/dnsqb-watcher.exe', 'release/dnsqb-tray.exe', 'server/release/dnsqb-service.exe') {
+            $h = (Get-FileHash "target/$n" -Algorithm SHA256).Hash
+            Write-Host "$n $h"
+            "$n=$h"
+          }
+          "hashes=$($pairs -join ';')" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
 
       # The binaries must not need the Visual C++ Redistributable: a clean Windows
       # has only the UCRT (api-ms-win-crt-*), so a VCRUNTIME140/MSVCP140 import
@@ -149,9 +172,17 @@ jobs:
           } else {
             # An ephemeral chain never verifies against a trusted root; report
             # the signature's presence without a process that always exits 1.
+            # A test build tolerates a timestamp-server failure, never a file
+            # left unsigned (the notes call every binary signed).
             foreach ($p in $paths) {
               $sig = Get-AuthenticodeSignature $p
               Write-Host ("  {0}: {1}" -f $p, $sig.Status)
+              if ($sig.Status -eq 'NotSigned') {
+                & $signtool sign /fd SHA256 /f $pfx /p $pw $p
+                $sig = Get-AuthenticodeSignature $p
+                Write-Host ("  {0} without a timestamp: {1}" -f $p, $sig.Status)
+                if ($sig.Status -eq 'NotSigned') { Write-Host "::error::$p is not signed"; $failed = $true }
+              }
             }
           }
 
@@ -188,16 +219,16 @@ jobs:
           name: release-binaries-${{ steps.sign.outputs.mode }}
           if-no-files-found: error
           path: |
-            target/release/dnsqb-service.exe
-            target/release/dnsqb-watcher.exe
-            target/release/dnsqb-tray.exe
+            build-a/target/release/dnsqb-service.exe
+            build-a/target/release/dnsqb-watcher.exe
+            build-a/target/release/dnsqb-tray.exe
 
       - name: Upload the Windows Server zip
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-server-windows
           if-no-files-found: error
-          path: dist-server/dns-quorum-filter-server-windows-x64.zip
+          path: build-a/dist-server/dns-quorum-filter-server-windows-x64.zip
 
   # T-156: packs the signed binaries + assets/icon/'s three MSIX logos into a
   # .msix via packaging/pack-msix.ps1, using the exact same signing model as
@@ -376,12 +407,15 @@ jobs:
     env:
       TARGET: ${{ matrix.arch }}-unknown-linux-musl
     steps:
+      # No token left in .git/config: the workspace is bind-mounted into a container.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: build-a
+          persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: build-b
+          persist-credentials: false
       # rust-toolchain.toml is inside build-a: there the target goes to the pinned toolchain.
       - name: musl toolchain
         working-directory: build-a
@@ -448,24 +482,27 @@ jobs:
           if-no-files-found: error
           path: build-a/out/*
 
-  # T-103: only on a `v*` tag. Checks the tag against the crate versions (T-315),
-  # then re-proves the cross-path bit-identical property
-  # of the Windows binaries for this exact tag (ci.yml's `repro` runs on branch
-  # pushes, not here). Before checksums-provenance, so nothing that fails it is
-  # ever attested.
+  # T-103: re-proves the cross-path bit-identical property of the Windows
+  # binaries for this commit, and that the files build-sign shipped are those
+  # binaries (their unsigned hashes). On a tag it first checks the tag against
+  # the crate versions (T-315). Runs on workflow_dispatch too, and before
+  # checksums-provenance, so nothing that fails it is ever attested.
   repro-gate:
-    if: startsWith(github.ref, 'refs/tags/')
+    needs: build-sign
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: build-a
+          persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: build-b
+          persist-credentials: false
       # T-315: every file of the release carries the crate version (MSIX, .deb, .rpm),
       # so a tag that names another version would publish mislabelled files.
       - name: The tag matches every crate version
+        if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         working-directory: build-a
         run: |
@@ -502,16 +539,21 @@ jobs:
           cargo build --release --locked -p dnsqb-service --features server --target-dir target/server
       - name: Reproducibility gate
         shell: pwsh
+        env:
+          SHIPPED: ${{ needs.build-sign.outputs.unsigned }}
         run: |
+          $shipped = @{}
+          foreach ($pair in $env:SHIPPED -split ';') { $k, $v = $pair -split '=', 2; $shipped[$k] = $v }
           $names = 'release/dnsqb-service.exe', 'release/dnsqb-watcher.exe', 'release/dnsqb-tray.exe', 'server/release/dnsqb-service.exe'
           $mismatch = $false
           foreach ($n in $names) {
             $a = (Get-FileHash "build-a/target/$n" -Algorithm SHA256).Hash
             $b = (Get-FileHash "build-b/target/$n" -Algorithm SHA256).Hash
-            if ($a -ne $b) { Write-Host "MISMATCH  $n`n  A: $a`n  B: $b"; $mismatch = $true }
+            $s = $shipped[$n]
+            if ($a -ne $b -or $a -ne $s) { Write-Host "MISMATCH  $n`n  A: $a`n  B: $b`n  shipped (unsigned): $s"; $mismatch = $true }
             else { Write-Host "OK  $n  $a" }
           }
-          if ($mismatch) { Write-Host "::error::unsigned build is not reproducible for this tag — not publishing"; exit 1 }
+          if ($mismatch) { Write-Host "::error::the unsigned build is not reproducible, or is not what build-sign shipped — not publishing"; exit 1 }
 
   # T-313: one SHA256SUMS over every release file, then a build provenance
   # attestation (Sigstore, public-good instance for a public repo) for each.
@@ -522,7 +564,7 @@ jobs:
     if: >-
       ${{ !cancelled() && needs.build-sign.result == 'success' && needs.msix.result == 'success'
       && needs.linux-packages.result == 'success'
-      && (needs.repro-gate.result == 'success' || needs.repro-gate.result == 'skipped') }}
+      && needs.repro-gate.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -570,7 +612,9 @@ jobs:
   # attested files — a maintainer reviews and clicks Publish.
   release:
     needs: [build-sign, checksums-provenance]
-    if: startsWith(github.ref, 'refs/tags/')
+    # A push of the tag only: a workflow_dispatch on a tag ref could carry an
+    # msix_version that is not the crate's.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: windows-latest
     permissions:
       contents: write
@@ -614,7 +658,7 @@ jobs:
 
           $sideloadLine
 
-          **Reproducible build:** the unsigned Windows binaries (desktop and server) and the Linux binaries are byte-identical when rebuilt from this tag's source in a different directory; CI re-proves this before the draft is created. The ``.deb``/``.rpm``/``.msix``/``.zip`` containers are not (they carry file times).
+          **Reproducible build:** CI builds the unsigned Windows binaries (desktop and server) twice in different directories on the same runner image and checks both against the shipped files before signing; the Linux binaries likewise (same runner image, same toolchain). The build flags are in ``.github/workflows/release.yml``; another image or compiler version may give other bytes. The ``.deb``/``.rpm``/``.msix``/``.zip`` containers are not (they carry file times).
 
           **Full removal:** the tray's "Повністю видалити" (or ``/admin/ui``'s danger-zone card) clears the trusted certificate and Credential Manager secrets -- MSIX has no uninstall-time code hook, so run it before removing the app in Windows Settings, not after.
           "@

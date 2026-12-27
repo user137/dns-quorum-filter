@@ -228,7 +228,9 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   publication** (a real cert can be supplied as the `CODESIGN_PFX` secret to sign strictly
   instead). The `v*`-tag release job re-proves reproducibility before it publishes a **draft**
   release; a human publishes it. T-313: the server edition is in the release too — the Windows Server binary
-  (`ci.yml` `repro` and the tag gate rebuild it twice) and the Linux musl binaries (built twice in two paths in
+  (`ci.yml` `repro` and `release.yml` `repro-gate` rebuild it twice; since the T-313 review `repro-gate` also
+  compares those builds with the hashes `build-sign` recorded before signing, so the claim covers the shipped
+  files) and the Linux musl binaries (built twice in two paths in
   `release.yml`, `--remap-path-prefix` + `-ffile-prefix-map`); the `.deb`/`.rpm`/`.msix`/`.zip` containers carry
   file times and are not reproducible. One `SHA256SUMS` covers every release file, and each file gets a GitHub
   build provenance attestation (`actions/attest`, Sigstore; SLSA Build L2 — a GitHub-hosted runner, not an
