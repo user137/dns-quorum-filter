@@ -9229,6 +9229,32 @@ TASKS.md); переклади 35 локалей — машинні, без на�
   (дві копії одного exe): `0.0.0.0:0` — без запиту, `0.0.0.0:31337` — запит. Виправлено на порт від ОС (`a2d2a83`;
   Windows і Linux рандомізують ефемерний порт — RFC 5452 §9.2). Повторно на release.yml 51461488461 (`032b2cc`): ті самі
   A/SRV/PTR через DoH (35–242 мс), запиту немає, нових правил «Query User» немає. Тестові правила-блоки з досліду видалено.
+- [x] T-313, перша частина — серверна редакція в релізі (2026-12-27, гілка `t305-port53`, `0584f1e`, `d6b28f4`,
+  `40d5d00`). `release.yml`: `linux-packages` (x86_64/aarch64: musl двічі в двох теках — гейт відтворюваності,
+  один `RUSTFLAGS` з remap + `CFLAGS -ffile-prefix-map`; `.deb`/`.rpm`; смоук релізного `.deb`), у `build-sign` —
+  серверний exe (dumpbin, підпис тим самим кроком, `smoke-service.ps1` на підписаному, zip), `checksums-provenance`
+  (один `SHA256SUMS` на всі файли замість старого на 3 `.exe`; `actions/attest` v4.2.2 — обгортка
+  `attest-build-provenance` сама радить його для нового коду; права `id-token`/`attestations` лише тут; працює й на
+  dispatch), `repro-gate` винесено з `release` (+ серверний exe) і стоїть перед атестацією; `ci.yml` `repro` теж
+  збирає серверний exe. `pkg-version.sh` — `1.0.0-rc.1` → `1.0.0~rc.1` (rpm і dpkg сортують нижче релізу), імена
+  файлів — з cargo-версією (GitHub перейменовує `~` в ассетах); збірку rpm винесено в `build-rpm.sh` (спільна для CI й
+  релізу, там же перевірка `rpm.vercmp`). Без `%{?dist}` (один статичний бінарник на всі rpm-дистрибутиви).
+  Рев'ю плану (opus): aarch64 static-pie на Rust 1.98 неможливий (у специфікації цілі його немає до 1.102) — знято,
+  лишається в KNOWN-LIMITATIONS; `rustup target add` у теці з `rust-toolchain.toml`; `RUSTFLAGS` витісняє цільові
+  змінні; явні патерни артефактів (не `wack-report`); Mark-of-the-Web на zip → `Unblock-File`. CI на `0584f1e`
+  виявив: SC2015 у `pkg-version.sh` (shellcheck ARM-раннера) і RUSTSEC-2026-0724 (`zbus` 5.19.0, лише в lockfile через
+  фічу `v1` крейту `keyring`) → рішення користувача: `keyring-core` + `windows-native-keyring-store` напряму
+  (`d6b28f4`, DECISIONS 2026-12-27; назви записів ті самі — звірено з `keyring-4.2.0/src/v1.rs`; з lockfile пішло 45
+  пакетів, у повідомленні коміту помилково 31). Closing reviewer: дефектів коду немає; виправлено застарілі речення
+  про `keyring` (TASKS Фаза 6, SPEC, RUST-GOTCHAS, CONFIGURATION, `cert.rs`), README у складі релізу без «not
+  released yet», команда атестації на сайті — з `--signer-workflow`/`--source-ref` (`40d5d00`). Перевірено: CI
+  52167588604 і CodeQL на `40d5d00` зелені, 0 алертів; `release.yml` dispatch 52167617967 (`repro-gate`/`release`
+  пропущені, як задумано) — `release-assets` sha256:cbb07a09…791f3b, 14 файлів, `sha256sum -c` 13/13, `gh attestation
+  verify --signer-workflow … --source-ref refs/heads/t305-port53` 14/14; на прогоні 52161766761 (`0584f1e`) ще:
+  чужий `source-ref` і змінений файл не проходять, x86_64 static-pie, zip = exe + 2 скрипти + README, Linux-гейт A = B
+  на обох архітектурах, релізний `.deb` на чистій Ubuntu 26.04 (VM — одна, через `vm-use.ps1`) → `selftest` 0. Не
+  перевірено: справжній тег (`repro-gate` і чернетка — лише читанням), підписаний серверний exe на справжньому
+  Windows Server, `.rpm` з релізу на Fedora (той самий spec, що T-309). Лишок T-313 і T-315 — TASKS.
 - [x] T-309 — Linux VM смоук (2026-12-27, гілка `t305-port53`, пакети з CI-прогону 51995535534 на `270e8e6`,
   артефакт `dnsqb-service-x86_64-unknown-linux-musl` sha256:4a35ef1b…). Дві VM у Hyper-V (Gen2, Secure Boot «Microsoft
   UEFI CA», Default Switch): Ubuntu Server 26.04 з офіційного хмарного образу (підпис ключем D2EB…7C81 з keyserver і
