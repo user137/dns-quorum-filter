@@ -7179,9 +7179,9 @@ pub(crate) mod tests {
     // reverse) fails here. Full literal, no `..`: a new field must be added.
     #[test]
     fn live_resolver_config_matches_a_fully_non_default_file_after_reset() {
-        let Ok(dir) = tempfile::tempdir() else {
-            panic!("must be able to create a temp dir");
-        };
+        // `persist_query_log: true` makes the reset mint a persistence key in
+        // the OS store for this dir (T-311); StoreTestDir removes it again.
+        let dir = crate::key_store::StoreTestDir::new();
         let path = dir.path().join("resolver_config.toml");
         let Ok(cache) = non_default_cache_config_update().into_config() else {
             panic!("fixture cache config must be valid");
