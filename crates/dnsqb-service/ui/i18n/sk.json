@@ -49,6 +49,7 @@
   "error.generic": "Chyba: {message}",
   "error.serviceUnreachable": "Služba filtra neodpovedala. Skontrolujte ikonu v systémovej lište a skúste to znova.",
   "error.serviceUnreachable.server": "Služba filtra neodpovedala. Skontrolujte ju na serveri a skúste to znova.",
+  "error.serviceFailed": "Služba filtra odpovedala chybou. Skúste to o chvíľu znova.",
   "error.reason.MALFORMED_BODY": "požiadavka má chybný formát",
   "error.reason.VALUE_TOO_LARGE": "„{field}“ nesmie prekročiť {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "min. TTL nesmie prekročiť max. TTL",

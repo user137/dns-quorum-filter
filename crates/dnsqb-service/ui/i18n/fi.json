@@ -49,6 +49,7 @@
   "error.generic": "Virhe: {message}",
   "error.serviceUnreachable": "Suodatinpalvelu ei vastannut. Tarkista ilmaisinalueen kuvake ja yritä uudelleen.",
   "error.serviceUnreachable.server": "Suodatinpalvelu ei vastannut. Tarkista se palvelimelta ja yritä uudelleen.",
+  "error.serviceFailed": "Suodatinpalvelu vastasi virheellä. Yritä hetken kuluttua uudelleen.",
   "error.reason.MALFORMED_BODY": "pyyntö oli väärin muotoiltu",
   "error.reason.VALUE_TOO_LARGE": "”{field}” saa olla enintään {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "vähimmäis-TTL ei voi olla suurempi kuin enimmäis-TTL",

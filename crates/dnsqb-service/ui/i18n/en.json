@@ -49,6 +49,7 @@
   "error.generic": "Error: {message}",
   "error.serviceUnreachable": "The filter service didn't respond. Check the tray icon, then try again.",
   "error.serviceUnreachable.server": "The filter service didn't respond. Check it on the server, then try again.",
+  "error.serviceFailed": "The filter service answered with an error. Try again in a moment.",
   "error.reason.MALFORMED_BODY": "the request was malformed",
   "error.reason.VALUE_TOO_LARGE": "\"{field}\" must not exceed {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "min TTL cannot exceed max TTL",

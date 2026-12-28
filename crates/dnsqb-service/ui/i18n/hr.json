@@ -49,6 +49,7 @@
   "error.generic": "Pogreška: {message}",
   "error.serviceUnreachable": "Usluga filtra nije odgovorila. Provjerite ikonu u traci, a zatim pokušajte ponovno.",
   "error.serviceUnreachable.server": "Usluga filtra nije odgovorila. Provjerite je na poslužitelju, a zatim pokušajte ponovno.",
+  "error.serviceFailed": "Usluga filtra odgovorila je pogreškom. Pokušajte ponovno za trenutak.",
   "error.reason.MALFORMED_BODY": "zahtjev je neispravnog oblika",
   "error.reason.VALUE_TOO_LARGE": "„{field}” ne smije premašiti {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "min. TTL ne smije premašiti maks. TTL",

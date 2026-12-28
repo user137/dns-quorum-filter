@@ -147,9 +147,10 @@ function errorMessage(err) {
 // No body (an older service), a non-JSON one, an unknown reason or an unloaded
 // dictionary all keep the bare status this page showed before. Never throws.
 async function responseError(response) {
-  // UX-4: a 5xx says what to do, not "HTTP 500".
+  // UX-4: a 5xx says what to do, not "HTTP 500" - and that the service did
+  // answer (T-298): "didn't respond" is for a request that never got there.
   const fallback = new Error(
-    response.status >= 500 ? tEdition("error.serviceUnreachable") : `HTTP ${response.status}`,
+    response.status >= 500 ? t("error.serviceFailed") : `HTTP ${response.status}`,
   );
   let body;
   try {
@@ -1395,6 +1396,14 @@ function renderStartupTask(view) {
 // is being read from the top then anyway).
 const heroAnnounce = document.getElementById("hero-announce");
 let lastHeroAnnounceKey = null;
+// T-298: a failure that only rewrote a button's label went unheard by a
+// screen reader; the hero's status node says it too.
+function announceStatus(text) {
+  if (heroAnnounce) {
+    heroAnnounce.textContent = text;
+  }
+}
+
 function announceHeroChange(state) {
   const key = `${state.cls}|${state.state}`;
   if (heroAnnounce && lastHeroAnnounceKey !== null && key !== lastHeroAnnounceKey) {
@@ -1645,9 +1654,7 @@ async function grantConsentFromHero(button) {
   } catch (_err) {
     button.disabled = false;
     button.textContent = t("hero.grantConsentFailedLabel");
-    if (heroAnnounce) {
-      heroAnnounce.textContent = t("hero.grantConsentFailedLabel");
-    }
+    announceStatus(t("hero.grantConsentFailedLabel"));
   }
 }
 
@@ -1674,6 +1681,7 @@ async function installCertFromHero(button) {
     // Kept until the next attempt (UX-2): a 4 s flash was gone before a
     // screen reader or a slow reader got to it; a click retries.
     button.textContent = t("hero.installFailedLabel");
+    announceStatus(t("hero.installFailedLabel"));
   }
 }
 
@@ -4120,6 +4128,7 @@ function logItem(row) {
         btn.textContent = t("error.generic", {
           message: errorMessage(err),
         });
+        announceStatus(btn.textContent);
       }
     });
     actions.appendChild(btn);

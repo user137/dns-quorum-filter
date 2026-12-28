@@ -49,6 +49,7 @@
   "error.generic": "Errore: {message}",
   "error.serviceUnreachable": "Il servizio di filtro non ha risposto. Controlla l'icona nella barra delle applicazioni, poi riprova.",
   "error.serviceUnreachable.server": "Il servizio di filtro non ha risposto. Controllalo sul server, poi riprova.",
+  "error.serviceFailed": "Il servizio di filtro ha risposto con un errore. Riprova tra un momento.",
   "error.reason.MALFORMED_BODY": "la richiesta non è valida",
   "error.reason.VALUE_TOO_LARGE": "«{field}» non deve superare {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "il TTL min non può superare il TTL max",

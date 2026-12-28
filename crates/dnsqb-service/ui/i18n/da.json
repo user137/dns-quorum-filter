@@ -49,6 +49,7 @@
   "error.generic": "Fejl: {message}",
   "error.serviceUnreachable": "Filtertjenesten svarede ikke. Tjek bakkeikonet, og prøv igen.",
   "error.serviceUnreachable.server": "Filtertjenesten svarede ikke. Tjek den på serveren, og prøv igen.",
+  "error.serviceFailed": "Filtertjenesten svarede med en fejl. Prøv igen om lidt.",
   "error.reason.MALFORMED_BODY": "anmodningen var forkert formateret",
   "error.reason.VALUE_TOO_LARGE": "\"{field}\" må ikke overstige {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "min. TTL kan ikke overstige maks. TTL",

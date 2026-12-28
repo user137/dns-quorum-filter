@@ -49,6 +49,7 @@
   "error.generic": "Fel: {message}",
   "error.serviceUnreachable": "Filtertjänsten svarade inte. Kontrollera fältikonen och försök igen.",
   "error.serviceUnreachable.server": "Filtertjänsten svarade inte. Kontrollera den på servern och försök igen.",
+  "error.serviceFailed": "Filtertjänsten svarade med ett fel. Försök igen om en stund.",
   "error.reason.MALFORMED_BODY": "begäran var felformaterad",
   "error.reason.VALUE_TOO_LARGE": "”{field}” får inte överstiga {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "min. TTL får inte överstiga max. TTL",

@@ -49,6 +49,7 @@
   "error.generic": "エラー: {message}",
   "error.serviceUnreachable": "フィルターサービスが応答しませんでした。トレイアイコンを確認してから、もう一度お試しください。",
   "error.serviceUnreachable.server": "フィルターサービスが応答しませんでした。サーバーで確認してから、もう一度お試しください。",
+  "error.serviceFailed": "フィルターサービスがエラーを返しました。少し待ってからもう一度お試しください。",
   "error.reason.MALFORMED_BODY": "リクエストの形式が正しくありません",
   "error.reason.VALUE_TOO_LARGE": "「{field}」は {max} 以下にしてください",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "最小TTLは最大TTLを超えられません",

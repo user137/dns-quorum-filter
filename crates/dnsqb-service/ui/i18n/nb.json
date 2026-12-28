@@ -49,6 +49,7 @@
   "error.generic": "Feil: {message}",
   "error.serviceUnreachable": "Filtertjenesten svarte ikke. Sjekk systemstatusfeltikonet, og prøv igjen.",
   "error.serviceUnreachable.server": "Filtertjenesten svarte ikke. Sjekk den på serveren, og prøv igjen.",
+  "error.serviceFailed": "Filtertjenesten svarte med en feil. Prøv igjen om litt.",
   "error.reason.MALFORMED_BODY": "forespørselen var feilformatert",
   "error.reason.VALUE_TOO_LARGE": "«{field}» kan ikke overstige {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "min. TTL kan ikke overstige maks. TTL",

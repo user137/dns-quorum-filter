@@ -49,6 +49,7 @@
   "error.generic": "Kesalahan: {message}",
   "error.serviceUnreachable": "Layanan filter tidak merespons. Periksa ikon baki, lalu coba lagi.",
   "error.serviceUnreachable.server": "Layanan filter tidak merespons. Periksa di server, lalu coba lagi.",
+  "error.serviceFailed": "Layanan filter menjawab dengan galat. Coba lagi sebentar lagi.",
   "error.reason.MALFORMED_BODY": "format permintaan salah",
   "error.reason.VALUE_TOO_LARGE": "\"{field}\" tidak boleh melebihi {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "TTL min. tidak boleh melebihi TTL maks.",

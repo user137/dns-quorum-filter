@@ -49,6 +49,7 @@
   "error.generic": "Σφάλμα: {message}",
   "error.serviceUnreachable": "Η υπηρεσία φιλτραρίσματος δεν απάντησε. Ελέγξτε το εικονίδιο στο tray και δοκιμάστε ξανά.",
   "error.serviceUnreachable.server": "Η υπηρεσία φιλτραρίσματος δεν απάντησε. Ελέγξτε την στον διακομιστή και δοκιμάστε ξανά.",
+  "error.serviceFailed": "Η υπηρεσία φίλτρου απάντησε με σφάλμα. Δοκιμάστε ξανά σε λίγο.",
   "error.reason.MALFORMED_BODY": "το αίτημα έχει λανθασμένη μορφή",
   "error.reason.VALUE_TOO_LARGE": "το «{field}» δεν πρέπει να υπερβαίνει το {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "το ελάχ. TTL δεν μπορεί να υπερβαίνει το μέγ. TTL",

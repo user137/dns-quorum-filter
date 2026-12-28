@@ -49,6 +49,7 @@
   "error.generic": "ข้อผิดพลาด: {message}",
   "error.serviceUnreachable": "บริการตัวกรองไม่ตอบสนอง ตรวจสอบไอคอนถาดระบบ แล้วลองอีกครั้ง",
   "error.serviceUnreachable.server": "บริการตัวกรองไม่ตอบสนอง ตรวจสอบบนเซิร์ฟเวอร์ แล้วลองอีกครั้ง",
+  "error.serviceFailed": "บริการตัวกรองตอบกลับพร้อมข้อผิดพลาด ลองอีกครั้งในอีกสักครู่",
   "error.reason.MALFORMED_BODY": "รูปแบบคำขอไม่ถูกต้อง",
   "error.reason.VALUE_TOO_LARGE": "\"{field}\" ต้องไม่เกิน {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "TTL ต่ำสุดต้องไม่เกิน TTL สูงสุด",

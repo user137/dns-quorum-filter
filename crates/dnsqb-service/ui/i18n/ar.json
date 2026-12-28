@@ -49,6 +49,7 @@
   "error.generic": "خطأ: {message}",
   "error.serviceUnreachable": "لم تستجب خدمة التصفية. تحقق من أيقونة درج النظام، ثم حاول مرة أخرى.",
   "error.serviceUnreachable.server": "لم تستجب خدمة التصفية. تحقق منها على الخادم، ثم حاول مرة أخرى.",
+  "error.serviceFailed": "ردّت خدمة التصفية بخطأ. حاول مرة أخرى بعد قليل.",
   "error.reason.MALFORMED_BODY": "تنسيق الطلب غير صحيح",
   "error.reason.VALUE_TOO_LARGE": "يجب ألا يتجاوز \"{field}\" القيمة {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "لا يمكن أن يتجاوز الحد الأدنى لـ TTL الحد الأقصى",

@@ -49,6 +49,7 @@
   "error.generic": "Napaka: {message}",
   "error.serviceUnreachable": "Storitev filtra se ni odzvala. Preverite ikono v sistemski vrstici in poskusite znova.",
   "error.serviceUnreachable.server": "Storitev filtra se ni odzvala. Preverite jo na strežniku in poskusite znova.",
+  "error.serviceFailed": "Storitev filtra je odgovorila z napako. Poskusite znova čez trenutek.",
   "error.reason.MALFORMED_BODY": "zahteva je napačne oblike",
   "error.reason.VALUE_TOO_LARGE": "»{field}« ne sme preseči {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "najm. TTL ne sme preseči najv. TTL",

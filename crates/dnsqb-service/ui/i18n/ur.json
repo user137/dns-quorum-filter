@@ -49,6 +49,7 @@
   "error.generic": "خرابی: {message}",
   "error.serviceUnreachable": "فلٹر سروس نے جواب نہیں دیا۔ ٹرے آئیکن چیک کریں، پھر دوبارہ کوشش کریں۔",
   "error.serviceUnreachable.server": "فلٹر سروس نے جواب نہیں دیا۔ سرور پر اسے چیک کریں، پھر دوبارہ کوشش کریں۔",
+  "error.serviceFailed": "فلٹر سروس نے خرابی کے ساتھ جواب دیا۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔",
   "error.reason.MALFORMED_BODY": "درخواست کی شکل درست نہیں",
   "error.reason.VALUE_TOO_LARGE": "\"{field}\" کی حد {max} سے زیادہ نہیں ہو سکتی",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "کم از کم TTL زیادہ سے زیادہ TTL سے تجاوز نہیں کر سکتا",

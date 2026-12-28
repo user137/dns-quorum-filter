@@ -49,6 +49,7 @@
   "error.generic": "Viga: {message}",
   "error.serviceUnreachable": "Filtriteenus ei vastanud. Kontrollige salve ikooni ja proovige uuesti.",
   "error.serviceUnreachable.server": "Filtriteenus ei vastanud. Kontrollige seda serveris ja proovige uuesti.",
+  "error.serviceFailed": "Filtriteenus vastas veaga. Proovige mõne aja pärast uuesti.",
   "error.reason.MALFORMED_BODY": "päring oli vales vormingus",
   "error.reason.VALUE_TOO_LARGE": "„{field}” ei tohi ületada {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "min TTL ei tohi ületada maks TTL-i",

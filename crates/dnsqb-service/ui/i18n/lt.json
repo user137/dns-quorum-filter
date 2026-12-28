@@ -49,6 +49,7 @@
   "error.generic": "Klaida: {message}",
   "error.serviceUnreachable": "Filtro tarnyba neatsakė. Patikrinkite dėklo piktogramą ir bandykite dar kartą.",
   "error.serviceUnreachable.server": "Filtro tarnyba neatsakė. Patikrinkite ją serveryje ir bandykite dar kartą.",
+  "error.serviceFailed": "Filtro tarnyba atsakė klaida. Po akimirkos bandykite dar kartą.",
   "error.reason.MALFORMED_BODY": "užklausos formatas netinkamas",
   "error.reason.VALUE_TOO_LARGE": "„{field}“ negali viršyti {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "min. TTL negali viršyti maks. TTL",

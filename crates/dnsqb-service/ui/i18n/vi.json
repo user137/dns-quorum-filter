@@ -49,6 +49,7 @@
   "error.generic": "Lỗi: {message}",
   "error.serviceUnreachable": "Dịch vụ lọc không phản hồi. Hãy kiểm tra biểu tượng khay hệ thống, rồi thử lại.",
   "error.serviceUnreachable.server": "Dịch vụ lọc không phản hồi. Hãy kiểm tra trên máy chủ, rồi thử lại.",
+  "error.serviceFailed": "Dịch vụ bộ lọc đã trả lời bằng một lỗi. Hãy thử lại sau giây lát.",
   "error.reason.MALFORMED_BODY": "yêu cầu sai định dạng",
   "error.reason.VALUE_TOO_LARGE": "\"{field}\" không được vượt quá {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "TTL tối thiểu không được vượt quá TTL tối đa",

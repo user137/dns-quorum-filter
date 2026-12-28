@@ -49,6 +49,7 @@
   "error.generic": "Erro: {message}",
   "error.serviceUnreachable": "O serviço de filtro não respondeu. Verifique o ícone na bandeja e tente novamente.",
   "error.serviceUnreachable.server": "O serviço de filtro não respondeu. Verifique-o no servidor e tente novamente.",
+  "error.serviceFailed": "O serviço de filtragem respondeu com um erro. Tente novamente daqui a pouco.",
   "error.reason.MALFORMED_BODY": "a solicitação está malformada",
   "error.reason.VALUE_TOO_LARGE": "\"{field}\" não deve exceder {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "o TTL mín. não pode exceder o TTL máx.",

@@ -49,6 +49,7 @@
   "error.generic": "Грешка: {message}",
   "error.serviceUnreachable": "Услугата за филтриране не отговори. Проверете иконата в системния трей и опитайте отново.",
   "error.serviceUnreachable.server": "Услугата за филтриране не отговори. Проверете я на сървъра и опитайте отново.",
+  "error.serviceFailed": "Услугата за филтриране отговори с грешка. Опитайте отново след малко.",
   "error.reason.MALFORMED_BODY": "заявката е в неправилен формат",
   "error.reason.VALUE_TOO_LARGE": "„{field}“ не трябва да надвишава {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "мин. TTL не може да надвишава макс. TTL",

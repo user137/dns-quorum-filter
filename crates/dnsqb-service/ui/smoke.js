@@ -705,9 +705,9 @@ for (const [fn, data] of xssCalls) {
   guard("failed category flip: toggles gone", created.some((r) => r.props.name === "category-ADS_TRACKERS"));
   guard("failed category flip: no localized message", shown(run(`t("filterControls.categoryFlipFailedTemplate", { message: t("error.serviceUnreachable") })`)));
   guard("failed category flip: raw browser network text shown", !shown("Failed to fetch"));
-  // Error path: provider toggle / preset add answered 500 (UX-4: shown as
-  // "the service didn't respond", not "HTTP 500").
-  const svc = run(`t("error.serviceUnreachable")`);
+  // Error path: provider toggle / preset add answered 500 (UX-4: a sentence,
+  // not "HTTP 500"; T-298: "answered with an error", not "didn't respond").
+  const svc = run(`t("error.serviceFailed")`);
   ctx.svc = svc;
   ctx.fetch = routeFetch({ "/admin/providers/set-enabled": failWith(500), "/admin/providers/add": failWith(500) });
   assigned.length = 0; created.length = 0;
@@ -717,10 +717,18 @@ for (const [fn, data] of xssCalls) {
   guard("failed provider toggle: no localized message", shown(run(`t("providers.changeFailedTemplate", { message: svc })`)));
   await run(`providerAction(() => addProvider({ id: "y" }), "providers.addFailedTemplate")`);
   guard("failed preset add: no localized message", shown(run(`t("providers.addFailedTemplate", { message: svc })`)));
+  // T-298: a failed hero action is announced, not only written into its button.
+  ctx.fetch = routeFetch({ "/admin/install-cert": failWith(500) });
+  assigned.length = 0;
+  await run(`installCertFromHero(document.createElement("button"))`);
+  {
+    const failed = run(`t("hero.installFailedLabel")`);
+    guard("failed cert install not announced", assigned.filter(([, v]) => v === failed).length >= 2);
+  }
   // Boundary: a 5xx bumps the topic, so a background re-render follows - the messages survive it.
   assigned.length = 0;
   run(`renderProviders(${JSON.stringify(providersData)})`);
-  guard("background providers render dropped the action errors", shown(run(`t("providers.addFailedTemplate", { message: svc })`)) && shown(run(`t("filterControls.categoryFlipFailedTemplate", { message: svc })`)));
+  guard("background providers render dropped the action errors", shown(run(`t("providers.addFailedTemplate", { message: svc })`)) && shown(run(`t("filterControls.categoryFlipFailedTemplate", { message: t("error.serviceUnreachable") })`)));
   // Misuse: a locale switch re-translates a message already on screen.
   run(`DICT = __dict; CURRENT_LOCALE = "uk"`, Object.assign(ctx, { __dict: dicts.uk }));
   assigned.length = 0;

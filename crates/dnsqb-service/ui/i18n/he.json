@@ -49,6 +49,7 @@
   "error.generic": "שגיאה: {message}",
   "error.serviceUnreachable": "שירות הסינון לא הגיב. בדקו את סמל מגש המערכת ונסו שוב.",
   "error.serviceUnreachable.server": "שירות הסינון לא הגיב. בדקו אותו בשרת ונסו שוב.",
+  "error.serviceFailed": "שירות הסינון השיב בשגיאה. נסו שוב בעוד רגע.",
   "error.reason.MALFORMED_BODY": "הבקשה בפורמט שגוי",
   "error.reason.VALUE_TOO_LARGE": "\"{field}\" לא יכול לעלות על {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "ה-TTL המינימלי לא יכול לעלות על המקסימלי",

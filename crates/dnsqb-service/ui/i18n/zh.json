@@ -49,6 +49,7 @@
   "error.generic": "错误：{message}",
   "error.serviceUnreachable": "过滤服务未响应。请检查托盘图标，然后重试。",
   "error.serviceUnreachable.server": "过滤服务未响应。请在服务器上检查，然后重试。",
+  "error.serviceFailed": "过滤服务返回了错误。请稍后重试。",
   "error.reason.MALFORMED_BODY": "请求格式错误",
   "error.reason.VALUE_TOO_LARGE": "“{field}”不得超过 {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "最小 TTL 不能超过最大 TTL",

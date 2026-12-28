@@ -49,6 +49,7 @@
   "error.generic": "Hitilafu: {message}",
   "error.serviceUnreachable": "Huduma ya kichujio haikujibu. Angalia aikoni ya tray, kisha ujaribu tena.",
   "error.serviceUnreachable.server": "Huduma ya kichujio haikujibu. Iangalie kwenye seva, kisha ujaribu tena.",
+  "error.serviceFailed": "Huduma ya kichujio ilijibu kwa hitilafu. Jaribu tena baada ya muda mfupi.",
   "error.reason.MALFORMED_BODY": "ombi lina muundo usio sahihi",
   "error.reason.VALUE_TOO_LARGE": "\"{field}\" isizidi {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "TTL ya chini haiwezi kuzidi TTL ya juu",

@@ -49,6 +49,7 @@
   "error.generic": "Erreur : {message}",
   "error.serviceUnreachable": "Le service de filtrage n'a pas répondu. Vérifiez l'icône de la zone de notification, puis réessayez.",
   "error.serviceUnreachable.server": "Le service de filtrage n'a pas répondu. Vérifiez-le sur le serveur, puis réessayez.",
+  "error.serviceFailed": "Le service de filtrage a répondu par une erreur. Réessayez dans un instant.",
   "error.reason.MALFORMED_BODY": "la requête est mal formée",
   "error.reason.VALUE_TOO_LARGE": "« {field} » ne doit pas dépasser {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "le TTL min ne peut pas dépasser le TTL max",

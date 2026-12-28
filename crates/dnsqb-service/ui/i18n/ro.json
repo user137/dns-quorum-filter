@@ -49,6 +49,7 @@
   "error.generic": "Eroare: {message}",
   "error.serviceUnreachable": "Serviciul de filtrare nu a răspuns. Verificați pictograma din bara de sistem, apoi încercați din nou.",
   "error.serviceUnreachable.server": "Serviciul de filtrare nu a răspuns. Verificați-l pe server, apoi încercați din nou.",
+  "error.serviceFailed": "Serviciul de filtrare a răspuns cu o eroare. Încercați din nou peste câteva momente.",
   "error.reason.MALFORMED_BODY": "cererea este malformată",
   "error.reason.VALUE_TOO_LARGE": "„{field}” nu trebuie să depășească {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "TTL-ul min. nu poate depăși TTL-ul max.",

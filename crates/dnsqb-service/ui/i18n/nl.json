@@ -49,6 +49,7 @@
   "error.generic": "Fout: {message}",
   "error.serviceUnreachable": "De filterservice reageerde niet. Controleer het systeemvakpictogram en probeer het opnieuw.",
   "error.serviceUnreachable.server": "De filterservice reageerde niet. Controleer hem op de server en probeer het opnieuw.",
+  "error.serviceFailed": "De filterdienst antwoordde met een fout. Probeer het zo meteen opnieuw.",
   "error.reason.MALFORMED_BODY": "het verzoek is onjuist opgemaakt",
   "error.reason.VALUE_TOO_LARGE": "'{field}' mag niet hoger zijn dan {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "min. TTL mag max. TTL niet overschrijden",

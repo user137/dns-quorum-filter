@@ -49,6 +49,7 @@
   "error.generic": "त्रुटि: {message}",
   "error.serviceUnreachable": "फ़िल्टर सेवा ने जवाब नहीं दिया। ट्रे आइकन जाँचें, फिर दोबारा कोशिश करें।",
   "error.serviceUnreachable.server": "फ़िल्टर सेवा ने जवाब नहीं दिया। सर्वर पर इसे जाँचें, फिर दोबारा कोशिश करें।",
+  "error.serviceFailed": "फ़िल्टर सेवा ने त्रुटि के साथ उत्तर दिया। थोड़ी देर में फिर से कोशिश करें।",
   "error.reason.MALFORMED_BODY": "अनुरोध का प्रारूप गलत है",
   "error.reason.VALUE_TOO_LARGE": "\"{field}\" {max} से अधिक नहीं हो सकता",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "न्यूनतम TTL अधिकतम TTL से अधिक नहीं हो सकता",

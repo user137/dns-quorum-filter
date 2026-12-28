@@ -49,6 +49,7 @@
   "error.generic": "Hata: {message}",
   "error.serviceUnreachable": "Filtre hizmeti yanıt vermedi. Tepsi simgesini kontrol edip tekrar deneyin.",
   "error.serviceUnreachable.server": "Filtre hizmeti yanıt vermedi. Sunucuda kontrol edip tekrar deneyin.",
+  "error.serviceFailed": "Filtre hizmeti bir hatayla yanıt verdi. Birazdan yeniden deneyin.",
   "error.reason.MALFORMED_BODY": "istek hatalı biçimlendirilmiş",
   "error.reason.VALUE_TOO_LARGE": "\"{field}\" en fazla {max} olabilir",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "min. TTL, maks. TTL'yi aşamaz",

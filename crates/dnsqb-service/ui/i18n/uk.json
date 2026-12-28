@@ -49,6 +49,7 @@
   "error.generic": "Помилка: {message}",
   "error.serviceUnreachable": "Служба фільтра не відповіла. Перевірте значок у треї й спробуйте ще раз.",
   "error.serviceUnreachable.server": "Служба фільтра не відповіла. Перевірте її на сервері й спробуйте ще раз.",
+  "error.serviceFailed": "Служба фільтра відповіла помилкою. Спробуйте ще раз за хвилину.",
   "error.reason.MALFORMED_BODY": "запит пошкоджений або має неправильний формат",
   "error.reason.VALUE_TOO_LARGE": "«{field}» — не більше {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "мін. TTL не може перевищувати макс. TTL",

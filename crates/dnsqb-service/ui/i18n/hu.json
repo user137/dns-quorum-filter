@@ -49,6 +49,7 @@
   "error.generic": "Hiba: {message}",
   "error.serviceUnreachable": "A szűrőszolgáltatás nem válaszolt. Ellenőrizze a tálcaikont, majd próbálja újra.",
   "error.serviceUnreachable.server": "A szűrőszolgáltatás nem válaszolt. Ellenőrizze a kiszolgálón, majd próbálja újra.",
+  "error.serviceFailed": "A szűrőszolgáltatás hibával válaszolt. Próbálja újra egy kis idő múlva.",
   "error.reason.MALFORMED_BODY": "a kérés formátuma hibás",
   "error.reason.VALUE_TOO_LARGE": "„{field}” nem haladhatja meg ezt: {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "a min. TTL nem haladhatja meg a max. TTL-t",

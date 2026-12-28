@@ -49,6 +49,7 @@
   "error.generic": "오류: {message}",
   "error.serviceUnreachable": "필터 서비스가 응답하지 않았습니다. 트레이 아이콘을 확인한 후 다시 시도하세요.",
   "error.serviceUnreachable.server": "필터 서비스가 응답하지 않았습니다. 서버에서 확인한 후 다시 시도하세요.",
+  "error.serviceFailed": "필터 서비스가 오류로 응답했습니다. 잠시 후 다시 시도하세요.",
   "error.reason.MALFORMED_BODY": "요청 형식이 잘못되었습니다",
   "error.reason.VALUE_TOO_LARGE": "\"{field}\" 값은 {max}을(를) 넘을 수 없습니다",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "최소 TTL은 최대 TTL을 초과할 수 없습니다",

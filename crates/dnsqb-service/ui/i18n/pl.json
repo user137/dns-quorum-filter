@@ -49,6 +49,7 @@
   "error.generic": "Błąd: {message}",
   "error.serviceUnreachable": "Usługa filtra nie odpowiedziała. Sprawdź ikonę w zasobniku systemowym i spróbuj ponownie.",
   "error.serviceUnreachable.server": "Usługa filtra nie odpowiedziała. Sprawdź ją na serwerze i spróbuj ponownie.",
+  "error.serviceFailed": "Usługa filtra odpowiedziała błędem. Spróbuj ponownie za chwilę.",
   "error.reason.MALFORMED_BODY": "żądanie ma nieprawidłowy format",
   "error.reason.VALUE_TOO_LARGE": "„{field}” nie może przekraczać {max}",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "min. TTL nie może przekraczać maks. TTL",

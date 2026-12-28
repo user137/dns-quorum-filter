@@ -49,6 +49,7 @@
   "error.generic": "Fehler: {message}",
   "error.serviceUnreachable": "Der Filterdienst hat nicht geantwortet. Prüfen Sie das Tray-Symbol und versuchen Sie es erneut.",
   "error.serviceUnreachable.server": "Der Filterdienst hat nicht geantwortet. Prüfen Sie ihn auf dem Server und versuchen Sie es erneut.",
+  "error.serviceFailed": "Der Filterdienst hat mit einem Fehler geantwortet. Versuchen Sie es gleich noch einmal.",
   "error.reason.MALFORMED_BODY": "die Anfrage war fehlerhaft",
   "error.reason.VALUE_TOO_LARGE": "„{field}“ darf {max} nicht überschreiten",
   "error.reason.CLAMP_MIN_EXCEEDS_MAX": "min. TTL darf max. TTL nicht überschreiten",
