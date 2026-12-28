@@ -71,20 +71,61 @@ pub(crate) fn i18n_dict(locale: &str) -> Option<&'static str> {
 
 /// `GET /admin/ui` — the config page itself, the only one of the three that
 /// carries the strict CSP (the response a browser actually navigates to).
-pub(crate) fn serve_html(method: &Method) -> Response<Full<Bytes>> {
-    respond(
-        method,
-        INDEX_HTML.as_bytes(),
-        "text/html; charset=utf-8",
-        true,
-    )
+///
+/// T-302: `<html lang>` is the browser's own language, not the static `uk`.
+/// Firefox reads it while parsing — before `main.js` sets the page's locale —
+/// and offered to translate the page "from Ukrainian" even with
+/// `translate="no"`.
+pub(crate) fn serve_html(
+    method: &Method,
+    accept_language: Option<&HeaderValue>,
+) -> Response<Full<Bytes>> {
+    let html = INDEX_HTML.replacen(
+        STATIC_LANG,
+        &format!("lang=\"{}\"", page_lang(accept_language)),
+        1,
+    );
+    let mut response = respond(method, Bytes::from(html), "text/html; charset=utf-8", true);
+    response
+        .headers_mut()
+        .insert(header::VARY, HeaderValue::from_static("accept-language"));
+    response
+}
+
+/// The `lang` attribute `ui/index.html` ships with.
+const STATIC_LANG: &str = r#"lang="uk""#;
+
+/// More language ranges than any browser sends; the rest are ignored.
+const MAX_LANGUAGE_RANGES: usize = 16;
+
+/// The first `Accept-Language` range that names a page locale, else `en` (the
+/// fallback `main.js` uses too). Order, not `q`, decides: browsers list their
+/// languages by preference.
+fn page_lang(accept_language: Option<&HeaderValue>) -> &'static str {
+    accept_language
+        .and_then(|value| value.to_str().ok())
+        .into_iter()
+        .flat_map(|value| value.split(',').take(MAX_LANGUAGE_RANGES))
+        .filter_map(|range| range.split(';').next())
+        .find_map(|tag| page_locale(tag.trim()))
+        .unwrap_or("en")
+}
+
+/// `tag` itself or a more specific form of it (`de-AT` → `de`,
+/// `sr-Latn-RS` → `sr-Latn`), case-insensitively.
+fn page_locale(tag: &str) -> Option<&'static str> {
+    I18N_DICTS.iter().map(|&(code, _)| code).find(|code| {
+        tag.get(..code.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(code))
+            && matches!(tag.as_bytes().get(code.len()), None | Some(b'-'))
+    })
 }
 
 /// `GET /admin/ui/main.js`.
 pub(crate) fn serve_js(method: &Method) -> Response<Full<Bytes>> {
     respond(
         method,
-        MAIN_JS.as_bytes(),
+        Bytes::from_static(MAIN_JS.as_bytes()),
         "text/javascript; charset=utf-8",
         false,
     )
@@ -94,7 +135,7 @@ pub(crate) fn serve_js(method: &Method) -> Response<Full<Bytes>> {
 pub(crate) fn serve_css(method: &Method) -> Response<Full<Bytes>> {
     respond(
         method,
-        STYLE_CSS.as_bytes(),
+        Bytes::from_static(STYLE_CSS.as_bytes()),
         "text/css; charset=utf-8",
         false,
     )
@@ -102,7 +143,7 @@ pub(crate) fn serve_css(method: &Method) -> Response<Full<Bytes>> {
 
 /// `GET /admin/ui/favicon.png`.
 pub(crate) fn serve_favicon(method: &Method) -> Response<Full<Bytes>> {
-    respond(method, FAVICON_PNG, "image/png", false)
+    respond(method, Bytes::from_static(FAVICON_PNG), "image/png", false)
 }
 
 /// `GET /admin/ui/i18n/<locale>.json` for any `locale` in [`I18N_DICTS`].
@@ -115,7 +156,12 @@ pub(crate) fn serve_favicon(method: &Method) -> Response<Full<Bytes>> {
 /// own catch-all 404 arm.
 pub(crate) fn serve_i18n(method: &Method, locale: &str) -> Response<Full<Bytes>> {
     match i18n_dict(locale) {
-        Some(json) => respond(method, json.as_bytes(), "application/json", false),
+        Some(json) => respond(
+            method,
+            Bytes::from_static(json.as_bytes()),
+            "application/json",
+            false,
+        ),
         None => status_response(StatusCode::NOT_FOUND),
     }
 }
@@ -137,7 +183,7 @@ pub(crate) fn serve_i18n(method: &Method, locale: &str) -> Response<Full<Bytes>>
 /// this header. It's set unconditionally, not contingent on T-49's status.
 fn respond(
     method: &Method,
-    body: &'static [u8],
+    body: Bytes,
     content_type: &str,
     is_document: bool,
 ) -> Response<Full<Bytes>> {
@@ -158,7 +204,7 @@ fn respond(
         );
     }
     builder
-        .body(Full::new(Bytes::from_static(body)))
+        .body(Full::new(body))
         .unwrap_or_else(|_| status_response(StatusCode::INTERNAL_SERVER_ERROR))
 }
 
@@ -367,7 +413,7 @@ mod tests {
 
     #[test]
     fn serve_html_returns_ok_with_a_strict_csp_header() {
-        let response = serve_html(&Method::GET);
+        let response = serve_html(&Method::GET, None);
         assert_eq!(response.status(), StatusCode::OK);
         let csp = response
             .headers()
@@ -376,10 +422,39 @@ mod tests {
         assert_eq!(csp, Some("default-src 'self'; frame-ancestors 'none'"));
     }
 
+    // T-302
+    #[test]
+    fn the_page_language_follows_the_browser() {
+        use super::{page_lang, STATIC_LANG};
+        assert_eq!(INDEX_HTML.matches(STATIC_LANG).count(), 1);
+        for (header, expected) in [
+            ("de-DE,de;q=0.9,en;q=0.8", "de"),
+            ("sr-Latn-RS", "sr-Latn"),
+            ("SR-latn", "sr-Latn"),
+            ("sr,uk;q=0.5", "uk"),
+            ("zh-CN", "zh"),
+            ("ukr", "en"),
+            ("", "en"),
+            ("*", "en"),
+            ("\u{0}", "en"),
+        ] {
+            let value = HeaderValue::from_str(header).ok();
+            assert_eq!(page_lang(value.as_ref()), expected, "{header:?}");
+        }
+        assert_eq!(page_lang(None), "en");
+        let many = format!("{}de", "xx,".repeat(super::MAX_LANGUAGE_RANGES));
+        assert_eq!(page_lang(HeaderValue::from_str(&many).ok().as_ref()), "en");
+        let response = serve_html(&Method::GET, HeaderValue::from_str("de").ok().as_ref());
+        assert_eq!(
+            response.headers().get("vary").and_then(|v| v.to_str().ok()),
+            Some("accept-language")
+        );
+    }
+
     #[test]
     fn serve_html_rejects_non_get() {
         assert_eq!(
-            serve_html(&Method::POST).status(),
+            serve_html(&Method::POST, None).status(),
             StatusCode::METHOD_NOT_ALLOWED
         );
     }

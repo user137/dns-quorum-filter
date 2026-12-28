@@ -5025,7 +5025,9 @@ where
         ADMIN_SELFTEST_PATH => serve_admin_selftest(req, &state).await,
         ADMIN_CERT_STATUS_PATH => serve_admin_cert_status(&state),
         ADMIN_INSTALL_CERT_PATH => serve_admin_install_cert(req, &state).await,
-        ADMIN_UI_PATH => admin_ui::serve_html(req.method()),
+        ADMIN_UI_PATH => {
+            admin_ui::serve_html(req.method(), req.headers().get(header::ACCEPT_LANGUAGE))
+        }
         ADMIN_UI_JS_PATH => admin_ui::serve_js(req.method()),
         ADMIN_UI_CSS_PATH => admin_ui::serve_css(req.method()),
         ADMIN_UI_FAVICON_PATH => admin_ui::serve_favicon(req.method()),
