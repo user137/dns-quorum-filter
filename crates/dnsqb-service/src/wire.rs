@@ -310,9 +310,10 @@ fn response_shell(query: &Message) -> Message {
 }
 
 /// RFC 4033–4035 (T-12): forward an upstream ALLOW answer to the client,
-/// preserving the upstream's AD bit exactly as received — never fabricated,
-/// never cleared locally (SPEC.md §3.4). This is the only place the AD bit
-/// crosses from upstream response to client response.
+/// preserving the upstream's AD bit exactly as received — never fabricated
+/// (SPEC.md §3.4). This is the only place the AD bit crosses from upstream
+/// response to client response; only [`restrict_service_records`] clears it
+/// afterwards, on data it changed (T-299).
 #[must_use]
 pub fn forward_response(query: &Message, upstream_response: &Message) -> Message {
     let mut response = response_shell(query);
@@ -373,33 +374,54 @@ pub fn build_block_response(query: &Message, ttl: u32) -> Message {
     response
 }
 
-/// T-299: removes `ipv4hint`/`ipv6hint` from every SVCB/HTTPS record in
-/// `response.answers`, except where the hint is about the record's owner
-/// (target name `.`, RFC 9460 §2.5) and the caller has a fresh ALLOW verdict
-/// for that address family (`keep_v4`/`keep_v6`). A hint for another
-/// target name describes a name no verdict covered. A removed key also
-/// leaves `mandatory` (an RR whose mandatory key is missing is malformed,
-/// RFC 9460 §8), and an emptied `mandatory` goes too. When anything
-/// changed, the AD bit is cleared and the answer's RRSIGs are dropped: the
-/// data is no longer what was signed. Returns whether anything changed.
-pub fn strip_address_hints(response: &mut Message, keep_v4: bool, keep_v6: bool) -> bool {
+/// What [`restrict_service_records`] may let through, decided by the
+/// caller from the name's cached verdicts (T-299).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServiceRecordPolicy {
+    /// A fresh ALLOW covers the owner's IPv4 addresses (and no `GeoIP`
+    /// country is blocked): an owner-targeted `ipv4hint` may stay.
+    pub v4_hints: bool,
+    /// The same for IPv6 and `ipv6hint`.
+    pub v6_hints: bool,
+    /// Some fresh ALLOW exists for the owner: a record sending the client
+    /// to another name (service or alias mode, RFC 9460 §2.4) may stay —
+    /// that name is checked by its own queries. Without one, such a record
+    /// would route the client past a block not yet decided.
+    pub other_targets: bool,
+}
+
+/// T-299: limits the SVCB/HTTPS records of `response.answers` to what
+/// `policy` allows. A record whose target name is not `.` is dropped unless
+/// `policy.other_targets`; `ipv4hint`/`ipv6hint` stay only on an
+/// owner-targeted record (RFC 9460 §2.5) and only when allowed. A removed
+/// key also leaves `mandatory` (an RR whose mandatory key is missing is
+/// malformed, §8), and an emptied `mandatory` goes too. When anything
+/// changed, the AD bit is cleared, the answer's RRSIGs are dropped (the data
+/// is no longer what was signed) and every answer TTL is capped at
+/// [`BLOCK_WIRE_TTL`], so the client asks again once a verdict exists.
+/// Returns whether anything changed.
+pub fn restrict_service_records(response: &mut Message, policy: ServiceRecordPolicy) -> bool {
     let mut changed = false;
-    for record in &mut response.answers {
+    response.answers.retain_mut(|record| {
         let svcb = match &mut record.data {
             RData::HTTPS(https) => &mut https.0,
             RData::SVCB(svcb) => svcb,
-            _ => continue,
+            _ => return true,
         };
         let own = svcb.target_name.is_root();
-        let drop_v4 = !(own && keep_v4);
-        let drop_v6 = !(own && keep_v6);
+        if !own && !policy.other_targets {
+            changed = true;
+            return false;
+        }
+        let drop_v4 = !(own && policy.v4_hints);
+        let drop_v6 = !(own && policy.v6_hints);
         let dropped = |key: &SvcParamKey| {
             (drop_v4 && *key == SvcParamKey::Ipv4Hint) || (drop_v6 && *key == SvcParamKey::Ipv6Hint)
         };
         let before = svcb.svc_params.len();
         svcb.svc_params.retain(|(key, _)| !dropped(key));
         if svcb.svc_params.len() == before {
-            continue;
+            return true;
         }
         changed = true;
         for (_, value) in &mut svcb.svc_params {
@@ -410,12 +432,16 @@ pub fn strip_address_hints(response: &mut Message, keep_v4: bool, keep_v6: bool)
         svcb.svc_params.retain(|(_, value)| {
             !matches!(value, SvcParamValue::Mandatory(Mandatory(keys)) if keys.is_empty())
         });
-    }
+        true
+    });
     if changed {
         response.metadata.authentic_data = false;
         response
             .answers
             .retain(|record| record.record_type() != RecordType::RRSIG);
+        for record in &mut response.answers {
+            record.ttl = record.ttl.min(BLOCK_WIRE_TTL);
+        }
     }
     changed
 }
@@ -468,7 +494,14 @@ pub fn build_nxdomain_response(query: &Message) -> Message {
 mod tests {
     use super::{
         build_answer_response, build_block_response, build_servfail_response, decode_wire_message,
-        encode_wire_message, strip_address_hints, RecordType, BLOCK_WIRE_TTL,
+        encode_wire_message, restrict_service_records, RecordType, ServiceRecordPolicy,
+        BLOCK_WIRE_TTL,
+    };
+
+    const NONE: ServiceRecordPolicy = ServiceRecordPolicy {
+        v4_hints: false,
+        v6_hints: false,
+        other_targets: false,
     };
     use crate::min_rrset_ttl;
     use hickory_proto::op::{Message, MessageType, Query, ResponseCode};
@@ -765,7 +798,7 @@ mod tests {
             v4_hint(),
             (SvcParamKey::Port, SvcParamValue::Port(8443)),
         ]);
-        assert!(strip_address_hints(&mut response, false, false));
+        assert!(restrict_service_records(&mut response, NONE));
         let [record] = response.answers.as_slice() else {
             panic!("the RRSIG over the changed RRset is gone");
         };
@@ -784,9 +817,68 @@ mod tests {
     #[test]
     fn nothing_to_strip_leaves_the_answer_and_its_ad_bit_alone() {
         let mut response = svcb_answer(vec![v4_hint()]);
-        assert!(!strip_address_hints(&mut response, true, false));
+        assert!(!restrict_service_records(
+            &mut response,
+            ServiceRecordPolicy {
+                v4_hints: true,
+                ..NONE
+            }
+        ));
         assert_eq!(response.answers.len(), 2);
         assert!(response.metadata.authentic_data);
+    }
+
+    #[test]
+    fn a_record_for_another_target_goes_unless_the_owner_is_allowed() {
+        // T-299 review: ServiceMode or AliasMode to another name would send
+        // the client past a block not yet decided for the owner.
+        let other = Name::from_ascii("cdn.other.example.").unwrap_or_else(|_| Name::root());
+        let answer = |priority| {
+            let mut message = Message::query();
+            message.answers.push(Record::from_rdata(
+                Name::root(),
+                3600,
+                RData::SVCB(SVCB::new(priority, other.clone(), Vec::new())),
+            ));
+            message
+        };
+        for priority in [0, 1] {
+            let mut cold = answer(priority);
+            assert!(restrict_service_records(&mut cold, NONE));
+            assert!(cold.answers.is_empty(), "priority {priority}");
+
+            let mut allowed = answer(priority);
+            let policy = ServiceRecordPolicy {
+                other_targets: true,
+                ..NONE
+            };
+            assert!(!restrict_service_records(&mut allowed, policy));
+            assert_eq!(allowed.answers[0].ttl, 3600, "untouched keeps its TTL");
+        }
+    }
+
+    #[test]
+    fn a_changed_answer_is_asked_again_within_a_minute() {
+        let mut response = svcb_answer(vec![v4_hint()]);
+        assert!(restrict_service_records(&mut response, NONE));
+        assert!(response.answers.iter().all(|r| r.ttl <= BLOCK_WIRE_TTL));
+    }
+
+    #[test]
+    fn forward_response_never_copies_the_upstreams_additionals() {
+        // T-299 relies on it: an upstream's additional A/AAAA would be an
+        // unchecked address for the name.
+        let mut upstream = Message::query();
+        upstream.additionals.push(Record::from_rdata(
+            Name::root(),
+            300,
+            RData::A(A(Ipv4Addr::new(203, 0, 113, 7))),
+        ));
+        assert!(
+            super::forward_response(&query_of_type(RecordType::HTTPS), &upstream)
+                .additionals
+                .is_empty()
+        );
     }
 
     #[test]

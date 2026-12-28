@@ -3,7 +3,7 @@
 //! actual validation result, never fabricated or blindly cleared locally
 //! (SPEC.md §3.4).
 
-use dnsqb_service::{forward_response, strip_address_hints};
+use dnsqb_service::{forward_response, restrict_service_records, ServiceRecordPolicy};
 use hickory_proto::op::{Message, OpCode};
 
 #[test]
@@ -53,7 +53,12 @@ fn data_changed_locally_is_never_ad_and_loses_its_signatures() {
             rdata: NULL::with(vec![0; 4]),
         },
     ));
-    assert!(strip_address_hints(&mut response, false, false));
+    let none = ServiceRecordPolicy {
+        v4_hints: false,
+        v6_hints: false,
+        other_targets: false,
+    };
+    assert!(restrict_service_records(&mut response, none));
     assert!(!response.metadata.authentic_data);
     assert!(response
         .answers

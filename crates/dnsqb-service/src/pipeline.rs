@@ -36,7 +36,7 @@
 //! [`geoip::blocking_country`], widened from a bare `bool` at that same task.
 //! Non-A/AAAA queries bypass quorum (SPEC.md §3) and so this filter; T-299
 //! instead strips HTTPS/SVCB `ipv4hint`/`ipv6hint` whenever a country is
-//! blocked ([`non_quorum_step`]).
+//! blocked (`non_quorum_step`).
 
 use crate::blocklist_updater::BlocklistBundleState;
 use crate::cache::{
@@ -54,6 +54,7 @@ use crate::timeout::{query_with_timeout, TimeoutConfig, VoterOutcome};
 use crate::upstream::{DohClient, ProviderEntry};
 use crate::wire::{
     build_answer_response, build_block_response, build_nxdomain_response, build_servfail_response,
+    ServiceRecordPolicy,
 };
 use hickory_proto::op::{Message, ResponseCode};
 use hickory_proto::rr::rdata::{A, AAAA, SOA};
@@ -869,7 +870,9 @@ async fn fresh_verdict(
 /// answers NODATA (logged); otherwise the query goes to the baseline, and
 /// an HTTPS/SVCB answer keeps its address hints only where a fresh ALLOW
 /// for that family exists and no `GeoIP` country is blocked (the hints'
-/// addresses are never `GeoIP`-checked) — [`crate::wire::strip_address_hints`].
+/// addresses are never `GeoIP`-checked), and its records pointing at
+/// another name only once the owner has some fresh ALLOW —
+/// [`crate::wire::restrict_service_records`].
 /// Not logged when proxied, as before.
 async fn non_quorum_step<C: DohClient + Sync>(
     query: &Message,
@@ -910,12 +913,19 @@ async fn non_quorum_step<C: DohClient + Sync>(
         resolve_via_baseline(client, query, upstream.timeout, upstream.baseline_url).await;
     if matches!(qtype, RecordType::HTTPS | RecordType::SVCB) {
         let allowed = |entry: &Option<CacheEntry>| {
-            geoip.blocked_countries.is_empty()
-                && entry
-                    .as_ref()
-                    .is_some_and(|entry| matches!(entry.verdict, Verdict::Allow(_)))
+            entry
+                .as_ref()
+                .is_some_and(|entry| matches!(entry.verdict, Verdict::Allow(_)))
         };
-        crate::wire::strip_address_hints(&mut response, allowed(&v4), allowed(&v6));
+        let no_geoip = geoip.blocked_countries.is_empty();
+        crate::wire::restrict_service_records(
+            &mut response,
+            ServiceRecordPolicy {
+                v4_hints: no_geoip && allowed(&v4),
+                v6_hints: no_geoip && allowed(&v6),
+                other_targets: allowed(&v4) || allowed(&v6),
+            },
+        );
     }
     (PipelineOutcome::Response(response), None)
 }
@@ -5627,6 +5637,85 @@ mod tests {
                 "v4={v4} v6={v6} {countries:?} {target}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_cold_names_record_for_another_target_is_held_back() {
+        // T-299 closing review: with no verdict yet, a record sending the
+        // client to another name would route it past the owner's block.
+        let other = || Name::from_ascii("cdn.other.example.").unwrap_or_else(|_| Name::root());
+        let cache = Cache::new(&cache_config());
+        let (outcome, _) = run_non_quorum(
+            &query_for("example.com.", RecordType::HTTPS),
+            &baseline_only_client(https_answer(other())),
+            &cache,
+            &[],
+            false,
+        )
+        .await;
+        let PipelineOutcome::Response(response) = outcome else {
+            panic!("expected a Response");
+        };
+        assert!(response.answers.is_empty());
+
+        insert_verdict(
+            &cache,
+            RecordType::AAAA,
+            Verdict::Allow(vec![std::net::Ipv6Addr::LOCALHOST.into()]),
+        )
+        .await;
+        let (outcome, _) = run_non_quorum(
+            &query_for("example.com.", RecordType::HTTPS),
+            &baseline_only_client(https_answer(other())),
+            &cache,
+            &[],
+            false,
+        )
+        .await;
+        let PipelineOutcome::Response(response) = outcome else {
+            panic!("expected a Response");
+        };
+        assert_eq!(
+            hint_keys(&response),
+            vec![SvcParamKey::Alpn, SvcParamKey::EchConfigList],
+            "an allowed owner keeps the record, never another target's hints"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_expired_verdict_counts_as_none() {
+        let cache = Cache::new(&cache_config());
+        for (qtype, verdict) in [
+            (RecordType::A, Verdict::Block),
+            (
+                RecordType::AAAA,
+                Verdict::Allow(vec![std::net::Ipv6Addr::LOCALHOST.into()]),
+            ),
+        ] {
+            let Ok(key) = CacheKey::new("example.com", qtype) else {
+                panic!("valid domain");
+            };
+            cache
+                .insert(key, CacheEntry::new(verdict, Duration::ZERO))
+                .await;
+        }
+        let (outcome, meta) = run_non_quorum(
+            &query_for("example.com.", RecordType::HTTPS),
+            &baseline_only_client(https_answer(Name::root())),
+            &cache,
+            &[],
+            false,
+        )
+        .await;
+        let PipelineOutcome::Response(response) = outcome else {
+            panic!("expected a Response");
+        };
+        assert!(meta.is_none(), "an expired Block blocks nothing");
+        assert_eq!(
+            hint_keys(&response),
+            vec![SvcParamKey::Alpn, SvcParamKey::EchConfigList],
+            "an expired Allow keeps no hint"
+        );
     }
 
     #[tokio::test]

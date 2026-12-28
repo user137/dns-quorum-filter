@@ -6,7 +6,7 @@
 //! `ipv6hint` go when no ALLOW verdict covers them, and a hint for a
 //! TargetName other than the owner (§2.5) never survives.
 
-use dnsqb_service::{requires_quorum, strip_address_hints};
+use dnsqb_service::{requires_quorum, restrict_service_records, ServiceRecordPolicy};
 use hickory_proto::op::Message;
 use hickory_proto::rr::rdata::svcb::{EchConfigList, IpHint, SvcParamKey, SvcParamValue, SVCB};
 use hickory_proto::rr::rdata::{A, HTTPS};
@@ -45,25 +45,56 @@ fn keys(message: &Message) -> Vec<SvcParamKey> {
     }
 }
 
+fn policy(v4_hints: bool, v6_hints: bool, other_targets: bool) -> ServiceRecordPolicy {
+    ServiceRecordPolicy {
+        v4_hints,
+        v6_hints,
+        other_targets,
+    }
+}
+
 #[test]
 fn an_uncovered_hint_is_removed_and_ech_is_kept() {
     let mut message = https_with_hint(".");
-    assert!(strip_address_hints(&mut message, false, false));
+    assert!(restrict_service_records(
+        &mut message,
+        policy(false, false, false)
+    ));
     assert_eq!(keys(&message), vec![SvcParamKey::EchConfigList]);
 }
 
 #[test]
 fn a_hint_for_another_target_name_never_survives() {
+    // §2.5: the hints describe TargetName, which no verdict here covered.
     let mut message = https_with_hint("cdn.other.example.");
-    assert!(strip_address_hints(&mut message, true, true));
+    assert!(restrict_service_records(
+        &mut message,
+        policy(true, true, true)
+    ));
     assert_eq!(keys(&message), vec![SvcParamKey::EchConfigList]);
 
     let mut own = https_with_hint(".");
-    assert!(!strip_address_hints(&mut own, true, false));
+    assert!(!restrict_service_records(
+        &mut own,
+        policy(true, false, true)
+    ));
     assert_eq!(
         keys(&own),
         vec![SvcParamKey::Ipv4Hint, SvcParamKey::EchConfigList]
     );
+}
+
+#[test]
+fn a_record_for_another_target_waits_for_the_owners_verdict() {
+    // §2.4: following it, the client would connect past an owner not yet
+    // judged; it stays once the owner has an ALLOW (the target is then
+    // checked by its own queries).
+    let mut cold = https_with_hint("cdn.other.example.");
+    assert!(restrict_service_records(
+        &mut cold,
+        policy(false, false, false)
+    ));
+    assert!(cold.answers.is_empty());
 }
 
 #[test]

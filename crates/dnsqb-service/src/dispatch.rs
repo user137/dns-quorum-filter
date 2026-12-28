@@ -660,8 +660,9 @@ fn is_personal_visit(
 }
 
 /// Run one decoded query through the pipeline, transport-independent (T-305).
-/// `PipelineOutcome::ProxyToSingleUpstream` (T-25 — non-A/AAAA types) is
-/// handled here, not left to the caller: this is the one place that actually
+/// `PipelineOutcome::ProxyToSingleUpstream` (T-25 — a non-A/AAAA query
+/// `handle_query` does not filter: paused, no voters, or a type outside
+/// T-299's list) is handled here, not left to the caller: this is the one place that actually
 /// has an upstream `client` to proxy through.
 ///
 /// Takes `&AppState<C>` rather than its seven fields as separate parameters

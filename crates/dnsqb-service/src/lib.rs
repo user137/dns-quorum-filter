@@ -283,8 +283,9 @@ pub use watchdog::state::{
 pub use windows_service::run_windows_service;
 pub use wire::{
     attach_edns, build_block_response, decode_wire_message, encode_wire_message,
-    formerr_for_undecodable, forward_response, precheck_query, precheck_raw, strip_address_hints,
-    upstream_query, QueryPrecheck, RawPrecheck, BLOCK_WIRE_TTL, EDNS_UDP_PAYLOAD_SIZE,
+    formerr_for_undecodable, forward_response, precheck_query, precheck_raw,
+    restrict_service_records, upstream_query, QueryPrecheck, RawPrecheck, ServiceRecordPolicy,
+    BLOCK_WIRE_TTL, EDNS_UDP_PAYLOAD_SIZE,
 };
 
 use hickory_proto::rr::rdata::SOA;

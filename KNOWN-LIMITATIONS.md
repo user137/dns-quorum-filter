@@ -117,7 +117,10 @@ TASKS-DONE.md, never here.
   through to their own per-query timeout while offline, not the instant SERVFAIL A/AAAA gets (T-152).
 - **A non-A/AAAA query is filtered only by what is already known about the name** (T-299): a
   cached A/AAAA `Block` or the bubble. MX/TXT/SRV of a name nobody has asked A for yet pass
-  unfiltered, and HTTPS on a cold name arrives without `ipv4hint`/`ipv6hint` (no leak, a few ms).
+  unfiltered. HTTPS on a cold name arrives without `ipv4hint`/`ipv6hint` and without records for
+  another TargetName (ServiceMode/AliasMode — ECH for such a site starts on the next lookup, ≤ 60 s).
+  A DNSSEC-validating client behind us (Unbound/BIND forwarding, systemd-resolved `DNSSEC=yes`) sees
+  that changed signed RRset as Bogus (RFC 4035 §5) and loses the HTTPS record; any local change does.
 - **A `BASELINE_FALLBACK` ALLOW is not GeoIP-filtered** (T-155) — filtering already failed that
   round; `resolved_ip_country` (T-161) is still annotated. `BASELINE_FALLBACK` is also the one
   `DecisionSource` whose `LogEntry.voters` is deliberately non-empty (it carries the per-voter
