@@ -528,5 +528,49 @@
   "selftest.name.doh_listener.server": "DNS מאובטח (DoH) בשרת",
   "selftest.advice.doh_listener.no_answer.server": "כתובת ה-DNS המאובטח של השירות עצמו לא עונה. הפעילו מחדש את השירות; אם זה חוזר, עיינו ביומן השירות.",
   "selftest.advice.block.not_blocked.server": "רשומה מהדומיינים החסומים שלכם לא נחסמה. הפעילו מחדש את השירות; אם זה חוזר, עיינו ביומן השירות.",
-  "selftest.advice.port_53.off.server": "כבוי: השירות עונה רק ל-DNS מאובטח בכתובת 127.0.0.1. ראו «פורט 53 לכל התוכנות»."
+  "selftest.advice.port_53.off.server": "כבוי: השירות עונה רק ל-DNS מאובטח בכתובת 127.0.0.1. ראו «פורט 53 לכל התוכנות».",
+  "jobs.heading": "משימות ברקע",
+  "jobs.intro": "מה שירות הסינון עושה בעצמו, ובאיזו תדירות. לידיעה בלבד.",
+  "jobs.otherProcesses": "גם תהליך הפיקוח והסמל במגש המערכת מריצים בדיקות משלהם: כל 5 שניות וכל 2 שניות.",
+  "jobs.adaptive": "{idle}; כל עוד משהו נכשל — {recheck}",
+  "jobs.onDemand": "כאשר תהליך הפיקוח מבקש",
+  "jobs.every.seconds.single": "כל שנייה",
+  "jobs.every.minutes.single": "כל דקה",
+  "jobs.every.hours.single": "כל שעה",
+  "jobs.every.seconds": {
+    "one": "כל {n} שנייה",
+    "two": "כל {n} שניות",
+    "other": "כל {n} שניות"
+  },
+  "jobs.every.minutes": {
+    "one": "כל {n} דקה",
+    "two": "כל {n} דקות",
+    "other": "כל {n} דקות"
+  },
+  "jobs.every.hours": {
+    "one": "כל {n} שעה",
+    "two": "כל {n} שעות",
+    "other": "כל {n} שעות"
+  },
+  "jobs.name.REACHABILITY_PROBER": "בדיקת האינטרנט ו-DNS הייחוס",
+  "jobs.name.GEOIP_UPDATER": "עדכון מסד הנתונים של GeoIP",
+  "jobs.name.TOPN_UPDATER": "עדכון רשימות האתרים הפופולריים",
+  "jobs.name.BLOCKLIST_UPDATER": "עדכון רשימות החסימה הציבוריות",
+  "jobs.name.QUERY_LOG_PERSISTER": "שמירת יומן השאילתות בדיסק (מוצפן)",
+  "jobs.name.CACHE_PERSISTER": "שמירת המטמון בדיסק (מוצפן)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "שמירת ההסרות מרשימות האתרים הפופולריים",
+  "jobs.name.PERSONAL_ZONE_TASK": "עדכון רשימת האתרים האישית שלך",
+  "jobs.name.PAUSE_WATCH": "בדיקת השהיה מהסמל במגש המערכת",
+  "jobs.name.CERT_TRUST_WATCH": "בדיקה שהאישור מהימן",
+  "jobs.name.HEARTBEAT_PIPE": "מענה לתהליך הפיקוח",
+  "jobs.name.HEARTBEAT_TOUCH": "קובץ סימן חיים עבור תהליך הפיקוח",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "בדיקה שתהליך הפיקוח פועל",
+  "jobs.name.STATUS_SAMPLER": "עדכונים חיים של דף זה",
+  "jobs.note.GEOIP_UPDATER": "ומיד לאחר שינוי בהגדרות",
+  "jobs.note.TOPN_UPDATER": "ומיד לאחר שינוי בהגדרות",
+  "jobs.note.BLOCKLIST_UPDATER": "ומיד לאחר שינוי בהגדרות",
+  "jobs.note.STATUS_SAMPLER": "כל עוד דף הגדרות פתוח",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(רק כאשר שמירת היומן בדיסק מופעלת)",
+  "jobs.onlyWhen.RATING_FILTER": "(רק כאשר «אתרים פופולריים בלבד» מופעל)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(רק כאשר רשימות החסימה הציבוריות מופעלות)"
 }

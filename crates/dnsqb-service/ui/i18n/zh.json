@@ -516,5 +516,43 @@
   "selftest.name.doh_listener.server": "服务器上的安全 DNS（DoH）",
   "selftest.advice.doh_listener.no_answer.server": "服务自身的安全 DNS 地址没有应答。请重新启动服务；如果再次出现，请查看服务日志。",
   "selftest.advice.block.not_blocked.server": "您的被阻止域名列表中有一项未被阻止。请重新启动服务；如果再次出现，请查看服务日志。",
-  "selftest.advice.port_53.off.server": "已关闭：服务只在 127.0.0.1 上应答安全 DNS。请参阅“面向所有程序的 53 端口”。"
+  "selftest.advice.port_53.off.server": "已关闭：服务只在 127.0.0.1 上应答安全 DNS。请参阅“面向所有程序的 53 端口”。",
+  "jobs.heading": "后台任务",
+  "jobs.intro": "过滤服务自行执行的操作及其频率。仅供参考。",
+  "jobs.otherProcesses": "监控进程和托盘图标也各自进行检查：分别每 5 秒和每 2 秒一次。",
+  "jobs.adaptive": "{idle}；出现故障期间 — {recheck}",
+  "jobs.onDemand": "监控进程请求时",
+  "jobs.every.seconds.single": "每秒",
+  "jobs.every.minutes.single": "每分钟",
+  "jobs.every.hours.single": "每小时",
+  "jobs.every.seconds": {
+    "other": "每 {n} 秒"
+  },
+  "jobs.every.minutes": {
+    "other": "每 {n} 分钟"
+  },
+  "jobs.every.hours": {
+    "other": "每 {n} 小时"
+  },
+  "jobs.name.REACHABILITY_PROBER": "互联网和参考 DNS 检查",
+  "jobs.name.GEOIP_UPDATER": "GeoIP 数据库更新",
+  "jobs.name.TOPN_UPDATER": "热门网站列表更新",
+  "jobs.name.BLOCKLIST_UPDATER": "公共阻止列表更新",
+  "jobs.name.QUERY_LOG_PERSISTER": "将查询日志保存到磁盘（加密）",
+  "jobs.name.CACHE_PERSISTER": "将缓存保存到磁盘（加密）",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "保存从热门网站列表中移除的条目",
+  "jobs.name.PERSONAL_ZONE_TASK": "更新您的个人网站列表",
+  "jobs.name.PAUSE_WATCH": "检查是否已从托盘图标暂停",
+  "jobs.name.CERT_TRUST_WATCH": "检查证书是否受信任",
+  "jobs.name.HEARTBEAT_PIPE": "响应监控进程",
+  "jobs.name.HEARTBEAT_TOUCH": "监控进程的心跳文件",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "检查监控进程是否在运行",
+  "jobs.name.STATUS_SAMPLER": "本页面的实时更新",
+  "jobs.note.GEOIP_UPDATER": "以及设置更改后立即执行",
+  "jobs.note.TOPN_UPDATER": "以及设置更改后立即执行",
+  "jobs.note.BLOCKLIST_UPDATER": "以及设置更改后立即执行",
+  "jobs.note.STATUS_SAMPLER": "在设置页面打开期间",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "（仅在开启将日志保存到磁盘时）",
+  "jobs.onlyWhen.RATING_FILTER": "（仅在开启“仅限热门网站”时）",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "（仅在开启公共阻止列表时）"
 }

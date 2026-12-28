@@ -522,5 +522,46 @@
   "selftest.name.doh_listener.server": "Защитен DNS (DoH) на сървъра",
   "selftest.advice.doh_listener.no_answer.server": "Собственият адрес за защитен DNS на услугата не отговаря. Рестартирайте услугата; ако се повтори, вижте журнала на услугата.",
   "selftest.advice.block.not_blocked.server": "Запис от вашите блокирани домейни не беше блокиран. Рестартирайте услугата; ако се повтори, вижте журнала на услугата.",
-  "selftest.advice.port_53.off.server": "Изключено: услугата отговаря само на защитен DNS на 127.0.0.1. Вижте „Порт 53 за всички програми“."
+  "selftest.advice.port_53.off.server": "Изключено: услугата отговаря само на защитен DNS на 127.0.0.1. Вижте „Порт 53 за всички програми“.",
+  "jobs.heading": "Фонови задачи",
+  "jobs.intro": "Какво прави услугата за филтриране сама и колко често. Само за информация.",
+  "jobs.otherProcesses": "Процесът за надзор и иконата в лентата също правят свои проверки: на всеки 5 секунди и на всеки 2 секунди.",
+  "jobs.adaptive": "{idle}; докато нещо не работи — {recheck}",
+  "jobs.onDemand": "когато процесът за надзор попита",
+  "jobs.every.seconds.single": "всяка секунда",
+  "jobs.every.minutes.single": "всяка минута",
+  "jobs.every.hours.single": "всеки час",
+  "jobs.every.seconds": {
+    "one": "на всяка {n} секунда",
+    "other": "на всеки {n} секунди"
+  },
+  "jobs.every.minutes": {
+    "one": "на всяка {n} минута",
+    "other": "на всеки {n} минути"
+  },
+  "jobs.every.hours": {
+    "one": "на всеки {n} час",
+    "other": "на всеки {n} часа"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Проверка на интернета и референтния DNS",
+  "jobs.name.GEOIP_UPDATER": "Обновяване на базата GeoIP",
+  "jobs.name.TOPN_UPDATER": "Обновяване на списъците с популярни сайтове",
+  "jobs.name.BLOCKLIST_UPDATER": "Обновяване на публичните блок-списъци",
+  "jobs.name.QUERY_LOG_PERSISTER": "Записване на журнала на заявките на диска (шифровано)",
+  "jobs.name.CACHE_PERSISTER": "Записване на кеша на диска (шифровано)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Записване на премахванията от списъците с популярни сайтове",
+  "jobs.name.PERSONAL_ZONE_TASK": "Обновяване на личния ви списък със сайтове",
+  "jobs.name.PAUSE_WATCH": "Проверка за пауза от иконата в лентата",
+  "jobs.name.CERT_TRUST_WATCH": "Проверка дали сертификатът е доверен",
+  "jobs.name.HEARTBEAT_PIPE": "Отговаряне на процеса за надзор",
+  "jobs.name.HEARTBEAT_TOUCH": "Файл със сигнал за живот за процеса за надзор",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Проверка дали процесът за надзор работи",
+  "jobs.name.STATUS_SAMPLER": "Обновяване на тази страница на живо",
+  "jobs.note.GEOIP_UPDATER": "и веднага след промяна на настройките",
+  "jobs.note.TOPN_UPDATER": "и веднага след промяна на настройките",
+  "jobs.note.BLOCKLIST_UPDATER": "и веднага след промяна на настройките",
+  "jobs.note.STATUS_SAMPLER": "докато е отворена страница с настройки",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(само когато е включено записването на журнала на диска)",
+  "jobs.onlyWhen.RATING_FILTER": "(само когато е включено «Само популярни сайтове»)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(само когато са включени публичните блок-списъци)"
 }

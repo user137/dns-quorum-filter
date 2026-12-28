@@ -46,7 +46,7 @@ use crate::upstream::ReqwestDohClient;
 
 /// How often the running persister flushes. A hard crash loses at most this
 /// much of the tail (see the module docs).
-const FLUSH_INTERVAL: Duration = Duration::from_secs(60);
+pub(crate) const FLUSH_INTERVAL: Duration = Duration::from_secs(60);
 
 /// The per-day segment directory, under the app-data directory.
 const SEGMENT_DIR: &str = "query-log";

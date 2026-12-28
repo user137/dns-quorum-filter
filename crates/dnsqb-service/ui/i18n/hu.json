@@ -522,5 +522,46 @@
   "selftest.name.doh_listener.server": "Biztonságos DNS (DoH) a kiszolgálón",
   "selftest.advice.doh_listener.no_answer.server": "A szolgáltatás saját biztonságos DNS-címe nem válaszol. Indítsa újra a szolgáltatást; ha megismétlődik, nézze meg a szolgáltatás naplóját.",
   "selftest.advice.block.not_blocked.server": "A tiltólistája egyik bejegyzése nem lett blokkolva. Indítsa újra a szolgáltatást; ha megismétlődik, nézze meg a szolgáltatás naplóját.",
-  "selftest.advice.port_53.off.server": "Kikapcsolva: a szolgáltatás csak biztonságos DNS-re válaszol a 127.0.0.1 címen. Lásd: „53-as port minden programnak”."
+  "selftest.advice.port_53.off.server": "Kikapcsolva: a szolgáltatás csak biztonságos DNS-re válaszol a 127.0.0.1 címen. Lásd: „53-as port minden programnak”.",
+  "jobs.heading": "Háttérfeladatok",
+  "jobs.intro": "Mit végez a szűrőszolgáltatás magától, és milyen gyakran. Csak tájékoztatásul.",
+  "jobs.otherProcesses": "A felügyeleti folyamat és a tálcaikon is saját ellenőrzéseket futtat: 5 másodpercenként és 2 másodpercenként.",
+  "jobs.adaptive": "{idle}; amíg valami hibás — {recheck}",
+  "jobs.onDemand": "amikor a felügyeleti folyamat kéri",
+  "jobs.every.seconds.single": "másodpercenként",
+  "jobs.every.minutes.single": "percenként",
+  "jobs.every.hours.single": "óránként",
+  "jobs.every.seconds": {
+    "one": "{n} másodpercenként",
+    "other": "{n} másodpercenként"
+  },
+  "jobs.every.minutes": {
+    "one": "{n} percenként",
+    "other": "{n} percenként"
+  },
+  "jobs.every.hours": {
+    "one": "{n} óránként",
+    "other": "{n} óránként"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Az internet és a referencia-DNS ellenőrzése",
+  "jobs.name.GEOIP_UPDATER": "A GeoIP-adatbázis frissítése",
+  "jobs.name.TOPN_UPDATER": "A népszerű oldalak listáinak frissítése",
+  "jobs.name.BLOCKLIST_UPDATER": "A nyilvános tiltólisták frissítése",
+  "jobs.name.QUERY_LOG_PERSISTER": "A lekérdezési napló mentése lemezre (titkosítva)",
+  "jobs.name.CACHE_PERSISTER": "A gyorsítótár mentése lemezre (titkosítva)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "A népszerű oldalak listáiból való eltávolítások mentése",
+  "jobs.name.PERSONAL_ZONE_TASK": "A személyes oldallista frissítése",
+  "jobs.name.PAUSE_WATCH": "Szüneteltetés figyelése a tálcaikonról",
+  "jobs.name.CERT_TRUST_WATCH": "Annak ellenőrzése, hogy a tanúsítvány megbízható-e",
+  "jobs.name.HEARTBEAT_PIPE": "Válaszadás a felügyeleti folyamatnak",
+  "jobs.name.HEARTBEAT_TOUCH": "Életjel-fájl a felügyeleti folyamat számára",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Annak ellenőrzése, hogy fut-e a felügyeleti folyamat",
+  "jobs.name.STATUS_SAMPLER": "Az oldal élő frissítése",
+  "jobs.note.GEOIP_UPDATER": "és közvetlenül a beállítások módosítása után",
+  "jobs.note.TOPN_UPDATER": "és közvetlenül a beállítások módosítása után",
+  "jobs.note.BLOCKLIST_UPDATER": "és közvetlenül a beállítások módosítása után",
+  "jobs.note.STATUS_SAMPLER": "amíg nyitva van egy beállítási oldal",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(csak ha be van kapcsolva a napló lemezre mentése)",
+  "jobs.onlyWhen.RATING_FILTER": "(csak ha a „Csak népszerű oldalak” be van kapcsolva)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(csak ha a nyilvános tiltólisták be vannak kapcsolva)"
 }

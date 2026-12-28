@@ -534,5 +534,52 @@
   "selftest.name.doh_listener.server": "Varni DNS (DoH) na strežniku",
   "selftest.advice.doh_listener.no_answer.server": "Lastni naslov varnega DNS storitve ne odgovarja. Znova zaženite storitev; če se ponovi, si oglejte dnevnik storitve.",
   "selftest.advice.block.not_blocked.server": "Vnos z vašega seznama blokiranih domen ni bil blokiran. Znova zaženite storitev; če se ponovi, si oglejte dnevnik storitve.",
-  "selftest.advice.port_53.off.server": "Izklopljeno: storitev odgovarja samo na varni DNS na 127.0.0.1. Glejte »Vrata 53 za vse programe«."
+  "selftest.advice.port_53.off.server": "Izklopljeno: storitev odgovarja samo na varni DNS na 127.0.0.1. Glejte »Vrata 53 za vse programe«.",
+  "jobs.heading": "Opravila v ozadju",
+  "jobs.intro": "Kaj storitev filtra počne sama in kako pogosto. Samo v vednost.",
+  "jobs.otherProcesses": "Nadzorni proces in ikona v sistemski vrstici izvajata tudi lastna preverjanja: vsakih 5 sekund in vsaki 2 sekundi.",
+  "jobs.adaptive": "{idle}; dokler kaj ne deluje — {recheck}",
+  "jobs.onDemand": "ko vpraša nadzorni proces",
+  "jobs.every.seconds.single": "vsako sekundo",
+  "jobs.every.minutes.single": "vsako minuto",
+  "jobs.every.hours.single": "vsako uro",
+  "jobs.every.seconds": {
+    "one": "vsako {n} sekundo",
+    "two": "vsaki {n} sekundi",
+    "few": "vsake {n} sekunde",
+    "other": "vsakih {n} sekund"
+  },
+  "jobs.every.minutes": {
+    "one": "vsako {n} minuto",
+    "two": "vsaki {n} minuti",
+    "few": "vsake {n} minute",
+    "other": "vsakih {n} minut"
+  },
+  "jobs.every.hours": {
+    "one": "vsako {n} uro",
+    "two": "vsaki {n} uri",
+    "few": "vsake {n} ure",
+    "other": "vsakih {n} ur"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Preverjanje interneta in referenčnega DNS",
+  "jobs.name.GEOIP_UPDATER": "Posodabljanje zbirke podatkov GeoIP",
+  "jobs.name.TOPN_UPDATER": "Posodabljanje seznamov priljubljenih spletnih mest",
+  "jobs.name.BLOCKLIST_UPDATER": "Posodabljanje javnih seznamov blokiranja",
+  "jobs.name.QUERY_LOG_PERSISTER": "Shranjevanje dnevnika poizvedb na disk (šifrirano)",
+  "jobs.name.CACHE_PERSISTER": "Shranjevanje predpomnilnika na disk (šifrirano)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Shranjevanje odstranitev s seznamov priljubljenih spletnih mest",
+  "jobs.name.PERSONAL_ZONE_TASK": "Posodabljanje vašega osebnega seznama spletnih mest",
+  "jobs.name.PAUSE_WATCH": "Preverjanje začasne ustavitve iz ikone v sistemski vrstici",
+  "jobs.name.CERT_TRUST_WATCH": "Preverjanje, ali je potrdilo zaupanja vredno",
+  "jobs.name.HEARTBEAT_PIPE": "Odgovarjanje nadzornemu procesu",
+  "jobs.name.HEARTBEAT_TOUCH": "Datoteka znaka življenja za nadzorni proces",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Preverjanje, ali nadzorni proces teče",
+  "jobs.name.STATUS_SAMPLER": "Sprotne posodobitve te strani",
+  "jobs.note.GEOIP_UPDATER": "in takoj po spremembi nastavitev",
+  "jobs.note.TOPN_UPDATER": "in takoj po spremembi nastavitev",
+  "jobs.note.BLOCKLIST_UPDATER": "in takoj po spremembi nastavitev",
+  "jobs.note.STATUS_SAMPLER": "dokler je odprta stran z nastavitvami",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(samo ko je vklopljeno shranjevanje dnevnika na disk)",
+  "jobs.onlyWhen.RATING_FILTER": "(samo ko je vklopljena funkcija »Samo priljubljena spletna mesta«)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(samo ko so vklopljeni javni seznami blokiranja)"
 }

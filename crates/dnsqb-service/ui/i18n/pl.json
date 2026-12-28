@@ -534,5 +534,52 @@
   "selftest.name.doh_listener.server": "Bezpieczny DNS (DoH) na serwerze",
   "selftest.advice.doh_listener.no_answer.server": "Własny adres bezpiecznego DNS usługi nie odpowiada. Uruchom usługę ponownie; jeśli się powtórzy, zajrzyj do dziennika usługi.",
   "selftest.advice.block.not_blocked.server": "Wpis z Twojej listy blokowania nie został zablokowany. Uruchom usługę ponownie; jeśli się powtórzy, zajrzyj do dziennika usługi.",
-  "selftest.advice.port_53.off.server": "Wyłączone: usługa odpowiada tylko na bezpieczny DNS pod adresem 127.0.0.1. Zobacz „Port 53 dla wszystkich programów”."
+  "selftest.advice.port_53.off.server": "Wyłączone: usługa odpowiada tylko na bezpieczny DNS pod adresem 127.0.0.1. Zobacz „Port 53 dla wszystkich programów”.",
+  "jobs.heading": "Zadania w tle",
+  "jobs.intro": "Co usługa filtrowania robi sama i jak często. Tylko do informacji.",
+  "jobs.otherProcesses": "Proces nadzorczy i ikona w zasobniku też wykonują własne sprawdzenia: co 5 sekund i co 2 sekundy.",
+  "jobs.adaptive": "{idle}; dopóki coś nie działa — {recheck}",
+  "jobs.onDemand": "gdy prosi o to proces nadzorczy",
+  "jobs.every.seconds.single": "co sekundę",
+  "jobs.every.minutes.single": "co minutę",
+  "jobs.every.hours.single": "co godzinę",
+  "jobs.every.seconds": {
+    "one": "co {n} sekundę",
+    "few": "co {n} sekundy",
+    "many": "co {n} sekund",
+    "other": "co {n} sekundy"
+  },
+  "jobs.every.minutes": {
+    "one": "co {n} minutę",
+    "few": "co {n} minuty",
+    "many": "co {n} minut",
+    "other": "co {n} minuty"
+  },
+  "jobs.every.hours": {
+    "one": "co {n} godzinę",
+    "few": "co {n} godziny",
+    "many": "co {n} godzin",
+    "other": "co {n} godziny"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Sprawdzanie internetu i referencyjnego DNS",
+  "jobs.name.GEOIP_UPDATER": "Aktualizacja bazy GeoIP",
+  "jobs.name.TOPN_UPDATER": "Aktualizacja list popularnych stron",
+  "jobs.name.BLOCKLIST_UPDATER": "Aktualizacja publicznych list blokad",
+  "jobs.name.QUERY_LOG_PERSISTER": "Zapisywanie dziennika zapytań na dysku (zaszyfrowane)",
+  "jobs.name.CACHE_PERSISTER": "Zapisywanie pamięci podręcznej na dysku (zaszyfrowane)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Zapisywanie usunięć z list popularnych stron",
+  "jobs.name.PERSONAL_ZONE_TASK": "Aktualizacja Twojej osobistej listy stron",
+  "jobs.name.PAUSE_WATCH": "Sprawdzanie wstrzymania z ikony w zasobniku",
+  "jobs.name.CERT_TRUST_WATCH": "Sprawdzanie, czy certyfikat jest zaufany",
+  "jobs.name.HEARTBEAT_PIPE": "Odpowiadanie procesowi nadzorczemu",
+  "jobs.name.HEARTBEAT_TOUCH": "Plik sygnału życia dla procesu nadzorczego",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Sprawdzanie, czy proces nadzorczy działa",
+  "jobs.name.STATUS_SAMPLER": "Aktualizacje tej strony na żywo",
+  "jobs.note.GEOIP_UPDATER": "i zaraz po zmianie ustawień",
+  "jobs.note.TOPN_UPDATER": "i zaraz po zmianie ustawień",
+  "jobs.note.BLOCKLIST_UPDATER": "i zaraz po zmianie ustawień",
+  "jobs.note.STATUS_SAMPLER": "gdy otwarta jest strona ustawień",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(tylko gdy włączone jest zapisywanie dziennika na dysku)",
+  "jobs.onlyWhen.RATING_FILTER": "(tylko gdy włączony jest tryb „Tylko popularne strony”)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(tylko gdy włączone są publiczne listy blokad)"
 }

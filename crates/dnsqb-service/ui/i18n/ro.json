@@ -528,5 +528,49 @@
   "selftest.name.doh_listener.server": "DNS securizat (DoH) pe server",
   "selftest.advice.doh_listener.no_answer.server": "Adresa DNS securizată a serviciului nu răspunde. Reporniți serviciul; dacă se repetă, consultați jurnalul serviciului.",
   "selftest.advice.block.not_blocked.server": "O intrare din lista dvs. de domenii blocate nu a fost blocată. Reporniți serviciul; dacă se repetă, consultați jurnalul serviciului.",
-  "selftest.advice.port_53.off.server": "Dezactivat: serviciul răspunde doar la DNS securizat pe 127.0.0.1. Vedeți «Portul 53 pentru toate programele»."
+  "selftest.advice.port_53.off.server": "Dezactivat: serviciul răspunde doar la DNS securizat pe 127.0.0.1. Vedeți «Portul 53 pentru toate programele».",
+  "jobs.heading": "Sarcini în fundal",
+  "jobs.intro": "Ce face singur serviciul de filtrare și cât de des. Doar cu titlu informativ.",
+  "jobs.otherProcesses": "Procesul de supraveghere și pictograma din bara de sistem își fac și ele propriile verificări: la fiecare 5 secunde și la fiecare 2 secunde.",
+  "jobs.adaptive": "{idle}; cât timp ceva nu funcționează — {recheck}",
+  "jobs.onDemand": "când cere procesul de supraveghere",
+  "jobs.every.seconds.single": "în fiecare secundă",
+  "jobs.every.minutes.single": "în fiecare minut",
+  "jobs.every.hours.single": "în fiecare oră",
+  "jobs.every.seconds": {
+    "one": "la fiecare {n} secundă",
+    "few": "la fiecare {n} secunde",
+    "other": "la fiecare {n} de secunde"
+  },
+  "jobs.every.minutes": {
+    "one": "la fiecare {n} minut",
+    "few": "la fiecare {n} minute",
+    "other": "la fiecare {n} de minute"
+  },
+  "jobs.every.hours": {
+    "one": "la fiecare {n} oră",
+    "few": "la fiecare {n} ore",
+    "other": "la fiecare {n} de ore"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Verificarea internetului și a DNS-ului de referință",
+  "jobs.name.GEOIP_UPDATER": "Actualizarea bazei de date GeoIP",
+  "jobs.name.TOPN_UPDATER": "Actualizarea listelor de site-uri populare",
+  "jobs.name.BLOCKLIST_UPDATER": "Actualizarea listelor publice de blocare",
+  "jobs.name.QUERY_LOG_PERSISTER": "Salvarea jurnalului de interogări pe disc (criptat)",
+  "jobs.name.CACHE_PERSISTER": "Salvarea cache-ului pe disc (criptat)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Salvarea eliminărilor din listele de site-uri populare",
+  "jobs.name.PERSONAL_ZONE_TASK": "Actualizarea listei personale de site-uri",
+  "jobs.name.PAUSE_WATCH": "Verificarea unei pauze din pictograma din bara de sistem",
+  "jobs.name.CERT_TRUST_WATCH": "Verificarea încrederii în certificat",
+  "jobs.name.HEARTBEAT_PIPE": "Răspunsul către procesul de supraveghere",
+  "jobs.name.HEARTBEAT_TOUCH": "Fișier semnal de viață pentru procesul de supraveghere",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Verificarea funcționării procesului de supraveghere",
+  "jobs.name.STATUS_SAMPLER": "Actualizări în timp real ale acestei pagini",
+  "jobs.note.GEOIP_UPDATER": "și imediat după o modificare a setărilor",
+  "jobs.note.TOPN_UPDATER": "și imediat după o modificare a setărilor",
+  "jobs.note.BLOCKLIST_UPDATER": "și imediat după o modificare a setărilor",
+  "jobs.note.STATUS_SAMPLER": "cât timp este deschisă o pagină de setări",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(doar când salvarea jurnalului pe disc este activată)",
+  "jobs.onlyWhen.RATING_FILTER": "(doar când «Doar site-uri populare» este activat)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(doar când listele publice de blocare sunt activate)"
 }

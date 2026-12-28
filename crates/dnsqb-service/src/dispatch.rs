@@ -146,6 +146,7 @@ const ADMIN_LOG_CLEAR_PATH: &str = "/admin/log/clear";
 pub(crate) const ADMIN_REQUEST_REMOVE_ALL_PATH: &str = "/admin/request-remove-all";
 const ADMIN_SELFTEST_PATH: &str = "/admin/selftest";
 const ADMIN_CERT_STATUS_PATH: &str = "/admin/cert-status";
+const ADMIN_JOBS_PATH: &str = "/admin/jobs";
 pub(crate) const ADMIN_INSTALL_CERT_PATH: &str = "/admin/install-cert";
 pub(crate) const ADMIN_UI_PATH: &str = "/admin/ui";
 pub(crate) const ADMIN_UI_JS_PATH: &str = "/admin/ui/main.js";
@@ -198,6 +199,7 @@ pub(crate) const ROUTES: &[(&str, &[Method])] = &[
     (ADMIN_REQUEST_REMOVE_ALL_PATH, &[Method::POST]),
     (ADMIN_SELFTEST_PATH, &[Method::POST]),
     (ADMIN_CERT_STATUS_PATH, &[Method::GET]),
+    (ADMIN_JOBS_PATH, &[Method::GET]),
     (ADMIN_INSTALL_CERT_PATH, &[Method::POST]),
     (ADMIN_UI_PATH, &[Method::GET]),
     (ADMIN_UI_JS_PATH, &[Method::GET]),
@@ -957,6 +959,9 @@ pub struct AppState<C: DohClient + Sync> {
     /// `RwLock<Option<_>>` — a `Copy` enum, like `reachability` /
     /// `filtering_paused`. Never held across `.await`.
     cert_trust: RwLock<Option<CertTrustView>>,
+    /// T-230 — the background tasks started so far (`GET /admin/jobs`);
+    /// filled by `orchestrate::spawn_job`, read-only after startup.
+    pub(crate) jobs: crate::jobs::JobRegistry,
     /// T-124/T-126 — the `[rating_filter]` table as last loaded (SPEC.md
     /// §5.3). Swapped only by `apply_admin_reset` after a config reload;
     /// `run_topn_updater` reads a fresh snapshot each cycle. Same
@@ -1287,6 +1292,7 @@ impl<C: DohClient + Sync> AppState<C> {
             reachability: RwLock::new(NetworkReachability::default()),
             filtering_paused: RwLock::new(false),
             cert_trust: RwLock::new(None),
+            jobs: crate::jobs::JobRegistry::default(),
             query_log,
             // Read the `Copy` cap out of `persist` before it moves on the next line.
             gate: ConnectionGate::new(persist.limits.max_concurrent_connections),
@@ -5024,6 +5030,9 @@ where
         ADMIN_REQUEST_REMOVE_ALL_PATH => serve_admin_request_remove_all(req, &state).await,
         ADMIN_SELFTEST_PATH => serve_admin_selftest(req, &state).await,
         ADMIN_CERT_STATUS_PATH => serve_admin_cert_status(&state),
+        ADMIN_JOBS_PATH => json_response(&crate::jobs::JobsResponse {
+            jobs: state.jobs.views(),
+        }),
         ADMIN_INSTALL_CERT_PATH => serve_admin_install_cert(req, &state).await,
         ADMIN_UI_PATH => {
             admin_ui::serve_html(req.method(), req.headers().get(header::ACCEPT_LANGUAGE))
@@ -12546,6 +12555,45 @@ pub(crate) mod tests {
         }
     }
 
+    /// T-230: `GET /admin/jobs` lists exactly the started tasks, in
+    /// declaration order, and an untouched state lists none.
+    #[tokio::test]
+    async fn serve_admin_jobs_lists_the_started_tasks() {
+        async fn jobs_of(state: &Arc<AppState<MockClient>>) -> serde_json::Value {
+            let Ok(req) = Request::builder()
+                .method(Method::GET)
+                .uri(super::ADMIN_JOBS_PATH)
+                .body(Full::new(Bytes::new()))
+            else {
+                panic!("fixture request must build");
+            };
+            let response = match serve(req, Arc::clone(state)).await {
+                Ok(response) => response,
+                Err(err) => match err {},
+            };
+            assert_eq!(response.status(), StatusCode::OK);
+            let bytes = body_bytes(response).await;
+            let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+                panic!("body must be JSON");
+            };
+            parsed
+        }
+        let state = state_with(no_op_client());
+        assert_eq!(jobs_of(&state).await, serde_json::json!({ "jobs": [] }));
+
+        state.jobs.register(crate::jobs::JobId::StatusSampler);
+        state.jobs.register(crate::jobs::JobId::CachePersister);
+        let ids: Vec<String> = jobs_of(&state).await["jobs"]
+            .as_array()
+            .map(|jobs| {
+                jobs.iter()
+                    .map(|job| job["id"].as_str().unwrap_or_default().to_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(ids, ["CACHE_PERSISTER", "STATUS_SAMPLER"]);
+    }
+
     async fn cert_status_of(state: &Arc<AppState<MockClient>>) -> CertTrustView {
         let Ok(req) = Request::builder()
             .method(Method::GET)
@@ -12659,6 +12707,7 @@ pub(crate) mod tests {
         ("/admin/request-remove-all", &[Method::POST]),
         ("/admin/selftest", &[Method::POST]),
         ("/admin/cert-status", &[Method::GET]),
+        ("/admin/jobs", &[Method::GET]),
         ("/admin/install-cert", &[Method::POST]),
         ("/admin/ui", &[Method::GET]),
         ("/admin/ui/main.js", &[Method::GET]),

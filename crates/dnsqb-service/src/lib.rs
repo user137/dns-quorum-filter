@@ -158,6 +158,7 @@ mod geoip_updater;
 mod http_client;
 mod install_region;
 mod ip_prefix;
+mod jobs;
 mod key_store;
 #[cfg(feature = "server")]
 mod lan_gate;

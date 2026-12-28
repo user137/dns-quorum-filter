@@ -528,5 +528,49 @@
   "selftest.name.doh_listener.server": "DNS sicuro (DoH) sul server",
   "selftest.advice.doh_listener.no_answer.server": "L'indirizzo DNS sicuro del servizio non risponde. Riavvia il servizio; se si ripete, consulta il registro del servizio.",
   "selftest.advice.block.not_blocked.server": "Una voce del tuo elenco di blocco non è stata bloccata. Riavvia il servizio; se si ripete, consulta il registro del servizio.",
-  "selftest.advice.port_53.off.server": "Disattivato: il servizio risponde solo al DNS sicuro su 127.0.0.1. Vedi «Porta 53 per tutti i programmi»."
+  "selftest.advice.port_53.off.server": "Disattivato: il servizio risponde solo al DNS sicuro su 127.0.0.1. Vedi «Porta 53 per tutti i programmi».",
+  "jobs.heading": "Attività in background",
+  "jobs.intro": "Cosa fa da solo il servizio di filtro e con quale frequenza. Solo a titolo informativo.",
+  "jobs.otherProcesses": "Anche il processo di supervisione e l'icona nell'area di notifica eseguono i propri controlli: ogni 5 secondi e ogni 2 secondi.",
+  "jobs.adaptive": "{idle}; finché qualcosa non funziona — {recheck}",
+  "jobs.onDemand": "quando lo chiede il processo di supervisione",
+  "jobs.every.seconds.single": "ogni secondo",
+  "jobs.every.minutes.single": "ogni minuto",
+  "jobs.every.hours.single": "ogni ora",
+  "jobs.every.seconds": {
+    "one": "ogni {n} secondo",
+    "many": "ogni {n} di secondi",
+    "other": "ogni {n} secondi"
+  },
+  "jobs.every.minutes": {
+    "one": "ogni {n} minuto",
+    "many": "ogni {n} di minuti",
+    "other": "ogni {n} minuti"
+  },
+  "jobs.every.hours": {
+    "one": "ogni {n} ora",
+    "many": "ogni {n} di ore",
+    "other": "ogni {n} ore"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Verifica di Internet e del DNS di riferimento",
+  "jobs.name.GEOIP_UPDATER": "Aggiornamento del database GeoIP",
+  "jobs.name.TOPN_UPDATER": "Aggiornamento delle liste dei siti popolari",
+  "jobs.name.BLOCKLIST_UPDATER": "Aggiornamento delle liste di blocco pubbliche",
+  "jobs.name.QUERY_LOG_PERSISTER": "Salvataggio del registro delle query su disco (cifrato)",
+  "jobs.name.CACHE_PERSISTER": "Salvataggio della cache su disco (cifrata)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Salvataggio delle rimozioni dalle liste dei siti popolari",
+  "jobs.name.PERSONAL_ZONE_TASK": "Aggiornamento della tua lista personale di siti",
+  "jobs.name.PAUSE_WATCH": "Controllo di una pausa dall'icona nell'area di notifica",
+  "jobs.name.CERT_TRUST_WATCH": "Verifica che il certificato sia attendibile",
+  "jobs.name.HEARTBEAT_PIPE": "Risposta al processo di supervisione",
+  "jobs.name.HEARTBEAT_TOUCH": "File di segnale di vita per il processo di supervisione",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Verifica che il processo di supervisione sia in esecuzione",
+  "jobs.name.STATUS_SAMPLER": "Aggiornamenti in tempo reale di questa pagina",
+  "jobs.note.GEOIP_UPDATER": "e subito dopo una modifica delle impostazioni",
+  "jobs.note.TOPN_UPDATER": "e subito dopo una modifica delle impostazioni",
+  "jobs.note.BLOCKLIST_UPDATER": "e subito dopo una modifica delle impostazioni",
+  "jobs.note.STATUS_SAMPLER": "finché è aperta una pagina delle impostazioni",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(solo quando è attivo il salvataggio del registro su disco)",
+  "jobs.onlyWhen.RATING_FILTER": "(solo quando «Solo siti popolari» è attivo)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(solo quando le liste di blocco pubbliche sono attive)"
 }

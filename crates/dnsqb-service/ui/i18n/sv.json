@@ -522,5 +522,46 @@
   "selftest.name.doh_listener.server": "Säker DNS (DoH) på servern",
   "selftest.advice.doh_listener.no_answer.server": "Tjänstens egen säkra DNS-adress svarar inte. Starta om tjänsten; om det upprepas, se tjänstens logg.",
   "selftest.advice.block.not_blocked.server": "En post i din lista över blockerade domäner blockerades inte. Starta om tjänsten; om det upprepas, se tjänstens logg.",
-  "selftest.advice.port_53.off.server": "Av: tjänsten svarar bara på säker DNS på 127.0.0.1. Se ”Port 53 för alla program”."
+  "selftest.advice.port_53.off.server": "Av: tjänsten svarar bara på säker DNS på 127.0.0.1. Se ”Port 53 för alla program”.",
+  "jobs.heading": "Bakgrundsuppgifter",
+  "jobs.intro": "Vad filtertjänsten gör på egen hand, och hur ofta. Endast för information.",
+  "jobs.otherProcesses": "Övervakningsprocessen och ikonen i meddelandefältet kör också egna kontroller: med 5 respektive 2 sekunders mellanrum.",
+  "jobs.adaptive": "{idle}; medan något misslyckas — {recheck}",
+  "jobs.onDemand": "när övervakningsprocessen frågar",
+  "jobs.every.seconds.single": "varje sekund",
+  "jobs.every.minutes.single": "varje minut",
+  "jobs.every.hours.single": "varje timme",
+  "jobs.every.seconds": {
+    "one": "med {n} sekunds mellanrum",
+    "other": "med {n} sekunders mellanrum"
+  },
+  "jobs.every.minutes": {
+    "one": "med {n} minuts mellanrum",
+    "other": "med {n} minuters mellanrum"
+  },
+  "jobs.every.hours": {
+    "one": "med {n} timmes mellanrum",
+    "other": "med {n} timmars mellanrum"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Kontroll av internet och referens-DNS",
+  "jobs.name.GEOIP_UPDATER": "Uppdatering av GeoIP-databasen",
+  "jobs.name.TOPN_UPDATER": "Uppdatering av listorna över populära webbplatser",
+  "jobs.name.BLOCKLIST_UPDATER": "Uppdatering av de offentliga blockeringslistorna",
+  "jobs.name.QUERY_LOG_PERSISTER": "Sparande av frågeloggen på disk (krypterat)",
+  "jobs.name.CACHE_PERSISTER": "Sparande av cachen på disk (krypterat)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Sparande av borttagningar från listorna över populära webbplatser",
+  "jobs.name.PERSONAL_ZONE_TASK": "Uppdatering av din personliga lista över webbplatser",
+  "jobs.name.PAUSE_WATCH": "Kontroll av paus från ikonen i meddelandefältet",
+  "jobs.name.CERT_TRUST_WATCH": "Kontroll av att certifikatet är betrott",
+  "jobs.name.HEARTBEAT_PIPE": "Svar till övervakningsprocessen",
+  "jobs.name.HEARTBEAT_TOUCH": "Hjärtslagsfil för övervakningsprocessen",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Kontroll av att övervakningsprocessen körs",
+  "jobs.name.STATUS_SAMPLER": "Liveuppdateringar av den här sidan",
+  "jobs.note.GEOIP_UPDATER": "och direkt efter en ändring av inställningarna",
+  "jobs.note.TOPN_UPDATER": "och direkt efter en ändring av inställningarna",
+  "jobs.note.BLOCKLIST_UPDATER": "och direkt efter en ändring av inställningarna",
+  "jobs.note.STATUS_SAMPLER": "medan en inställningssida är öppen",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(endast när sparande av loggen på disk är på)",
+  "jobs.onlyWhen.RATING_FILTER": "(endast när ”Endast populära webbplatser” är på)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(endast när offentliga blockeringslistor är på)"
 }

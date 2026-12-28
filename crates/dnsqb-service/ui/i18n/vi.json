@@ -516,5 +516,43 @@
   "selftest.name.doh_listener.server": "DNS bảo mật (DoH) trên máy chủ",
   "selftest.advice.doh_listener.no_answer.server": "Địa chỉ DNS bảo mật của chính dịch vụ không phản hồi. Hãy khởi động lại dịch vụ; nếu lặp lại, hãy xem nhật ký dịch vụ.",
   "selftest.advice.block.not_blocked.server": "Một mục trong danh sách miền bị chặn của bạn đã không bị chặn. Hãy khởi động lại dịch vụ; nếu lặp lại, hãy xem nhật ký dịch vụ.",
-  "selftest.advice.port_53.off.server": "Tắt: dịch vụ chỉ trả lời DNS bảo mật trên 127.0.0.1. Xem «Cổng 53 cho mọi chương trình»."
+  "selftest.advice.port_53.off.server": "Tắt: dịch vụ chỉ trả lời DNS bảo mật trên 127.0.0.1. Xem «Cổng 53 cho mọi chương trình».",
+  "jobs.heading": "Tác vụ nền",
+  "jobs.intro": "Những việc dịch vụ lọc tự làm và tần suất. Chỉ để tham khảo.",
+  "jobs.otherProcesses": "Tiến trình giám sát và biểu tượng khay hệ thống cũng tự kiểm tra: mỗi 5 giây và mỗi 2 giây.",
+  "jobs.adaptive": "{idle}; khi có lỗi — {recheck}",
+  "jobs.onDemand": "khi tiến trình giám sát yêu cầu",
+  "jobs.every.seconds.single": "mỗi giây",
+  "jobs.every.minutes.single": "mỗi phút",
+  "jobs.every.hours.single": "mỗi giờ",
+  "jobs.every.seconds": {
+    "other": "mỗi {n} giây"
+  },
+  "jobs.every.minutes": {
+    "other": "mỗi {n} phút"
+  },
+  "jobs.every.hours": {
+    "other": "mỗi {n} giờ"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Kiểm tra Internet và DNS tham chiếu",
+  "jobs.name.GEOIP_UPDATER": "Cập nhật cơ sở dữ liệu GeoIP",
+  "jobs.name.TOPN_UPDATER": "Cập nhật danh sách trang web phổ biến",
+  "jobs.name.BLOCKLIST_UPDATER": "Cập nhật danh sách chặn công khai",
+  "jobs.name.QUERY_LOG_PERSISTER": "Lưu nhật ký truy vấn vào đĩa (mã hóa)",
+  "jobs.name.CACHE_PERSISTER": "Lưu bộ đệm vào đĩa (mã hóa)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Lưu các mục đã xóa khỏi danh sách trang web phổ biến",
+  "jobs.name.PERSONAL_ZONE_TASK": "Cập nhật danh sách trang web cá nhân của bạn",
+  "jobs.name.PAUSE_WATCH": "Kiểm tra tạm dừng từ biểu tượng khay hệ thống",
+  "jobs.name.CERT_TRUST_WATCH": "Kiểm tra chứng chỉ có được tin cậy không",
+  "jobs.name.HEARTBEAT_PIPE": "Trả lời tiến trình giám sát",
+  "jobs.name.HEARTBEAT_TOUCH": "Tệp nhịp tim cho tiến trình giám sát",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Kiểm tra tiến trình giám sát có đang chạy không",
+  "jobs.name.STATUS_SAMPLER": "Cập nhật trực tiếp trang này",
+  "jobs.note.GEOIP_UPDATER": "và ngay sau khi thay đổi cài đặt",
+  "jobs.note.TOPN_UPDATER": "và ngay sau khi thay đổi cài đặt",
+  "jobs.note.BLOCKLIST_UPDATER": "và ngay sau khi thay đổi cài đặt",
+  "jobs.note.STATUS_SAMPLER": "khi có trang cài đặt đang mở",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(chỉ khi bật lưu nhật ký vào đĩa)",
+  "jobs.onlyWhen.RATING_FILTER": "(chỉ khi bật «Chỉ trang web phổ biến»)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(chỉ khi bật danh sách chặn công khai)"
 }

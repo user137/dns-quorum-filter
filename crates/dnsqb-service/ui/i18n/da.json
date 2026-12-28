@@ -522,5 +522,46 @@
   "selftest.name.doh_listener.server": "Sikker DNS (DoH) på serveren",
   "selftest.advice.doh_listener.no_answer.server": "Tjenestens egen sikre DNS-adresse svarer ikke. Genstart tjenesten; hvis det sker igen, så se tjenestens log.",
   "selftest.advice.block.not_blocked.server": "En post blandt dine blokerede domæner blev ikke blokeret. Genstart tjenesten; hvis det sker igen, så se tjenestens log.",
-  "selftest.advice.port_53.off.server": "Slået fra: tjenesten svarer kun på sikker DNS på 127.0.0.1. Se „Port 53 til alle programmer“."
+  "selftest.advice.port_53.off.server": "Slået fra: tjenesten svarer kun på sikker DNS på 127.0.0.1. Se „Port 53 til alle programmer“.",
+  "jobs.heading": "Baggrundsopgaver",
+  "jobs.intro": "Hvad filtertjenesten gør af sig selv, og hvor ofte. Kun til orientering.",
+  "jobs.otherProcesses": "Overvågningsprocessen og ikonet i meddelelsesområdet kører også deres egne kontroller: hvert 5. sekund og hvert 2. sekund.",
+  "jobs.adaptive": "{idle}; mens noget fejler — {recheck}",
+  "jobs.onDemand": "når overvågningsprocessen spørger",
+  "jobs.every.seconds.single": "hvert sekund",
+  "jobs.every.minutes.single": "hvert minut",
+  "jobs.every.hours.single": "hver time",
+  "jobs.every.seconds": {
+    "one": "hvert {n}. sekund",
+    "other": "hvert {n}. sekund"
+  },
+  "jobs.every.minutes": {
+    "one": "hvert {n}. minut",
+    "other": "hvert {n}. minut"
+  },
+  "jobs.every.hours": {
+    "one": "hver {n}. time",
+    "other": "hver {n}. time"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Kontrol af internet og reference-DNS",
+  "jobs.name.GEOIP_UPDATER": "Opdatering af GeoIP-databasen",
+  "jobs.name.TOPN_UPDATER": "Opdatering af listerne over populære websteder",
+  "jobs.name.BLOCKLIST_UPDATER": "Opdatering af de offentlige blokeringslister",
+  "jobs.name.QUERY_LOG_PERSISTER": "Lagring af forespørgselsloggen på disken (krypteret)",
+  "jobs.name.CACHE_PERSISTER": "Lagring af cachen på disken (krypteret)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Lagring af fjernelser fra listerne over populære websteder",
+  "jobs.name.PERSONAL_ZONE_TASK": "Opdatering af din personlige liste over websteder",
+  "jobs.name.PAUSE_WATCH": "Kontrol af pause fra ikonet i meddelelsesområdet",
+  "jobs.name.CERT_TRUST_WATCH": "Kontrol af, at certifikatet er betroet",
+  "jobs.name.HEARTBEAT_PIPE": "Svar til overvågningsprocessen",
+  "jobs.name.HEARTBEAT_TOUCH": "Hjerteslagsfil til overvågningsprocessen",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Kontrol af, at overvågningsprocessen kører",
+  "jobs.name.STATUS_SAMPLER": "Live-opdateringer af denne side",
+  "jobs.note.GEOIP_UPDATER": "og lige efter en ændring af indstillingerne",
+  "jobs.note.TOPN_UPDATER": "og lige efter en ændring af indstillingerne",
+  "jobs.note.BLOCKLIST_UPDATER": "og lige efter en ændring af indstillingerne",
+  "jobs.note.STATUS_SAMPLER": "mens en indstillingsside er åben",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(kun når lagring af loggen på disken er slået til)",
+  "jobs.onlyWhen.RATING_FILTER": "(kun når „Kun populære websteder“ er slået til)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(kun når offentlige blokeringslister er slået til)"
 }

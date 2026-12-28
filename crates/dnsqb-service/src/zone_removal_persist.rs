@@ -37,7 +37,7 @@ use crate::upstream::ReqwestDohClient;
 
 /// How often the running persister rewrites the file — same cadence as
 /// [`crate::log_persist::run_query_log_persister`] / [`crate::cache_persist::run_cache_persister`].
-const FLUSH_INTERVAL: Duration = Duration::from_secs(60);
+pub(crate) const FLUSH_INTERVAL: Duration = Duration::from_secs(60);
 
 /// The on-disk file name, under the app-data directory.
 const FILE_NAME: &str = "zone-removals.enc";

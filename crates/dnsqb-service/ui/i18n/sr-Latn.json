@@ -528,5 +528,49 @@
   "selftest.name.doh_listener.server": "Bezbedni DNS (DoH) na serveru",
   "selftest.advice.doh_listener.no_answer.server": "Sopstvena adresa bezbednog DNS-a servisa ne odgovara. Ponovo pokrenite servis; ako se ponovi, pogledajte dnevnik servisa.",
   "selftest.advice.block.not_blocked.server": "Stavka sa vaše liste blokiranih domena nije blokirana. Ponovo pokrenite servis; ako se ponovi, pogledajte dnevnik servisa.",
-  "selftest.advice.port_53.off.server": "Isključeno: servis odgovara samo na bezbedni DNS na 127.0.0.1. Pogledajte „Port 53 za sve programe“."
+  "selftest.advice.port_53.off.server": "Isključeno: servis odgovara samo na bezbedni DNS na 127.0.0.1. Pogledajte „Port 53 za sve programe“.",
+  "jobs.heading": "Zadaci u pozadini",
+  "jobs.intro": "Šta usluga filtera radi sama i koliko često. Samo informativno.",
+  "jobs.otherProcesses": "Nadzorni proces i ikona u sistemskoj traci takođe obavljaju sopstvene provere: svakih 5 sekundi i svake 2 sekunde.",
+  "jobs.adaptive": "{idle}; dok nešto ne radi — {recheck}",
+  "jobs.onDemand": "kad nadzorni proces zatraži",
+  "jobs.every.seconds.single": "svake sekunde",
+  "jobs.every.minutes.single": "svakog minuta",
+  "jobs.every.hours.single": "svakog sata",
+  "jobs.every.seconds": {
+    "one": "svaku {n} sekundu",
+    "few": "svake {n} sekunde",
+    "other": "svakih {n} sekundi"
+  },
+  "jobs.every.minutes": {
+    "one": "svaki {n} minut",
+    "few": "svaka {n} minuta",
+    "other": "svakih {n} minuta"
+  },
+  "jobs.every.hours": {
+    "one": "svaki {n} sat",
+    "few": "svaka {n} sata",
+    "other": "svakih {n} sati"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Provera interneta i referentnog DNS-a",
+  "jobs.name.GEOIP_UPDATER": "Ažuriranje GeoIP baze",
+  "jobs.name.TOPN_UPDATER": "Ažuriranje lista popularnih sajtova",
+  "jobs.name.BLOCKLIST_UPDATER": "Ažuriranje javnih lista blokiranja",
+  "jobs.name.QUERY_LOG_PERSISTER": "Čuvanje dnevnika upita na disku (šifrovano)",
+  "jobs.name.CACHE_PERSISTER": "Čuvanje keša na disku (šifrovano)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Čuvanje uklanjanja sa lista popularnih sajtova",
+  "jobs.name.PERSONAL_ZONE_TASK": "Ažuriranje vaše lične liste sajtova",
+  "jobs.name.PAUSE_WATCH": "Provera pauze sa ikone u sistemskoj traci",
+  "jobs.name.CERT_TRUST_WATCH": "Provera da li je sertifikat pouzdan",
+  "jobs.name.HEARTBEAT_PIPE": "Odgovaranje nadzornom procesu",
+  "jobs.name.HEARTBEAT_TOUCH": "Datoteka znaka života za nadzorni proces",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Provera da li nadzorni proces radi",
+  "jobs.name.STATUS_SAMPLER": "Ažuriranja ove stranice uživo",
+  "jobs.note.GEOIP_UPDATER": "i odmah posle promene podešavanja",
+  "jobs.note.TOPN_UPDATER": "i odmah posle promene podešavanja",
+  "jobs.note.BLOCKLIST_UPDATER": "i odmah posle promene podešavanja",
+  "jobs.note.STATUS_SAMPLER": "dok je otvorena stranica podešavanja",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(samo kad je uključeno čuvanje dnevnika na disku)",
+  "jobs.onlyWhen.RATING_FILTER": "(samo kad je uključena funkcija „Samo popularni sajtovi“)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(samo kad su uključene javne liste blokiranja)"
 }

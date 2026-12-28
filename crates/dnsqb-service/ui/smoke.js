@@ -180,6 +180,7 @@ const calls = [
   ["plainDnsNotes", `lastStatus = ${JSON.stringify(status({ plain_dns: { enabled: true, state: "LISTENING" } }))}; renderProtectionHero(heroPresentation("SERVICE_UNREACHABLE")); renderProtectionHero(heroPresentation("WATCHDOG_GAVE_UP")); renderProtectionHero(heroPresentation("PLAIN_DNS_BIND_FAILED", {blocked: 0})); consentControl.dataset.rendered = ""; renderConsentControl(${JSON.stringify(status({ domain_sharing_consent: "given" }))}); lastStatus = null`],
   ["renderOverrides", `renderOverrides(${JSON.stringify({ allowlist: [{ domain: "a.com", is_wildcard: false }], blocklist: [{ domain: "a.com", is_wildcard: true }], conflicts: ["a.com"], persisted: false })})`],
   ["renderCacheConfig", `renderCacheConfig(${JSON.stringify({ clamp_min_secs: 1, clamp_max_secs: 2, block_verdict_ttl_secs: 3, stale_grace_secs: 4, max_capacity: 5, persisted: false })})`],
+  ["renderJobs", `renderJobs(${JSON.stringify({"jobs":[{"id":"REACHABILITY_PROBER","schedule":{"kind":"ADAPTIVE","idle_secs":60,"recheck_secs":3},"only_when":null},{"id":"GEOIP_UPDATER","schedule":{"kind":"EVERY","secs":86400},"only_when":null},{"id":"QUERY_LOG_PERSISTER","schedule":{"kind":"EVERY","secs":60},"only_when":"QUERY_LOG_PERSIST"},{"id":"HEARTBEAT_PIPE","schedule":{"kind":"ON_DEMAND"},"only_when":null},{"id":"SERVICE_TO_WATCHER_WATCHDOG","schedule":{"kind":"EVERY","secs":5},"only_when":null},{"id":"STATUS_SAMPLER","schedule":{"kind":"EVERY","secs":1},"only_when":null},{"id":"NEW_JOB_X","schedule":{"kind":"CRON","at":"x"},"only_when":"NEW_FEATURE"}]})}); renderJobs({ jobs: [] }); renderJobs({})`],
   ["renderCctldBlock", `renderCctldBlock(${JSON.stringify(status({ cctld_block: { blocked_codes: ["ru", "su", "zz"] } }))})`],
   ["renderGeoip", `renderGeoip(${JSON.stringify({ database_loaded: true, database_built_at_ms: 1700000000000, database_source: "USER_COUNTRY", blocked_countries: ["SE"], persisted: false })})`],
   ["renderGeoipNoDb", `renderGeoip(${JSON.stringify({ database_loaded: false, blocked_countries: [], persisted: true })})`],
@@ -198,7 +199,7 @@ const calls = [
   ["renderRemoveAllResult", `renderRemoveAllResult({ outcome: "REQUESTED" }); renderRemoveAllResult({ outcome: "TRAY_NOT_RUNNING" })`],
   // T-314: one row per (name, cause) pair en.json words, each result kind, and every notice.
   ["renderSelftest", `selftestChecks = ${JSON.stringify(Object.keys(dicts.en).filter((k) => k.startsWith("selftest.advice.")).map((k, i) => { const [, , name, cause] = k.split("."); return { name, cause, result: ["ok", "fail", "warn", "skip", "info"][i % 5], detail: "d" }; }))}; for (const notice of [null, () => [t("selftest.busy"), "notice warn"], () => [t("selftest.tooSoon", { seconds: "30" }), "notice warn"], () => [t("error.generic", { message: "x" }), "error-panel"]]) { selftestNotice = notice; selftestRunning = !notice; syncSelftest(); } lastStatus = { edition: "SERVER" }; syncSelftest(); lastStatus = null; selftestChecks = null; selftestNotice = null; selftestRunning = false; syncSelftest()`],
-  ["errors", `renderError(new Error("boom")); renderOverridesError(new Error("boom")); renderCacheConfigError(new Error("boom")); renderCctldBlockError(new Error("boom")); renderGeoipError(new Error("boom")); renderMaxmindError(new Error("boom")); renderLogError(new Error("boom")); renderProvidersError(new Error("boom")); renderRatingFilterError(new Error("boom")); renderBlocklistBundlesError(new Error("boom")); renderRemoveAllError(new Error("boom"));`],
+  ["errors", `renderError(new Error("boom")); renderOverridesError(new Error("boom")); renderCacheConfigError(new Error("boom")); renderJobsError(new Error("boom")); renderCctldBlockError(new Error("boom")); renderGeoipError(new Error("boom")); renderMaxmindError(new Error("boom")); renderLogError(new Error("boom")); renderProvidersError(new Error("boom")); renderRatingFilterError(new Error("boom")); renderBlocklistBundlesError(new Error("boom")); renderRemoveAllError(new Error("boom"));`],
   ["plurals", `[0,1,2,3,5,11,21,100].forEach((n) => { tPlural("filterControls.fanoutPartiesClause", n); tPlural("filterControls.fanoutChecksClause", n); tPlural("blocklist.activeCount", n); tPlural("blocklist.updated.hours", n); tPlural("blocklist.updated.days", n); tPlural("zoneDomainCount", n); })`],
   ["applyStatic", `applyStaticTranslations()`],
   ["relTime", `blocklistRelativeTime(Date.now()); blocklistRelativeTime(Date.now()-3*3600e3); blocklistRelativeTime(Date.now()-72*3600e3)`],
@@ -210,7 +211,7 @@ const calls = [
   ["serverEditionTexts", `lastStatus = { edition: "SERVER" }; renderProtectionHero(heroPresentation("SERVICE_UNREACHABLE")); errorMessage(new TypeError("Failed to fetch")); lastStatus = null`],
 ];
 
-const RAW_KEY = /^(hero|consent|startupTask|error|app|warning|common|timeoutConfig|overrides|cacheConfig|cctldBlock|geoip|maxmind|log|providers|filterControls|browserSetup|advanced|danger|rating|blocklist|footer|fieldHelp|localeSwitcher|signIn|session|access|selftest)\.[A-Za-z0-9.]+$/;
+const RAW_KEY = /^(hero|consent|startupTask|error|app|warning|common|timeoutConfig|overrides|cacheConfig|cctldBlock|geoip|maxmind|log|providers|filterControls|browserSetup|advanced|danger|rating|blocklist|footer|fieldHelp|localeSwitcher|signIn|session|access|selftest|jobs)\.[A-Za-z0-9.]+$/;
 const TOKEN = /\{[A-Za-z_][A-Za-z0-9_]*\}/;
 let failures = 0;
 // Wave 25 (T-285): the project-site link in the footer opens a new tab, so it must carry noopener.
@@ -639,6 +640,10 @@ for (const [fn, data] of xssCalls) {
     guard("failed row offers an override", !rowButtons().includes(run(`t("log.addToBlocklistButton")`)) && !rowButtons().includes(run(`t("log.addToAllowlistButton")`)));
     const quorumBlock = { decision: "BLOCKED", decision_source: "QUORUM", voters: [{ provider_name: "quad9", status: { status: "BLOCK" } }, { provider_name: "z", status: { status: "ALLOW", ip_count: 1 } }] };
     guard("blocked quorum row does not name its blocker", run(`logSourceText(${JSON.stringify(Object.assign({}, logData.entries[0], quorumBlock))})`) === run(`t("log.blockedByTemplate", { providers: "quad9" })`));
+    // T-230: the background-task schedules in words.
+    guard("job schedule wording", run(`jobEvery(86400)`) === "every 24 hours" && run(`jobEvery(60)`) === "every minute" && run(`jobEvery(3)`) === "every 3 seconds" && run(`jobEvery(90)`) === "every 90 seconds" && run(`jobEvery(7200)`) === "every 2 hours");
+    guard("adaptive job schedule", run(`jobScheduleText({ kind: "ADAPTIVE", idle_secs: 60, recheck_secs: 3 })`) === "every minute; while something fails — every 3 seconds");
+    guard("unknown job schedule not left raw", run(`jobScheduleText({ kind: "CRON" })`) === null);
     guard("allowed quorum row still labelled", run(`logSourceText(${JSON.stringify(Object.assign({}, logData.entries[0], { decision: "ALLOWED", decision_source: "QUORUM" }))})`) === "");
     guard("protected hero with blocks has no log link", run(`heroPresentation("PROTECTED", { blocked: 3, total: 9 }).action`) === "show-blocked" && run(`heroPresentation("PROTECTED", { blocked: 0, total: 9 }).action`) === undefined);
     guard("non-quorum row got a blocker list", run(`logSourceText(${JSON.stringify(logData.entries[0])})`) === run(`t("log.source.cctldBlock")`));

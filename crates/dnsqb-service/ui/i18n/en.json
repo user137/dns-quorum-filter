@@ -522,5 +522,46 @@
   "selftest.name.doh_listener.server": "Secure DNS (DoH) on the server",
   "selftest.advice.doh_listener.no_answer.server": "The service's own secure DNS address doesn't answer. Restart the service; if it repeats, see the service log.",
   "selftest.advice.block.not_blocked.server": "An entry of your blocklist was not blocked. Restart the service; if it repeats, see the service log.",
-  "selftest.advice.port_53.off.server": "Off: the service answers only secure DNS on 127.0.0.1. See \"Port 53 for all programs\"."
+  "selftest.advice.port_53.off.server": "Off: the service answers only secure DNS on 127.0.0.1. See \"Port 53 for all programs\".",
+  "jobs.heading": "Background tasks",
+  "jobs.intro": "What the filter service does on its own, and how often. For information only.",
+  "jobs.otherProcesses": "The supervisor process and the tray icon run their own checks too: every 5 seconds and every 2 seconds.",
+  "jobs.adaptive": "{idle}; while something fails — {recheck}",
+  "jobs.onDemand": "when the supervisor process asks",
+  "jobs.every.seconds.single": "every second",
+  "jobs.every.minutes.single": "every minute",
+  "jobs.every.hours.single": "every hour",
+  "jobs.every.seconds": {
+    "one": "every {n} second",
+    "other": "every {n} seconds"
+  },
+  "jobs.every.minutes": {
+    "one": "every {n} minute",
+    "other": "every {n} minutes"
+  },
+  "jobs.every.hours": {
+    "one": "every {n} hour",
+    "other": "every {n} hours"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Internet and reference DNS check",
+  "jobs.name.GEOIP_UPDATER": "GeoIP database update",
+  "jobs.name.TOPN_UPDATER": "Popular-sites lists update",
+  "jobs.name.BLOCKLIST_UPDATER": "Public blocklists update",
+  "jobs.name.QUERY_LOG_PERSISTER": "Saving the query log to disk (encrypted)",
+  "jobs.name.CACHE_PERSISTER": "Saving the cache to disk (encrypted)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Saving removals from the popular-sites lists",
+  "jobs.name.PERSONAL_ZONE_TASK": "Updating your personal sites list",
+  "jobs.name.PAUSE_WATCH": "Checking for a pause from the tray",
+  "jobs.name.CERT_TRUST_WATCH": "Checking that the certificate is trusted",
+  "jobs.name.HEARTBEAT_PIPE": "Answering the supervisor process",
+  "jobs.name.HEARTBEAT_TOUCH": "Heartbeat file for the supervisor process",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Checking that the supervisor process is running",
+  "jobs.name.STATUS_SAMPLER": "Live updates for this page",
+  "jobs.note.GEOIP_UPDATER": "and right after a settings change",
+  "jobs.note.TOPN_UPDATER": "and right after a settings change",
+  "jobs.note.BLOCKLIST_UPDATER": "and right after a settings change",
+  "jobs.note.STATUS_SAMPLER": "while a settings page is open",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(only when saving the log to disk is on)",
+  "jobs.onlyWhen.RATING_FILTER": "(only when \"Popular sites only\" is on)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(only when public blocklists are on)"
 }

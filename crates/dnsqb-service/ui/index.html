@@ -349,6 +349,14 @@
         <p data-i18n="common.loading">Завантаження…</p>
       </div>
 
+      <!-- T-230: what the service runs on its own, read-only. The list only
+           changes on a service restart, so it is fetched on load and on a
+           language switch, not on the status poll. -->
+      <div id="jobs-body" class="card">
+        <h2 data-i18n="jobs.heading">Фонові задачі</h2>
+        <p data-i18n="common.loading">Завантаження…</p>
+      </div>
+
       <!-- T-70: MSIX (T-156) has no uninstall-time code hook - the OS just
            deletes the package's files, nothing runs afterward - so the trusted
            certificate and Credential Manager secrets have to be cleared from

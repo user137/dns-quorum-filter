@@ -522,5 +522,46 @@
   "selftest.name.doh_listener.server": "Sunucuda güvenli DNS (DoH)",
   "selftest.advice.doh_listener.no_answer.server": "Hizmetin kendi güvenli DNS adresi yanıt vermiyor. Hizmeti yeniden başlatın; tekrarlarsa hizmet günlüğüne bakın.",
   "selftest.advice.block.not_blocked.server": "Engellenen alan adları listenizdeki bir kayıt engellenmedi. Hizmeti yeniden başlatın; tekrarlarsa hizmet günlüğüne bakın.",
-  "selftest.advice.port_53.off.server": "Kapalı: hizmet yalnızca 127.0.0.1 üzerinde güvenli DNS'e yanıt veriyor. Bkz. «Tüm programlar için 53 numaralı bağlantı noktası»."
+  "selftest.advice.port_53.off.server": "Kapalı: hizmet yalnızca 127.0.0.1 üzerinde güvenli DNS'e yanıt veriyor. Bkz. «Tüm programlar için 53 numaralı bağlantı noktası».",
+  "jobs.heading": "Arka plan görevleri",
+  "jobs.intro": "Filtre hizmetinin kendi kendine ne yaptığı ve ne sıklıkla yaptığı. Yalnızca bilgi amaçlıdır.",
+  "jobs.otherProcesses": "Denetleyici süreç ve sistem tepsisi simgesi de kendi denetimlerini yapar: 5 saniyede bir ve 2 saniyede bir.",
+  "jobs.adaptive": "{idle}; bir şey başarısız olduğu sürece — {recheck}",
+  "jobs.onDemand": "denetleyici süreç istediğinde",
+  "jobs.every.seconds.single": "her saniye",
+  "jobs.every.minutes.single": "her dakika",
+  "jobs.every.hours.single": "her saat",
+  "jobs.every.seconds": {
+    "one": "{n} saniyede bir",
+    "other": "{n} saniyede bir"
+  },
+  "jobs.every.minutes": {
+    "one": "{n} dakikada bir",
+    "other": "{n} dakikada bir"
+  },
+  "jobs.every.hours": {
+    "one": "{n} saatte bir",
+    "other": "{n} saatte bir"
+  },
+  "jobs.name.REACHABILITY_PROBER": "İnternet ve referans DNS denetimi",
+  "jobs.name.GEOIP_UPDATER": "GeoIP veritabanı güncellemesi",
+  "jobs.name.TOPN_UPDATER": "Popüler site listelerinin güncellenmesi",
+  "jobs.name.BLOCKLIST_UPDATER": "Herkese açık engelleme listelerinin güncellenmesi",
+  "jobs.name.QUERY_LOG_PERSISTER": "Sorgu günlüğünün diske kaydedilmesi (şifreli)",
+  "jobs.name.CACHE_PERSISTER": "Önbelleğin diske kaydedilmesi (şifreli)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Popüler site listelerinden kaldırmaların kaydedilmesi",
+  "jobs.name.PERSONAL_ZONE_TASK": "Kişisel site listenizin güncellenmesi",
+  "jobs.name.PAUSE_WATCH": "Sistem tepsisi simgesinden duraklatma denetimi",
+  "jobs.name.CERT_TRUST_WATCH": "Sertifikanın güvenilir olduğunun denetimi",
+  "jobs.name.HEARTBEAT_PIPE": "Denetleyici sürece yanıt verme",
+  "jobs.name.HEARTBEAT_TOUCH": "Denetleyici süreç için yaşam sinyali dosyası",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Denetleyici sürecin çalıştığının denetimi",
+  "jobs.name.STATUS_SAMPLER": "Bu sayfanın canlı güncellemeleri",
+  "jobs.note.GEOIP_UPDATER": "ve ayarlar değiştikten hemen sonra",
+  "jobs.note.TOPN_UPDATER": "ve ayarlar değiştikten hemen sonra",
+  "jobs.note.BLOCKLIST_UPDATER": "ve ayarlar değiştikten hemen sonra",
+  "jobs.note.STATUS_SAMPLER": "bir ayarlar sayfası açıkken",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(yalnızca günlüğün diske kaydedilmesi açıkken)",
+  "jobs.onlyWhen.RATING_FILTER": "(yalnızca «Yalnızca popüler siteler» açıkken)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(yalnızca herkese açık engelleme listeleri açıkken)"
 }

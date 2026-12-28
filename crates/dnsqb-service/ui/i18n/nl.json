@@ -522,5 +522,46 @@
   "selftest.name.doh_listener.server": "Beveiligde DNS (DoH) op de server",
   "selftest.advice.doh_listener.no_answer.server": "Het eigen beveiligde DNS-adres van de service antwoordt niet. Start de service opnieuw; als het zich herhaalt, bekijk het servicelogboek.",
   "selftest.advice.block.not_blocked.server": "Een item uit je blokkeerlijst werd niet geblokkeerd. Start de service opnieuw; als het zich herhaalt, bekijk het servicelogboek.",
-  "selftest.advice.port_53.off.server": "Uit: de service beantwoordt alleen beveiligde DNS op 127.0.0.1. Zie „Poort 53 voor alle programma's“."
+  "selftest.advice.port_53.off.server": "Uit: de service beantwoordt alleen beveiligde DNS op 127.0.0.1. Zie „Poort 53 voor alle programma's“.",
+  "jobs.heading": "Achtergrondtaken",
+  "jobs.intro": "Wat de filterdienst zelf doet, en hoe vaak. Alleen ter informatie.",
+  "jobs.otherProcesses": "Het bewakingsproces en het systeemvakpictogram voeren ook hun eigen controles uit: elke 5 seconden en elke 2 seconden.",
+  "jobs.adaptive": "{idle}; zolang er iets misgaat — {recheck}",
+  "jobs.onDemand": "wanneer het bewakingsproces erom vraagt",
+  "jobs.every.seconds.single": "elke seconde",
+  "jobs.every.minutes.single": "elke minuut",
+  "jobs.every.hours.single": "elk uur",
+  "jobs.every.seconds": {
+    "one": "elke {n} seconde",
+    "other": "elke {n} seconden"
+  },
+  "jobs.every.minutes": {
+    "one": "elke {n} minuut",
+    "other": "elke {n} minuten"
+  },
+  "jobs.every.hours": {
+    "one": "elk {n} uur",
+    "other": "elke {n} uur"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Controle van internet en referentie-DNS",
+  "jobs.name.GEOIP_UPDATER": "Bijwerken van de GeoIP-database",
+  "jobs.name.TOPN_UPDATER": "Bijwerken van de lijsten met populaire sites",
+  "jobs.name.BLOCKLIST_UPDATER": "Bijwerken van de openbare blokkeerlijsten",
+  "jobs.name.QUERY_LOG_PERSISTER": "Opslaan van het querylogboek op schijf (versleuteld)",
+  "jobs.name.CACHE_PERSISTER": "Opslaan van de cache op schijf (versleuteld)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Opslaan van verwijderingen uit de lijsten met populaire sites",
+  "jobs.name.PERSONAL_ZONE_TASK": "Bijwerken van je persoonlijke lijst met sites",
+  "jobs.name.PAUSE_WATCH": "Controle op een pauze via het systeemvakpictogram",
+  "jobs.name.CERT_TRUST_WATCH": "Controle of het certificaat wordt vertrouwd",
+  "jobs.name.HEARTBEAT_PIPE": "Antwoorden aan het bewakingsproces",
+  "jobs.name.HEARTBEAT_TOUCH": "Hartslagbestand voor het bewakingsproces",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Controle of het bewakingsproces draait",
+  "jobs.name.STATUS_SAMPLER": "Live-updates van deze pagina",
+  "jobs.note.GEOIP_UPDATER": "en direct na een wijziging van de instellingen",
+  "jobs.note.TOPN_UPDATER": "en direct na een wijziging van de instellingen",
+  "jobs.note.BLOCKLIST_UPDATER": "en direct na een wijziging van de instellingen",
+  "jobs.note.STATUS_SAMPLER": "zolang er een instellingenpagina open is",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(alleen als opslaan van het logboek op schijf aan staat)",
+  "jobs.onlyWhen.RATING_FILTER": "(alleen als „Alleen populaire sites“ aan staat)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(alleen als openbare blokkeerlijsten aan staan)"
 }

@@ -522,5 +522,46 @@
   "selftest.name.doh_listener.server": "DNS salama (DoH) kwenye seva",
   "selftest.advice.doh_listener.no_answer.server": "Anwani ya DNS salama ya huduma yenyewe haijibu. Anzisha upya huduma; ikijirudia, tazama kumbukumbu ya huduma.",
   "selftest.advice.block.not_blocked.server": "Kipengee kimoja cha orodha yako ya vikoa vilivyozuiwa hakikuzuiwa. Anzisha upya huduma; ikijirudia, tazama kumbukumbu ya huduma.",
-  "selftest.advice.port_53.off.server": "Imezimwa: huduma hujibu DNS salama pekee kwenye 127.0.0.1. Tazama «Mlango 53 kwa programu zote»."
+  "selftest.advice.port_53.off.server": "Imezimwa: huduma hujibu DNS salama pekee kwenye 127.0.0.1. Tazama «Mlango 53 kwa programu zote».",
+  "jobs.heading": "Kazi za chinichini",
+  "jobs.intro": "Kile ambacho huduma ya kichujio hufanya yenyewe, na mara ngapi. Kwa taarifa tu.",
+  "jobs.otherProcesses": "Mchakato wa usimamizi na aikoni ya trei pia hufanya ukaguzi wao wenyewe: kila sekunde 5 na kila sekunde 2.",
+  "jobs.adaptive": "{idle}; wakati kuna kitu kinashindwa — {recheck}",
+  "jobs.onDemand": "mchakato wa usimamizi unapouliza",
+  "jobs.every.seconds.single": "kila sekunde",
+  "jobs.every.minutes.single": "kila dakika",
+  "jobs.every.hours.single": "kila saa",
+  "jobs.every.seconds": {
+    "one": "kila sekunde {n}",
+    "other": "kila sekunde {n}"
+  },
+  "jobs.every.minutes": {
+    "one": "kila dakika {n}",
+    "other": "kila dakika {n}"
+  },
+  "jobs.every.hours": {
+    "one": "kila saa {n}",
+    "other": "kila saa {n}"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Ukaguzi wa intaneti na DNS ya marejeleo",
+  "jobs.name.GEOIP_UPDATER": "Usasishaji wa hifadhidata ya GeoIP",
+  "jobs.name.TOPN_UPDATER": "Usasishaji wa orodha za tovuti maarufu",
+  "jobs.name.BLOCKLIST_UPDATER": "Usasishaji wa orodha za umma za kuzuia",
+  "jobs.name.QUERY_LOG_PERSISTER": "Kuhifadhi kumbukumbu ya maswali kwenye diski (imesimbwa)",
+  "jobs.name.CACHE_PERSISTER": "Kuhifadhi akiba kwenye diski (imesimbwa)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Kuhifadhi vilivyoondolewa kwenye orodha za tovuti maarufu",
+  "jobs.name.PERSONAL_ZONE_TASK": "Usasishaji wa orodha yako binafsi ya tovuti",
+  "jobs.name.PAUSE_WATCH": "Kukagua usimamishaji kutoka aikoni ya trei",
+  "jobs.name.CERT_TRUST_WATCH": "Kukagua kwamba cheti kinaaminika",
+  "jobs.name.HEARTBEAT_PIPE": "Kujibu mchakato wa usimamizi",
+  "jobs.name.HEARTBEAT_TOUCH": "Faili ya ishara ya uhai kwa mchakato wa usimamizi",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Kukagua kwamba mchakato wa usimamizi unaendeshwa",
+  "jobs.name.STATUS_SAMPLER": "Masasisho ya moja kwa moja ya ukurasa huu",
+  "jobs.note.GEOIP_UPDATER": "na mara tu baada ya kubadilisha mipangilio",
+  "jobs.note.TOPN_UPDATER": "na mara tu baada ya kubadilisha mipangilio",
+  "jobs.note.BLOCKLIST_UPDATER": "na mara tu baada ya kubadilisha mipangilio",
+  "jobs.note.STATUS_SAMPLER": "wakati ukurasa wa mipangilio uko wazi",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(tu wakati kuhifadhi kumbukumbu kwenye diski kumewashwa)",
+  "jobs.onlyWhen.RATING_FILTER": "(tu wakati kipengele «Tovuti maarufu pekee» kimewashwa)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(tu wakati orodha za umma za kuzuia zimewashwa)"
 }

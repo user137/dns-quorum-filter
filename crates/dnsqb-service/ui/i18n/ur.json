@@ -522,5 +522,46 @@
   "selftest.name.doh_listener.server": "سرور پر محفوظ DNS (DoH)",
   "selftest.advice.doh_listener.no_answer.server": "سروس کا اپنا محفوظ DNS پتہ جواب نہیں دے رہا۔ سروس دوبارہ شروع کریں؛ اگر دوبارہ ہو تو سروس لاگ دیکھیں۔",
   "selftest.advice.block.not_blocked.server": "آپ کی مسدود ڈومینز کی فہرست کا ایک اندراج بلاک نہیں ہوا۔ سروس دوبارہ شروع کریں؛ اگر دوبارہ ہو تو سروس لاگ دیکھیں۔",
-  "selftest.advice.port_53.off.server": "بند: سروس صرف 127.0.0.1 پر محفوظ DNS کا جواب دیتی ہے۔ «تمام پروگراموں کے لیے پورٹ 53» دیکھیں۔"
+  "selftest.advice.port_53.off.server": "بند: سروس صرف 127.0.0.1 پر محفوظ DNS کا جواب دیتی ہے۔ «تمام پروگراموں کے لیے پورٹ 53» دیکھیں۔",
+  "jobs.heading": "پس منظر کے کام",
+  "jobs.intro": "فلٹر سروس خود سے کیا کرتی ہے، اور کتنی بار۔ صرف معلومات کے لیے۔",
+  "jobs.otherProcesses": "نگرانی کا پروسیس اور ٹرے آئیکن بھی اپنی جانچ کرتے ہیں: ہر 5 سیکنڈ بعد اور ہر 2 سیکنڈ بعد۔",
+  "jobs.adaptive": "{idle}؛ جب تک کچھ ناکام ہو — {recheck}",
+  "jobs.onDemand": "جب نگرانی کا پروسیس پوچھے",
+  "jobs.every.seconds.single": "ہر سیکنڈ",
+  "jobs.every.minutes.single": "ہر منٹ",
+  "jobs.every.hours.single": "ہر گھنٹے",
+  "jobs.every.seconds": {
+    "one": "ہر {n} سیکنڈ بعد",
+    "other": "ہر {n} سیکنڈ بعد"
+  },
+  "jobs.every.minutes": {
+    "one": "ہر {n} منٹ بعد",
+    "other": "ہر {n} منٹ بعد"
+  },
+  "jobs.every.hours": {
+    "one": "ہر {n} گھنٹے بعد",
+    "other": "ہر {n} گھنٹے بعد"
+  },
+  "jobs.name.REACHABILITY_PROBER": "انٹرنیٹ اور حوالہ DNS کی جانچ",
+  "jobs.name.GEOIP_UPDATER": "GeoIP ڈیٹابیس کی تازہ کاری",
+  "jobs.name.TOPN_UPDATER": "مقبول سائٹس کی فہرستوں کی تازہ کاری",
+  "jobs.name.BLOCKLIST_UPDATER": "عوامی بلاک فہرستوں کی تازہ کاری",
+  "jobs.name.QUERY_LOG_PERSISTER": "کوئری لاگ کو ڈسک پر محفوظ کرنا (خفیہ کردہ)",
+  "jobs.name.CACHE_PERSISTER": "کیش کو ڈسک پر محفوظ کرنا (خفیہ کردہ)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "مقبول سائٹس کی فہرستوں سے ہٹائے گئے اندراجات محفوظ کرنا",
+  "jobs.name.PERSONAL_ZONE_TASK": "آپ کی ذاتی سائٹ فہرست کی تازہ کاری",
+  "jobs.name.PAUSE_WATCH": "ٹرے آئیکن سے توقف کی جانچ",
+  "jobs.name.CERT_TRUST_WATCH": "سرٹیفکیٹ کے قابل اعتماد ہونے کی جانچ",
+  "jobs.name.HEARTBEAT_PIPE": "نگرانی کے پروسیس کو جواب دینا",
+  "jobs.name.HEARTBEAT_TOUCH": "نگرانی کے پروسیس کے لیے ہارٹ بیٹ فائل",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "نگرانی کا پروسیس چلنے کی جانچ",
+  "jobs.name.STATUS_SAMPLER": "اس صفحے کی براہ راست تازہ کاری",
+  "jobs.note.GEOIP_UPDATER": "اور ترتیبات بدلنے کے فوراً بعد",
+  "jobs.note.TOPN_UPDATER": "اور ترتیبات بدلنے کے فوراً بعد",
+  "jobs.note.BLOCKLIST_UPDATER": "اور ترتیبات بدلنے کے فوراً بعد",
+  "jobs.note.STATUS_SAMPLER": "جب تک ترتیبات کا صفحہ کھلا ہو",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(صرف جب لاگ کو ڈسک پر محفوظ کرنا آن ہو)",
+  "jobs.onlyWhen.RATING_FILTER": "(صرف جب «صرف مقبول سائٹس» آن ہو)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(صرف جب عوامی بلاک فہرستیں آن ہوں)"
 }

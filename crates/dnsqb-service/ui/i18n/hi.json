@@ -522,5 +522,46 @@
   "selftest.name.doh_listener.server": "सर्वर पर सुरक्षित DNS (DoH)",
   "selftest.advice.doh_listener.no_answer.server": "सेवा का अपना सुरक्षित DNS पता जवाब नहीं दे रहा। सेवा को पुनरारंभ करें; अगर फिर से हो, तो सेवा का लॉग देखें।",
   "selftest.advice.block.not_blocked.server": "आपके अवरोधित डोमेन की एक प्रविष्टि अवरोधित नहीं हुई। सेवा को पुनरारंभ करें; अगर फिर से हो, तो सेवा का लॉग देखें।",
-  "selftest.advice.port_53.off.server": "बंद: सेवा केवल 127.0.0.1 पर सुरक्षित DNS का जवाब देती है। «सभी प्रोग्रामों के लिए पोर्ट 53» देखें।"
+  "selftest.advice.port_53.off.server": "बंद: सेवा केवल 127.0.0.1 पर सुरक्षित DNS का जवाब देती है। «सभी प्रोग्रामों के लिए पोर्ट 53» देखें।",
+  "jobs.heading": "पृष्ठभूमि कार्य",
+  "jobs.intro": "फ़िल्टर सेवा अपने आप क्या करती है, और कितनी बार। केवल जानकारी के लिए।",
+  "jobs.otherProcesses": "निगरानी प्रक्रिया और ट्रे आइकन भी अपनी जाँचें चलाते हैं: हर 5 सेकंड और हर 2 सेकंड।",
+  "jobs.adaptive": "{idle}; जब तक कुछ विफल हो रहा है — {recheck}",
+  "jobs.onDemand": "जब निगरानी प्रक्रिया पूछे",
+  "jobs.every.seconds.single": "हर सेकंड",
+  "jobs.every.minutes.single": "हर मिनट",
+  "jobs.every.hours.single": "हर घंटे",
+  "jobs.every.seconds": {
+    "one": "हर {n} सेकंड",
+    "other": "हर {n} सेकंड"
+  },
+  "jobs.every.minutes": {
+    "one": "हर {n} मिनट",
+    "other": "हर {n} मिनट"
+  },
+  "jobs.every.hours": {
+    "one": "हर {n} घंटे",
+    "other": "हर {n} घंटे"
+  },
+  "jobs.name.REACHABILITY_PROBER": "इंटरनेट और संदर्भ DNS की जाँच",
+  "jobs.name.GEOIP_UPDATER": "GeoIP डेटाबेस का अद्यतन",
+  "jobs.name.TOPN_UPDATER": "लोकप्रिय साइटों की सूचियों का अद्यतन",
+  "jobs.name.BLOCKLIST_UPDATER": "सार्वजनिक ब्लॉक-सूचियों का अद्यतन",
+  "jobs.name.QUERY_LOG_PERSISTER": "क्वेरी लॉग को डिस्क पर सहेजना (एन्क्रिप्टेड)",
+  "jobs.name.CACHE_PERSISTER": "कैश को डिस्क पर सहेजना (एन्क्रिप्टेड)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "लोकप्रिय साइटों की सूचियों से हटाए गए डोमेन सहेजना",
+  "jobs.name.PERSONAL_ZONE_TASK": "आपकी निजी साइट सूची का अद्यतन",
+  "jobs.name.PAUSE_WATCH": "ट्रे आइकन से विराम की जाँच",
+  "jobs.name.CERT_TRUST_WATCH": "प्रमाणपत्र विश्वसनीय है या नहीं, इसकी जाँच",
+  "jobs.name.HEARTBEAT_PIPE": "निगरानी प्रक्रिया को उत्तर देना",
+  "jobs.name.HEARTBEAT_TOUCH": "निगरानी प्रक्रिया के लिए हार्टबीट फ़ाइल",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "निगरानी प्रक्रिया चल रही है या नहीं, इसकी जाँच",
+  "jobs.name.STATUS_SAMPLER": "इस पृष्ठ के लाइव अपडेट",
+  "jobs.note.GEOIP_UPDATER": "और सेटिंग बदलने के तुरंत बाद",
+  "jobs.note.TOPN_UPDATER": "और सेटिंग बदलने के तुरंत बाद",
+  "jobs.note.BLOCKLIST_UPDATER": "और सेटिंग बदलने के तुरंत बाद",
+  "jobs.note.STATUS_SAMPLER": "जब तक सेटिंग्स पृष्ठ खुला है",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(केवल तब जब लॉग को डिस्क पर सहेजना चालू हो)",
+  "jobs.onlyWhen.RATING_FILTER": "(केवल तब जब «केवल लोकप्रिय साइटें» चालू हो)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(केवल तब जब सार्वजनिक ब्लॉक-सूचियाँ चालू हों)"
 }

@@ -528,5 +528,49 @@
   "selftest.name.doh_listener.server": "Drošais DNS (DoH) serverī",
   "selftest.advice.doh_listener.no_answer.server": "Pakalpojuma paša drošā DNS adrese neatbild. Restartējiet pakalpojumu; ja atkārtojas, skatiet pakalpojuma žurnālu.",
   "selftest.advice.block.not_blocked.server": "Jūsu bloķēšanas saraksta ieraksts netika bloķēts. Restartējiet pakalpojumu; ja atkārtojas, skatiet pakalpojuma žurnālu.",
-  "selftest.advice.port_53.off.server": "Izslēgts: pakalpojums atbild tikai uz drošo DNS adresē 127.0.0.1. Skatiet „Ports 53 visām programmām“."
+  "selftest.advice.port_53.off.server": "Izslēgts: pakalpojums atbild tikai uz drošo DNS adresē 127.0.0.1. Skatiet „Ports 53 visām programmām“.",
+  "jobs.heading": "Fona uzdevumi",
+  "jobs.intro": "Ko filtra pakalpojums dara pats un cik bieži. Tikai informācijai.",
+  "jobs.otherProcesses": "Uzraudzības process un paziņojumu apgabala ikona arī veic savas pārbaudes: ik pēc 5 sekundēm un ik pēc 2 sekundēm.",
+  "jobs.adaptive": "{idle}; kamēr kaut kas nedarbojas — {recheck}",
+  "jobs.onDemand": "kad uzraudzības process jautā",
+  "jobs.every.seconds.single": "katru sekundi",
+  "jobs.every.minutes.single": "katru minūti",
+  "jobs.every.hours.single": "katru stundu",
+  "jobs.every.seconds": {
+    "zero": "ik pēc {n} sekundēm",
+    "one": "ik pēc {n} sekundes",
+    "other": "ik pēc {n} sekundēm"
+  },
+  "jobs.every.minutes": {
+    "zero": "ik pēc {n} minūtēm",
+    "one": "ik pēc {n} minūtes",
+    "other": "ik pēc {n} minūtēm"
+  },
+  "jobs.every.hours": {
+    "zero": "ik pēc {n} stundām",
+    "one": "ik pēc {n} stundas",
+    "other": "ik pēc {n} stundām"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Interneta un atsauces DNS pārbaude",
+  "jobs.name.GEOIP_UPDATER": "GeoIP datubāzes atjaunināšana",
+  "jobs.name.TOPN_UPDATER": "Populāro vietņu sarakstu atjaunināšana",
+  "jobs.name.BLOCKLIST_UPDATER": "Publisko bloķēšanas sarakstu atjaunināšana",
+  "jobs.name.QUERY_LOG_PERSISTER": "Vaicājumu žurnāla saglabāšana diskā (šifrēti)",
+  "jobs.name.CACHE_PERSISTER": "Kešatmiņas saglabāšana diskā (šifrēti)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "No populāro vietņu sarakstiem izņemto ierakstu saglabāšana",
+  "jobs.name.PERSONAL_ZONE_TASK": "Jūsu personīgā vietņu saraksta atjaunināšana",
+  "jobs.name.PAUSE_WATCH": "Pauzes pārbaude no paziņojumu apgabala ikonas",
+  "jobs.name.CERT_TRUST_WATCH": "Pārbaude, vai sertifikāts ir uzticams",
+  "jobs.name.HEARTBEAT_PIPE": "Atbildēšana uzraudzības procesam",
+  "jobs.name.HEARTBEAT_TOUCH": "Dzīvības signāla fails uzraudzības procesam",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Pārbaude, vai uzraudzības process darbojas",
+  "jobs.name.STATUS_SAMPLER": "Šīs lapas tiešraides atjauninājumi",
+  "jobs.note.GEOIP_UPDATER": "un uzreiz pēc iestatījumu maiņas",
+  "jobs.note.TOPN_UPDATER": "un uzreiz pēc iestatījumu maiņas",
+  "jobs.note.BLOCKLIST_UPDATER": "un uzreiz pēc iestatījumu maiņas",
+  "jobs.note.STATUS_SAMPLER": "kamēr ir atvērta iestatījumu lapa",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(tikai tad, ja ir ieslēgta žurnāla saglabāšana diskā)",
+  "jobs.onlyWhen.RATING_FILTER": "(tikai tad, ja ir ieslēgts režīms „Tikai populāras vietnes“)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(tikai tad, ja ir ieslēgti publiskie bloķēšanas saraksti)"
 }

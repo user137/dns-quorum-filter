@@ -534,5 +534,52 @@
   "selftest.name.doh_listener.server": "Zabezpečený DNS (DoH) na serveri",
   "selftest.advice.doh_listener.no_answer.server": "Vlastná adresa zabezpečeného DNS služby neodpovedá. Reštartujte službu; ak sa to opakuje, pozrite si denník služby.",
   "selftest.advice.block.not_blocked.server": "Položka vášho zoznamu blokovaných domén nebola zablokovaná. Reštartujte službu; ak sa to opakuje, pozrite si denník služby.",
-  "selftest.advice.port_53.off.server": "Vypnuté: služba odpovedá iba na zabezpečený DNS na 127.0.0.1. Pozrite si „Port 53 pre všetky programy“."
+  "selftest.advice.port_53.off.server": "Vypnuté: služba odpovedá iba na zabezpečený DNS na 127.0.0.1. Pozrite si „Port 53 pre všetky programy“.",
+  "jobs.heading": "Úlohy na pozadí",
+  "jobs.intro": "Čo služba filtra robí sama a ako často. Len na informáciu.",
+  "jobs.otherProcesses": "Proces dohľadu a ikona v oblasti oznámení majú aj vlastné kontroly: každých 5 sekúnd a každé 2 sekundy.",
+  "jobs.adaptive": "{idle}; kým niečo zlyháva — {recheck}",
+  "jobs.onDemand": "keď sa spýta proces dohľadu",
+  "jobs.every.seconds.single": "každú sekundu",
+  "jobs.every.minutes.single": "každú minútu",
+  "jobs.every.hours.single": "každú hodinu",
+  "jobs.every.seconds": {
+    "one": "každú {n} sekundu",
+    "few": "každé {n} sekundy",
+    "many": "každé {n} sekundy",
+    "other": "každých {n} sekúnd"
+  },
+  "jobs.every.minutes": {
+    "one": "každú {n} minútu",
+    "few": "každé {n} minúty",
+    "many": "každé {n} minúty",
+    "other": "každých {n} minút"
+  },
+  "jobs.every.hours": {
+    "one": "každú {n} hodinu",
+    "few": "každé {n} hodiny",
+    "many": "každé {n} hodiny",
+    "other": "každých {n} hodín"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Kontrola internetu a referenčného DNS",
+  "jobs.name.GEOIP_UPDATER": "Aktualizácia databázy GeoIP",
+  "jobs.name.TOPN_UPDATER": "Aktualizácia zoznamov populárnych webov",
+  "jobs.name.BLOCKLIST_UPDATER": "Aktualizácia verejných zoznamov blokovania",
+  "jobs.name.QUERY_LOG_PERSISTER": "Ukladanie denníka dotazov na disk (šifrovane)",
+  "jobs.name.CACHE_PERSISTER": "Ukladanie vyrovnávacej pamäte na disk (šifrovane)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Ukladanie odstránení zo zoznamov populárnych webov",
+  "jobs.name.PERSONAL_ZONE_TASK": "Aktualizácia vášho osobného zoznamu webov",
+  "jobs.name.PAUSE_WATCH": "Kontrola pozastavenia z ikony v oblasti oznámení",
+  "jobs.name.CERT_TRUST_WATCH": "Kontrola, či je certifikát dôveryhodný",
+  "jobs.name.HEARTBEAT_PIPE": "Odpovedanie procesu dohľadu",
+  "jobs.name.HEARTBEAT_TOUCH": "Súbor signálu života pre proces dohľadu",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Kontrola, či proces dohľadu beží",
+  "jobs.name.STATUS_SAMPLER": "Živé aktualizácie tejto stránky",
+  "jobs.note.GEOIP_UPDATER": "a hneď po zmene nastavení",
+  "jobs.note.TOPN_UPDATER": "a hneď po zmene nastavení",
+  "jobs.note.BLOCKLIST_UPDATER": "a hneď po zmene nastavení",
+  "jobs.note.STATUS_SAMPLER": "kým je otvorená stránka nastavení",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(len keď je zapnuté ukladanie denníka na disk)",
+  "jobs.onlyWhen.RATING_FILTER": "(len keď je zapnutá funkcia „Len populárne weby“)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(len keď sú zapnuté verejné zoznamy blokovania)"
 }

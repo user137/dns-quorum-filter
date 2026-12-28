@@ -534,5 +534,52 @@
   "selftest.name.doh_listener.server": "Zabezpečený DNS (DoH) na serveru",
   "selftest.advice.doh_listener.no_answer.server": "Vlastní adresa zabezpečeného DNS služby neodpovídá. Restartujte službu; pokud se to opakuje, podívejte se do protokolu služby.",
   "selftest.advice.block.not_blocked.server": "Záznam z vašich blokovaných domén nebyl zablokován. Restartujte službu; pokud se to opakuje, podívejte se do protokolu služby.",
-  "selftest.advice.port_53.off.server": "Vypnuto: služba odpovídá jen na zabezpečený DNS na 127.0.0.1. Viz „Port 53 pro všechny programy“."
+  "selftest.advice.port_53.off.server": "Vypnuto: služba odpovídá jen na zabezpečený DNS na 127.0.0.1. Viz „Port 53 pro všechny programy“.",
+  "jobs.heading": "Úlohy na pozadí",
+  "jobs.intro": "Co služba filtru dělá sama a jak často. Pouze pro informaci.",
+  "jobs.otherProcesses": "Proces dohledu a ikona v oznamovací oblasti mají i vlastní kontroly: každých 5 sekund a každé 2 sekundy.",
+  "jobs.adaptive": "{idle}; dokud něco selhává — {recheck}",
+  "jobs.onDemand": "když se zeptá proces dohledu",
+  "jobs.every.seconds.single": "každou sekundu",
+  "jobs.every.minutes.single": "každou minutu",
+  "jobs.every.hours.single": "každou hodinu",
+  "jobs.every.seconds": {
+    "one": "každou {n} sekundu",
+    "few": "každé {n} sekundy",
+    "many": "každé {n} sekundy",
+    "other": "každých {n} sekund"
+  },
+  "jobs.every.minutes": {
+    "one": "každou {n} minutu",
+    "few": "každé {n} minuty",
+    "many": "každé {n} minuty",
+    "other": "každých {n} minut"
+  },
+  "jobs.every.hours": {
+    "one": "každou {n} hodinu",
+    "few": "každé {n} hodiny",
+    "many": "každé {n} hodiny",
+    "other": "každých {n} hodin"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Kontrola internetu a referenčního DNS",
+  "jobs.name.GEOIP_UPDATER": "Aktualizace databáze GeoIP",
+  "jobs.name.TOPN_UPDATER": "Aktualizace seznamů oblíbených webů",
+  "jobs.name.BLOCKLIST_UPDATER": "Aktualizace veřejných blokovacích seznamů",
+  "jobs.name.QUERY_LOG_PERSISTER": "Ukládání protokolu dotazů na disk (šifrovaně)",
+  "jobs.name.CACHE_PERSISTER": "Ukládání mezipaměti na disk (šifrovaně)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Ukládání odebrání ze seznamů oblíbených webů",
+  "jobs.name.PERSONAL_ZONE_TASK": "Aktualizace vašeho osobního seznamu webů",
+  "jobs.name.PAUSE_WATCH": "Kontrola pozastavení z ikony v oznamovací oblasti",
+  "jobs.name.CERT_TRUST_WATCH": "Kontrola, zda je certifikát důvěryhodný",
+  "jobs.name.HEARTBEAT_PIPE": "Odpovídání procesu dohledu",
+  "jobs.name.HEARTBEAT_TOUCH": "Soubor signálu života pro proces dohledu",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Kontrola, zda proces dohledu běží",
+  "jobs.name.STATUS_SAMPLER": "Živé aktualizace této stránky",
+  "jobs.note.GEOIP_UPDATER": "a hned po změně nastavení",
+  "jobs.note.TOPN_UPDATER": "a hned po změně nastavení",
+  "jobs.note.BLOCKLIST_UPDATER": "a hned po změně nastavení",
+  "jobs.note.STATUS_SAMPLER": "dokud je otevřená stránka nastavení",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(jen když je zapnuté ukládání protokolu na disk)",
+  "jobs.onlyWhen.RATING_FILTER": "(jen když je zapnuto „Jen oblíbené weby“)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(jen když jsou zapnuté veřejné blokovací seznamy)"
 }

@@ -39,7 +39,7 @@ use crate::upstream::ReqwestDohClient;
 
 /// How often the running task rotates/republishes/persists — same cadence
 /// as the sibling persisters.
-const FLUSH_INTERVAL: Duration = Duration::from_secs(60);
+pub(crate) const FLUSH_INTERVAL: Duration = Duration::from_secs(60);
 
 /// The on-disk file name, under the app-data directory.
 const FILE_NAME: &str = "personal-zone.enc";

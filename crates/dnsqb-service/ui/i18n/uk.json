@@ -534,5 +534,52 @@
   "selftest.name.doh_listener.server": "Безпечний DNS (DoH) на сервері",
   "selftest.advice.doh_listener.no_answer.server": "Власна адреса безпечного DNS не відповідає. Перезапустіть службу; якщо повториться, дивіться журнал служби.",
   "selftest.advice.block.not_blocked.server": "Запис вашого списку блокування не заблоковано. Перезапустіть службу; якщо повториться, дивіться журнал служби.",
-  "selftest.advice.port_53.off.server": "Вимкнено: служба відповідає лише безпечним DNS на 127.0.0.1. Див. «Порт 53 для всіх програм»."
+  "selftest.advice.port_53.off.server": "Вимкнено: служба відповідає лише безпечним DNS на 127.0.0.1. Див. «Порт 53 для всіх програм».",
+  "jobs.heading": "Фонові задачі",
+  "jobs.intro": "Що служба фільтра робить сама й як часто. Лише для відома.",
+  "jobs.otherProcesses": "Процес нагляду й значок у треї мають власні перевірки: кожні 5 секунд і кожні 2 секунди.",
+  "jobs.adaptive": "{idle}, а поки щось не працює — {recheck}",
+  "jobs.onDemand": "коли питає процес нагляду",
+  "jobs.every.seconds.single": "щосекунди",
+  "jobs.every.minutes.single": "щохвилини",
+  "jobs.every.hours.single": "щогодини",
+  "jobs.every.seconds": {
+    "one": "кожну {n} секунду",
+    "few": "кожні {n} секунди",
+    "many": "кожні {n} секунд",
+    "other": "кожні {n} секунди"
+  },
+  "jobs.every.minutes": {
+    "one": "кожну {n} хвилину",
+    "few": "кожні {n} хвилини",
+    "many": "кожні {n} хвилин",
+    "other": "кожні {n} хвилини"
+  },
+  "jobs.every.hours": {
+    "one": "кожну {n} годину",
+    "few": "кожні {n} години",
+    "many": "кожні {n} годин",
+    "other": "кожні {n} години"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Перевірка інтернету й еталонного DNS",
+  "jobs.name.GEOIP_UPDATER": "Оновлення бази GeoIP",
+  "jobs.name.TOPN_UPDATER": "Оновлення списків популярних сайтів",
+  "jobs.name.BLOCKLIST_UPDATER": "Оновлення публічних блок-списків",
+  "jobs.name.QUERY_LOG_PERSISTER": "Збереження журналу на диск (зашифровано)",
+  "jobs.name.CACHE_PERSISTER": "Збереження кешу на диск (зашифровано)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Збереження вилучень зі списків популярних сайтів",
+  "jobs.name.PERSONAL_ZONE_TASK": "Оновлення вашого особистого списку сайтів",
+  "jobs.name.PAUSE_WATCH": "Перевірка паузи з трея",
+  "jobs.name.CERT_TRUST_WATCH": "Перевірка довіри до сертифіката",
+  "jobs.name.HEARTBEAT_PIPE": "Відповідь процесу нагляду",
+  "jobs.name.HEARTBEAT_TOUCH": "Файл серцебиття для процесу нагляду",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Перевірка, що процес нагляду працює",
+  "jobs.name.STATUS_SAMPLER": "Живе оновлення цієї сторінки",
+  "jobs.note.GEOIP_UPDATER": "і одразу після зміни налаштувань",
+  "jobs.note.TOPN_UPDATER": "і одразу після зміни налаштувань",
+  "jobs.note.BLOCKLIST_UPDATER": "і одразу після зміни налаштувань",
+  "jobs.note.STATUS_SAMPLER": "поки відкрита сторінка налаштувань",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(лише коли ввімкнено збереження журналу на диск)",
+  "jobs.onlyWhen.RATING_FILTER": "(лише коли ввімкнено «Лише популярні сайти»)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(лише коли ввімкнено публічні блок-списки)"
 }

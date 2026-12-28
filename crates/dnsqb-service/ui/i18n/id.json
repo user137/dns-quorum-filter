@@ -516,5 +516,43 @@
   "selftest.name.doh_listener.server": "DNS aman (DoH) di server",
   "selftest.advice.doh_listener.no_answer.server": "Alamat DNS aman milik layanan tidak menjawab. Mulai ulang layanan; jika terulang, lihat log layanan.",
   "selftest.advice.block.not_blocked.server": "Sebuah entri dari daftar blokir Anda tidak diblokir. Mulai ulang layanan; jika terulang, lihat log layanan.",
-  "selftest.advice.port_53.off.server": "Nonaktif: layanan hanya menjawab DNS aman di 127.0.0.1. Lihat «Port 53 untuk semua program»."
+  "selftest.advice.port_53.off.server": "Nonaktif: layanan hanya menjawab DNS aman di 127.0.0.1. Lihat «Port 53 untuk semua program».",
+  "jobs.heading": "Tugas latar belakang",
+  "jobs.intro": "Apa yang dilakukan layanan filter dengan sendirinya, dan seberapa sering. Hanya sebagai informasi.",
+  "jobs.otherProcesses": "Proses pengawas dan ikon baki sistem juga menjalankan pemeriksaan sendiri: setiap 5 detik dan setiap 2 detik.",
+  "jobs.adaptive": "{idle}; selama ada yang gagal — {recheck}",
+  "jobs.onDemand": "saat diminta proses pengawas",
+  "jobs.every.seconds.single": "setiap detik",
+  "jobs.every.minutes.single": "setiap menit",
+  "jobs.every.hours.single": "setiap jam",
+  "jobs.every.seconds": {
+    "other": "setiap {n} detik"
+  },
+  "jobs.every.minutes": {
+    "other": "setiap {n} menit"
+  },
+  "jobs.every.hours": {
+    "other": "setiap {n} jam"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Pemeriksaan internet dan DNS referensi",
+  "jobs.name.GEOIP_UPDATER": "Pembaruan basis data GeoIP",
+  "jobs.name.TOPN_UPDATER": "Pembaruan daftar situs populer",
+  "jobs.name.BLOCKLIST_UPDATER": "Pembaruan daftar blokir publik",
+  "jobs.name.QUERY_LOG_PERSISTER": "Penyimpanan log kueri ke disk (terenkripsi)",
+  "jobs.name.CACHE_PERSISTER": "Penyimpanan cache ke disk (terenkripsi)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Penyimpanan penghapusan dari daftar situs populer",
+  "jobs.name.PERSONAL_ZONE_TASK": "Pembaruan daftar situs pribadi Anda",
+  "jobs.name.PAUSE_WATCH": "Pemeriksaan jeda dari ikon baki sistem",
+  "jobs.name.CERT_TRUST_WATCH": "Pemeriksaan bahwa sertifikat dipercaya",
+  "jobs.name.HEARTBEAT_PIPE": "Jawaban untuk proses pengawas",
+  "jobs.name.HEARTBEAT_TOUCH": "File detak jantung untuk proses pengawas",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Pemeriksaan bahwa proses pengawas berjalan",
+  "jobs.name.STATUS_SAMPLER": "Pembaruan langsung halaman ini",
+  "jobs.note.GEOIP_UPDATER": "dan segera setelah pengaturan diubah",
+  "jobs.note.TOPN_UPDATER": "dan segera setelah pengaturan diubah",
+  "jobs.note.BLOCKLIST_UPDATER": "dan segera setelah pengaturan diubah",
+  "jobs.note.STATUS_SAMPLER": "selama halaman pengaturan terbuka",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(hanya saat penyimpanan log ke disk aktif)",
+  "jobs.onlyWhen.RATING_FILTER": "(hanya saat «Hanya situs populer» aktif)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(hanya saat daftar blokir publik aktif)"
 }

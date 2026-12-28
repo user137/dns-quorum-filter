@@ -534,5 +534,52 @@
   "selftest.name.doh_listener.server": "Saugus DNS (DoH) serveryje",
   "selftest.advice.doh_listener.no_answer.server": "Paties paslaugos saugaus DNS adresas neatsako. Paleiskite paslaugą iš naujo; jei kartojasi, žr. paslaugos žurnalą.",
   "selftest.advice.block.not_blocked.server": "Jūsų blokavimo sąrašo įrašas nebuvo užblokuotas. Paleiskite paslaugą iš naujo; jei kartojasi, žr. paslaugos žurnalą.",
-  "selftest.advice.port_53.off.server": "Išjungta: paslauga atsako tik į saugų DNS adresu 127.0.0.1. Žr. „Prievadas 53 visoms programoms“."
+  "selftest.advice.port_53.off.server": "Išjungta: paslauga atsako tik į saugų DNS adresu 127.0.0.1. Žr. „Prievadas 53 visoms programoms“.",
+  "jobs.heading": "Foninės užduotys",
+  "jobs.intro": "Ką filtro tarnyba daro pati ir kaip dažnai. Tik informacijai.",
+  "jobs.otherProcesses": "Priežiūros procesas ir dėklo piktograma taip pat atlieka savo patikras: kas 5 sekundes ir kas 2 sekundes.",
+  "jobs.adaptive": "{idle}; kol kas nors neveikia — {recheck}",
+  "jobs.onDemand": "kai paprašo priežiūros procesas",
+  "jobs.every.seconds.single": "kas sekundę",
+  "jobs.every.minutes.single": "kas minutę",
+  "jobs.every.hours.single": "kas valandą",
+  "jobs.every.seconds": {
+    "one": "kas {n} sekundę",
+    "few": "kas {n} sekundes",
+    "many": "kas {n} sekundės",
+    "other": "kas {n} sekundžių"
+  },
+  "jobs.every.minutes": {
+    "one": "kas {n} minutę",
+    "few": "kas {n} minutes",
+    "many": "kas {n} minutės",
+    "other": "kas {n} minučių"
+  },
+  "jobs.every.hours": {
+    "one": "kas {n} valandą",
+    "few": "kas {n} valandas",
+    "many": "kas {n} valandos",
+    "other": "kas {n} valandų"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Interneto ir etaloninio DNS patikra",
+  "jobs.name.GEOIP_UPDATER": "GeoIP duomenų bazės atnaujinimas",
+  "jobs.name.TOPN_UPDATER": "Populiarių svetainių sąrašų atnaujinimas",
+  "jobs.name.BLOCKLIST_UPDATER": "Viešų blokavimo sąrašų atnaujinimas",
+  "jobs.name.QUERY_LOG_PERSISTER": "Užklausų žurnalo įrašymas į diską (šifruotai)",
+  "jobs.name.CACHE_PERSISTER": "Talpyklos įrašymas į diską (šifruotai)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Pašalinimų iš populiarių svetainių sąrašų įrašymas",
+  "jobs.name.PERSONAL_ZONE_TASK": "Jūsų asmeninio svetainių sąrašo atnaujinimas",
+  "jobs.name.PAUSE_WATCH": "Pristabdymo iš dėklo piktogramos tikrinimas",
+  "jobs.name.CERT_TRUST_WATCH": "Tikrinimas, ar sertifikatu pasitikima",
+  "jobs.name.HEARTBEAT_PIPE": "Atsakymas priežiūros procesui",
+  "jobs.name.HEARTBEAT_TOUCH": "Gyvybės signalo failas priežiūros procesui",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Tikrinimas, ar veikia priežiūros procesas",
+  "jobs.name.STATUS_SAMPLER": "Šio puslapio atnaujinimas realiuoju laiku",
+  "jobs.note.GEOIP_UPDATER": "ir iškart pakeitus nustatymus",
+  "jobs.note.TOPN_UPDATER": "ir iškart pakeitus nustatymus",
+  "jobs.note.BLOCKLIST_UPDATER": "ir iškart pakeitus nustatymus",
+  "jobs.note.STATUS_SAMPLER": "kol atidarytas nustatymų puslapis",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(tik kai įjungtas žurnalo įrašymas į diską)",
+  "jobs.onlyWhen.RATING_FILTER": "(tik kai įjungtas režimas „Tik populiarios svetainės“)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(tik kai įjungti vieši blokavimo sąrašai)"
 }

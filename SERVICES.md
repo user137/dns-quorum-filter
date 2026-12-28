@@ -335,6 +335,10 @@ dnsqb-service --supervised --data-dir /var/lib/dnsqb   # шлях лише аб�
 очищує лог запитів; **не** рестарт OS-процесу. Деталі й формат у
 [`CONFIGURATION.md`](CONFIGURATION.md#адмін-канал--живий-запис-providerstimeout_mode-t-52).
 
+`GET /admin/jobs` (T-230) — лише читання: фонові задачі, які служба справді запустила, і як часто
+кожна прокидається (інтервали — з констант модулів; без теки даних, під `--supervised` чи як служба
+Windows частини немає). Показує картка «Фонові задачі» в «Розширені»; формат — UI-SPEC.md.
+
 `GET /admin/overrides` і `POST /admin/overrides/add`/`/admin/overrides/remove` (T-47) — той самий
 канал, окремий `overrides_persist_lock` (незалежний ресурс, окремий файл `overrides.toml`), живий
 запис allowlist/blocklist. `GET /admin/cache-config` і `POST /admin/cache-config/apply` (T-153) —

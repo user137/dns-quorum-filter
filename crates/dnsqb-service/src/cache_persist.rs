@@ -30,7 +30,7 @@ use crate::upstream::ReqwestDohClient;
 
 /// How often the running persister rewrites the file. A hard crash loses at
 /// most this much of the cache's warming.
-const FLUSH_INTERVAL: Duration = Duration::from_secs(60);
+pub(crate) const FLUSH_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Failure modes of [`persist_cache_snapshot`] — payload-free where it matters
 /// (no plaintext, no key, no domain names); `Write`'s `io::Error` can name the

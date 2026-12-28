@@ -51,6 +51,7 @@ use crate::events::run_status_sampler;
 use crate::geoip::GeoipReader;
 use crate::geoip_credentials::{load as load_maxmind_credentials, migrate_legacy_credentials_file};
 use crate::geoip_updater::{run_geoip_updater, GeoipSource};
+use crate::jobs::JobId;
 use crate::listener::{bind_listener, BindError};
 use crate::log_persist::{load_persisted_query_log, run_query_log_persister, QueryLogInit};
 use crate::log_throttle::WarnThrottle;
@@ -295,8 +296,7 @@ pub(crate) async fn run_with(mode: RunMode, hooks: Option<ServiceHooks>) {
     .flatten()
     .collect();
     spawn_public_http_tasks(&state, geoip_path, app_data.clone());
-    // T-277: parks until an `/admin/ui` page opens `/admin/events`.
-    tokio::spawn(run_status_sampler(Arc::clone(&state)));
+    spawn_status_sampler(&state);
 
     let port = resolver_config.port;
     tracing::info!("dns-quorum-filter listening on https://127.0.0.1:{port}/dns-query");
@@ -718,7 +718,7 @@ fn spawn_mode_tasks(
     } else if supervised {
         spawn_shutdown_on_signal(state);
     } else {
-        spawn_watchdog_tasks(app_data);
+        spawn_watchdog_tasks(state, app_data);
         spawn_flag_watchers(state, app_data);
     }
 }
@@ -882,16 +882,21 @@ fn spawn_flag_watchers(state: &Arc<AppState<ReqwestDohClient>>, app_data: Option
         );
         return;
     };
-    tokio::spawn(run_pause_watcher(dir.to_path_buf(), Arc::clone(state)));
-    tokio::spawn(run_cert_trust_watch(
-        dir.join("cert.pem"),
-        Arc::clone(state),
-    ));
+    spawn_job(
+        state,
+        JobId::PauseWatch,
+        run_pause_watcher(dir.to_path_buf(), Arc::clone(state)),
+    );
+    spawn_job(
+        state,
+        JobId::CertTrustWatch,
+        run_cert_trust_watch(dir.join("cert.pem"), Arc::clone(state)),
+    );
 }
 
 /// The shared heartbeat tick for both watchdog directions (SPEC.md §7.1 #8).
 #[cfg(windows)]
-const WATCHDOG_INTERVAL: Duration = Duration::from_secs(5);
+pub(crate) const WATCHDOG_INTERVAL: Duration = Duration::from_secs(5);
 
 /// A peer channel counts as silent for one tick once its last signal is older
 /// than two intervals — one missed beat is jitter, two is a real miss. The
@@ -993,7 +998,13 @@ fn spawn_query_log_persister(
     state: &Arc<AppState<ReqwestDohClient>>,
     has_app_data: bool,
 ) -> Option<JoinHandle<()>> {
-    has_app_data.then(|| tokio::spawn(run_query_log_persister(Arc::clone(state))))
+    has_app_data.then(|| {
+        spawn_job(
+            state,
+            JobId::QueryLogPersister,
+            run_query_log_persister(Arc::clone(state)),
+        )
+    })
 }
 
 /// T-97: spawns the encrypted cache persister (a 60 s flush loop plus a final
@@ -1003,7 +1014,13 @@ fn spawn_cache_persister(
     state: &Arc<AppState<ReqwestDohClient>>,
     flusher: Option<(PathBuf, Zeroizing<[u8; 32]>)>,
 ) -> Option<JoinHandle<()>> {
-    flusher.map(|(path, key)| tokio::spawn(run_cache_persister(Arc::clone(state), path, key)))
+    flusher.map(|(path, key)| {
+        spawn_job(
+            state,
+            JobId::CachePersister,
+            run_cache_persister(Arc::clone(state), path, key),
+        )
+    })
 }
 
 /// T-108 (Батч 4.5): spawns the encrypted zone-removal-overlay persister
@@ -1013,8 +1030,13 @@ fn spawn_zone_removal_persister(
     state: &Arc<AppState<ReqwestDohClient>>,
     flusher: Option<(PathBuf, Zeroizing<[u8; 32]>)>,
 ) -> Option<JoinHandle<()>> {
-    flusher
-        .map(|(path, key)| tokio::spawn(run_zone_removal_persister(Arc::clone(state), path, key)))
+    flusher.map(|(path, key)| {
+        spawn_job(
+            state,
+            JobId::ZoneRemovalPersister,
+            run_zone_removal_persister(Arc::clone(state), path, key),
+        )
+    })
 }
 
 /// T-138 (Батч 4.5): spawns the personal-zone task (rotate/republish/persist
@@ -1024,7 +1046,13 @@ fn spawn_personal_zone_task(
     state: &Arc<AppState<ReqwestDohClient>>,
     flusher: Option<(PathBuf, Zeroizing<[u8; 32]>)>,
 ) -> Option<JoinHandle<()>> {
-    flusher.map(|(path, key)| tokio::spawn(run_personal_zone_task(Arc::clone(state), path, key)))
+    flusher.map(|(path, key)| {
+        spawn_job(
+            state,
+            JobId::PersonalZoneTask,
+            run_personal_zone_task(Arc::clone(state), path, key),
+        )
+    })
 }
 
 /// Spawns the background tasks that talk to public third parties over
@@ -1057,7 +1085,11 @@ fn spawn_public_http_tasks(
         crate::http_client::public_https_client(state.resolver_mode()),
     ) {
         (Some(path), Ok(client)) => {
-            tokio::spawn(run_geoip_updater(client, path, Arc::clone(state)));
+            spawn_job(
+                state,
+                JobId::GeoipUpdater,
+                run_geoip_updater(client, path, Arc::clone(state)),
+            );
         }
         (Some(_), Err(err)) => {
             tracing::error!("failed to build the GeoIP update HTTP client: {err}");
@@ -1071,7 +1103,11 @@ fn spawn_public_http_tasks(
         crate::http_client::public_https_client(state.resolver_mode()),
     ) {
         (Some(dir), Ok(client)) => {
-            tokio::spawn(run_topn_updater(client, dir, Arc::clone(state)));
+            spawn_job(
+                state,
+                JobId::TopnUpdater,
+                run_topn_updater(client, dir, Arc::clone(state)),
+            );
         }
         (Some(_), Err(err)) => {
             tracing::error!("failed to build the top-N list update HTTP client: {err}");
@@ -1084,7 +1120,11 @@ fn spawn_public_http_tasks(
     }
     match crate::http_client::public_https_client(state.resolver_mode()) {
         Ok(client) => {
-            tokio::spawn(run_reachability_prober(client, Arc::clone(state)));
+            spawn_job(
+                state,
+                JobId::ReachabilityProber,
+                run_reachability_prober(client, Arc::clone(state)),
+            );
         }
         Err(err) => {
             tracing::error!("failed to build the reachability probe HTTP client: {err}");
@@ -1095,7 +1135,11 @@ fn spawn_public_http_tasks(
         crate::http_client::public_https_client(state.resolver_mode()),
     ) {
         (Some(dir), Ok(client)) => {
-            tokio::spawn(run_blocklist_updater(client, dir, Arc::clone(state)));
+            spawn_job(
+                state,
+                JobId::BlocklistUpdater,
+                run_blocklist_updater(client, dir, Arc::clone(state)),
+            );
         }
         (Some(_), Err(err)) => {
             tracing::error!("failed to build the blocklist-bundle update HTTP client: {err}");
@@ -1108,12 +1152,32 @@ fn spawn_public_http_tasks(
     }
 }
 
+/// T-277: the `/admin/events` status sampler; parks until an `/admin/ui`
+/// page subscribes.
+fn spawn_status_sampler(state: &Arc<AppState<ReqwestDohClient>>) {
+    spawn_job(
+        state,
+        JobId::StatusSampler,
+        run_status_sampler(Arc::clone(state)),
+    );
+}
+
+/// T-230: starts a background task and lists it in `GET /admin/jobs` — one
+/// call, so a task can neither run unlisted nor be listed without running.
+fn spawn_job<F>(state: &Arc<AppState<ReqwestDohClient>>, job: JobId, task: F) -> JoinHandle<()>
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    state.jobs.register(job);
+    tokio::spawn(task)
+}
+
 /// Starts the three background watchdog tasks (SPEC.md §7): the channel-1
 /// heartbeat pipe server, this process's own `service.hb` touch loop (channel
 /// 2), and the `service -> watcher` decision loop. A missing app-data directory
 /// disables all three — the same tolerance every other persisted artefact in
 /// this file applies.
-fn spawn_watchdog_tasks(app_data: Option<&Path>) {
+fn spawn_watchdog_tasks(state: &Arc<AppState<ReqwestDohClient>>, app_data: Option<&Path>) {
     #[cfg(windows)]
     {
         let Some(dir) = app_data.map(Path::to_path_buf) else {
@@ -1121,16 +1185,25 @@ fn spawn_watchdog_tasks(app_data: Option<&Path>) {
             return;
         };
         let last_ping_at = Arc::new(AtomicU64::new(watchdog_now_millis()));
-        tokio::spawn(run_heartbeat_pipe_server(
-            dir.clone(),
-            Arc::clone(&last_ping_at),
-        ));
-        tokio::spawn(run_service_heartbeat_touch(dir.clone()));
-        tokio::spawn(run_service_to_watcher_watchdog(dir, last_ping_at));
+        spawn_job(
+            state,
+            JobId::HeartbeatPipe,
+            run_heartbeat_pipe_server(dir.clone(), Arc::clone(&last_ping_at)),
+        );
+        spawn_job(
+            state,
+            JobId::HeartbeatTouch,
+            run_service_heartbeat_touch(dir.clone()),
+        );
+        spawn_job(
+            state,
+            JobId::ServiceToWatcherWatchdog,
+            run_service_to_watcher_watchdog(dir, last_ping_at),
+        );
     }
     #[cfg(not(windows))]
     {
-        let _ = app_data;
+        let _ = (state, app_data);
     }
 }
 

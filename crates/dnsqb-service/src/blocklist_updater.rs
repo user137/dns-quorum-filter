@@ -86,7 +86,7 @@ const BLOCKLIST_FETCH_TIMEOUT: Duration = Duration::from_secs(600);
 /// but a daily poll is the same "generous headroom, not a race to be first"
 /// cadence [`crate::topn_updater::TOPN_CHECK_INTERVAL`] already settled on
 /// (module doc's network-politeness principle).
-const BLOCKLIST_CHECK_INTERVAL: Duration = Duration::from_hours(24);
+pub(crate) const BLOCKLIST_CHECK_INTERVAL: Duration = Duration::from_hours(24);
 
 /// Per-source refresh failure. Mirrors `topn_updater::TopnRefreshError` minus
 /// the sidecar/checksum variants (module doc — no source publishes one).

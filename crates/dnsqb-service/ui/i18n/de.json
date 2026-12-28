@@ -522,5 +522,46 @@
   "selftest.name.doh_listener.server": "Sicheres DNS (DoH) auf dem Server",
   "selftest.advice.doh_listener.no_answer.server": "Die eigene sichere DNS-Adresse des Dienstes antwortet nicht. Starten Sie den Dienst neu; wenn es wieder passiert, sehen Sie im Dienstprotokoll nach.",
   "selftest.advice.block.not_blocked.server": "Ein Eintrag Ihrer blockierten Domains wurde nicht blockiert. Starten Sie den Dienst neu; wenn es wieder passiert, sehen Sie im Dienstprotokoll nach.",
-  "selftest.advice.port_53.off.server": "Aus: Der Dienst beantwortet nur sicheres DNS auf 127.0.0.1. Siehe „Port 53 für alle Programme“."
+  "selftest.advice.port_53.off.server": "Aus: Der Dienst beantwortet nur sicheres DNS auf 127.0.0.1. Siehe „Port 53 für alle Programme“.",
+  "jobs.heading": "Hintergrundaufgaben",
+  "jobs.intro": "Was der Filterdienst selbstständig tut und wie oft. Nur zur Information.",
+  "jobs.otherProcesses": "Der Überwachungsprozess und das Infobereichssymbol führen auch eigene Prüfungen durch: alle 5 Sekunden bzw. alle 2 Sekunden.",
+  "jobs.adaptive": "{idle}; solange etwas fehlschlägt — {recheck}",
+  "jobs.onDemand": "wenn der Überwachungsprozess anfragt",
+  "jobs.every.seconds.single": "jede Sekunde",
+  "jobs.every.minutes.single": "jede Minute",
+  "jobs.every.hours.single": "jede Stunde",
+  "jobs.every.seconds": {
+    "one": "alle {n} Sekunde",
+    "other": "alle {n} Sekunden"
+  },
+  "jobs.every.minutes": {
+    "one": "alle {n} Minute",
+    "other": "alle {n} Minuten"
+  },
+  "jobs.every.hours": {
+    "one": "alle {n} Stunde",
+    "other": "alle {n} Stunden"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Prüfung von Internet und Referenz-DNS",
+  "jobs.name.GEOIP_UPDATER": "Aktualisierung der GeoIP-Datenbank",
+  "jobs.name.TOPN_UPDATER": "Aktualisierung der Listen beliebter Websites",
+  "jobs.name.BLOCKLIST_UPDATER": "Aktualisierung der öffentlichen Sperrlisten",
+  "jobs.name.QUERY_LOG_PERSISTER": "Speichern des Abfrageprotokolls auf der Festplatte (verschlüsselt)",
+  "jobs.name.CACHE_PERSISTER": "Speichern des Caches auf der Festplatte (verschlüsselt)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Speichern der Entfernungen aus den Listen beliebter Websites",
+  "jobs.name.PERSONAL_ZONE_TASK": "Aktualisierung Ihrer persönlichen Website-Liste",
+  "jobs.name.PAUSE_WATCH": "Prüfung auf eine Pause über das Infobereichssymbol",
+  "jobs.name.CERT_TRUST_WATCH": "Prüfung, ob dem Zertifikat vertraut wird",
+  "jobs.name.HEARTBEAT_PIPE": "Antworten an den Überwachungsprozess",
+  "jobs.name.HEARTBEAT_TOUCH": "Lebenszeichen-Datei für den Überwachungsprozess",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Prüfung, ob der Überwachungsprozess läuft",
+  "jobs.name.STATUS_SAMPLER": "Live-Aktualisierung dieser Seite",
+  "jobs.note.GEOIP_UPDATER": "und direkt nach einer Änderung der Einstellungen",
+  "jobs.note.TOPN_UPDATER": "und direkt nach einer Änderung der Einstellungen",
+  "jobs.note.BLOCKLIST_UPDATER": "und direkt nach einer Änderung der Einstellungen",
+  "jobs.note.STATUS_SAMPLER": "solange eine Einstellungsseite geöffnet ist",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(nur wenn das Speichern des Protokolls auf der Festplatte eingeschaltet ist)",
+  "jobs.onlyWhen.RATING_FILTER": "(nur wenn „Nur beliebte Websites“ eingeschaltet ist)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(nur wenn öffentliche Sperrlisten eingeschaltet sind)"
 }

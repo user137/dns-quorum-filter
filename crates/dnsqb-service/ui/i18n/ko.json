@@ -516,5 +516,43 @@
   "selftest.name.doh_listener.server": "서버의 보안 DNS(DoH)",
   "selftest.advice.doh_listener.no_answer.server": "서비스 자체의 보안 DNS 주소가 응답하지 않습니다. 서비스를 다시 시작하세요. 반복되면 서비스 로그를 확인하세요.",
   "selftest.advice.block.not_blocked.server": "차단 목록의 항목이 차단되지 않았습니다. 서비스를 다시 시작하세요. 반복되면 서비스 로그를 확인하세요.",
-  "selftest.advice.port_53.off.server": "꺼짐: 서비스는 127.0.0.1에서 보안 DNS에만 응답합니다. «모든 프로그램용 포트 53»을 참조하세요."
+  "selftest.advice.port_53.off.server": "꺼짐: 서비스는 127.0.0.1에서 보안 DNS에만 응답합니다. «모든 프로그램용 포트 53»을 참조하세요.",
+  "jobs.heading": "백그라운드 작업",
+  "jobs.intro": "필터 서비스가 스스로 하는 일과 그 빈도입니다. 참고용입니다.",
+  "jobs.otherProcesses": "감시 프로세스와 트레이 아이콘도 각자 확인을 합니다: 5초마다, 2초마다.",
+  "jobs.adaptive": "{idle}, 문제가 있는 동안에는 {recheck}",
+  "jobs.onDemand": "감시 프로세스가 요청할 때",
+  "jobs.every.seconds.single": "매초",
+  "jobs.every.minutes.single": "매분",
+  "jobs.every.hours.single": "매시간",
+  "jobs.every.seconds": {
+    "other": "{n}초마다"
+  },
+  "jobs.every.minutes": {
+    "other": "{n}분마다"
+  },
+  "jobs.every.hours": {
+    "other": "{n}시간마다"
+  },
+  "jobs.name.REACHABILITY_PROBER": "인터넷 및 참조 DNS 확인",
+  "jobs.name.GEOIP_UPDATER": "GeoIP 데이터베이스 업데이트",
+  "jobs.name.TOPN_UPDATER": "인기 사이트 목록 업데이트",
+  "jobs.name.BLOCKLIST_UPDATER": "공개 차단 목록 업데이트",
+  "jobs.name.QUERY_LOG_PERSISTER": "쿼리 로그를 디스크에 저장(암호화)",
+  "jobs.name.CACHE_PERSISTER": "캐시를 디스크에 저장(암호화)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "인기 사이트 목록에서 제거한 항목 저장",
+  "jobs.name.PERSONAL_ZONE_TASK": "개인 사이트 목록 업데이트",
+  "jobs.name.PAUSE_WATCH": "트레이 아이콘의 일시 중지 확인",
+  "jobs.name.CERT_TRUST_WATCH": "인증서 신뢰 여부 확인",
+  "jobs.name.HEARTBEAT_PIPE": "감시 프로세스에 응답",
+  "jobs.name.HEARTBEAT_TOUCH": "감시 프로세스용 하트비트 파일",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "감시 프로세스 실행 여부 확인",
+  "jobs.name.STATUS_SAMPLER": "이 페이지의 실시간 업데이트",
+  "jobs.note.GEOIP_UPDATER": "및 설정 변경 직후",
+  "jobs.note.TOPN_UPDATER": "및 설정 변경 직후",
+  "jobs.note.BLOCKLIST_UPDATER": "및 설정 변경 직후",
+  "jobs.note.STATUS_SAMPLER": "설정 페이지가 열려 있는 동안",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(로그 디스크 저장이 켜져 있을 때만)",
+  "jobs.onlyWhen.RATING_FILTER": "(「인기 사이트만」이 켜져 있을 때만)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(공개 차단 목록이 켜져 있을 때만)"
 }

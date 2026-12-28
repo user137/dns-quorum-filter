@@ -516,5 +516,43 @@
   "selftest.name.doh_listener.server": "DNS ที่ปลอดภัย (DoH) บนเซิร์ฟเวอร์",
   "selftest.advice.doh_listener.no_answer.server": "ที่อยู่ DNS ที่ปลอดภัยของบริการเองไม่ตอบ รีสตาร์ทบริการ หากเกิดซ้ำ ให้ดูบันทึกของบริการ",
   "selftest.advice.block.not_blocked.server": "รายการหนึ่งในรายการโดเมนที่ถูกบล็อกของคุณไม่ถูกบล็อก รีสตาร์ทบริการ หากเกิดซ้ำ ให้ดูบันทึกของบริการ",
-  "selftest.advice.port_53.off.server": "ปิดอยู่: บริการตอบเฉพาะ DNS ที่ปลอดภัยบน 127.0.0.1 ดู «พอร์ต 53 สำหรับทุกโปรแกรม»"
+  "selftest.advice.port_53.off.server": "ปิดอยู่: บริการตอบเฉพาะ DNS ที่ปลอดภัยบน 127.0.0.1 ดู «พอร์ต 53 สำหรับทุกโปรแกรม»",
+  "jobs.heading": "งานเบื้องหลัง",
+  "jobs.intro": "สิ่งที่บริการตัวกรองทำเองและความถี่ เพื่อเป็นข้อมูลเท่านั้น",
+  "jobs.otherProcesses": "กระบวนการเฝ้าดูและไอคอนในถาดระบบก็มีการตรวจสอบของตัวเองด้วย: ทุก 5 วินาทีและทุก 2 วินาที",
+  "jobs.adaptive": "{idle}; ขณะที่มีบางอย่างล้มเหลว — {recheck}",
+  "jobs.onDemand": "เมื่อกระบวนการเฝ้าดูร้องขอ",
+  "jobs.every.seconds.single": "ทุกวินาที",
+  "jobs.every.minutes.single": "ทุกนาที",
+  "jobs.every.hours.single": "ทุกชั่วโมง",
+  "jobs.every.seconds": {
+    "other": "ทุก {n} วินาที"
+  },
+  "jobs.every.minutes": {
+    "other": "ทุก {n} นาที"
+  },
+  "jobs.every.hours": {
+    "other": "ทุก {n} ชั่วโมง"
+  },
+  "jobs.name.REACHABILITY_PROBER": "ตรวจสอบอินเทอร์เน็ตและ DNS อ้างอิง",
+  "jobs.name.GEOIP_UPDATER": "อัปเดตฐานข้อมูล GeoIP",
+  "jobs.name.TOPN_UPDATER": "อัปเดตรายการเว็บไซต์ยอดนิยม",
+  "jobs.name.BLOCKLIST_UPDATER": "อัปเดตรายการบล็อกสาธารณะ",
+  "jobs.name.QUERY_LOG_PERSISTER": "จัดเก็บบันทึกการสืบค้นลงดิสก์ (เข้ารหัส)",
+  "jobs.name.CACHE_PERSISTER": "จัดเก็บแคชลงดิสก์ (เข้ารหัส)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "จัดเก็บรายการที่นำออกจากรายการเว็บไซต์ยอดนิยม",
+  "jobs.name.PERSONAL_ZONE_TASK": "อัปเดตรายการเว็บไซต์ส่วนตัวของคุณ",
+  "jobs.name.PAUSE_WATCH": "ตรวจสอบการหยุดชั่วคราวจากไอคอนในถาดระบบ",
+  "jobs.name.CERT_TRUST_WATCH": "ตรวจสอบว่าใบรับรองได้รับความเชื่อถือ",
+  "jobs.name.HEARTBEAT_PIPE": "ตอบกลับกระบวนการเฝ้าดู",
+  "jobs.name.HEARTBEAT_TOUCH": "ไฟล์สัญญาณชีพสำหรับกระบวนการเฝ้าดู",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "ตรวจสอบว่ากระบวนการเฝ้าดูกำลังทำงาน",
+  "jobs.name.STATUS_SAMPLER": "อัปเดตสดของหน้านี้",
+  "jobs.note.GEOIP_UPDATER": "และทันทีหลังจากเปลี่ยนการตั้งค่า",
+  "jobs.note.TOPN_UPDATER": "และทันทีหลังจากเปลี่ยนการตั้งค่า",
+  "jobs.note.BLOCKLIST_UPDATER": "และทันทีหลังจากเปลี่ยนการตั้งค่า",
+  "jobs.note.STATUS_SAMPLER": "ขณะที่หน้าการตั้งค่าเปิดอยู่",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(เฉพาะเมื่อเปิดการจัดเก็บบันทึกลงดิสก์)",
+  "jobs.onlyWhen.RATING_FILTER": "(เฉพาะเมื่อเปิด «เฉพาะเว็บไซต์ยอดนิยม»)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(เฉพาะเมื่อเปิดรายการบล็อกสาธารณะ)"
 }

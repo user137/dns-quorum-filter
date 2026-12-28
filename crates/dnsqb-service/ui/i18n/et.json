@@ -522,5 +522,46 @@
   "selftest.name.doh_listener.server": "Turvaline DNS (DoH) serveris",
   "selftest.advice.doh_listener.no_answer.server": "Teenuse enda turvalise DNS-i aadress ei vasta. Taaskäivitage teenus; kui see kordub, vaadake teenuse logi.",
   "selftest.advice.block.not_blocked.server": "Teie blokeeritud domeenide kirjet ei blokeeritud. Taaskäivitage teenus; kui see kordub, vaadake teenuse logi.",
-  "selftest.advice.port_53.off.server": "Väljas: teenus vastab ainult turvalisele DNS-ile aadressil 127.0.0.1. Vt „Port 53 kõigile programmidele“."
+  "selftest.advice.port_53.off.server": "Väljas: teenus vastab ainult turvalisele DNS-ile aadressil 127.0.0.1. Vt „Port 53 kõigile programmidele“.",
+  "jobs.heading": "Taustatoimingud",
+  "jobs.intro": "Mida filtriteenus ise teeb ja kui sageli. Ainult teadmiseks.",
+  "jobs.otherProcesses": "Järelevalveprotsess ja teavitusala ikoon teevad ka oma kontrolle: iga 5 sekundi ja iga 2 sekundi järel.",
+  "jobs.adaptive": "{idle}; kuni miski ei tööta — {recheck}",
+  "jobs.onDemand": "kui järelevalveprotsess küsib",
+  "jobs.every.seconds.single": "iga sekund",
+  "jobs.every.minutes.single": "iga minut",
+  "jobs.every.hours.single": "iga tund",
+  "jobs.every.seconds": {
+    "one": "iga {n} sekundi järel",
+    "other": "iga {n} sekundi järel"
+  },
+  "jobs.every.minutes": {
+    "one": "iga {n} minuti järel",
+    "other": "iga {n} minuti järel"
+  },
+  "jobs.every.hours": {
+    "one": "iga {n} tunni järel",
+    "other": "iga {n} tunni järel"
+  },
+  "jobs.name.REACHABILITY_PROBER": "Interneti ja võrdlus-DNS-i kontroll",
+  "jobs.name.GEOIP_UPDATER": "GeoIP andmebaasi uuendamine",
+  "jobs.name.TOPN_UPDATER": "Populaarsete saitide loendite uuendamine",
+  "jobs.name.BLOCKLIST_UPDATER": "Avalike blokeerimisloendite uuendamine",
+  "jobs.name.QUERY_LOG_PERSISTER": "Päringulogi salvestamine kettale (krüpteeritult)",
+  "jobs.name.CACHE_PERSISTER": "Vahemälu salvestamine kettale (krüpteeritult)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "Populaarsete saitide loenditest eemaldamiste salvestamine",
+  "jobs.name.PERSONAL_ZONE_TASK": "Teie isikliku saidiloendi uuendamine",
+  "jobs.name.PAUSE_WATCH": "Teavitusala ikoonist määratud pausi kontroll",
+  "jobs.name.CERT_TRUST_WATCH": "Sertifikaadi usaldusväärsuse kontroll",
+  "jobs.name.HEARTBEAT_PIPE": "Järelevalveprotsessile vastamine",
+  "jobs.name.HEARTBEAT_TOUCH": "Elumärgifail järelevalveprotsessi jaoks",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "Järelevalveprotsessi töötamise kontroll",
+  "jobs.name.STATUS_SAMPLER": "Selle lehe reaalajas uuendused",
+  "jobs.note.GEOIP_UPDATER": "ja kohe pärast seadete muutmist",
+  "jobs.note.TOPN_UPDATER": "ja kohe pärast seadete muutmist",
+  "jobs.note.BLOCKLIST_UPDATER": "ja kohe pärast seadete muutmist",
+  "jobs.note.STATUS_SAMPLER": "kuni mõni seadete leht on avatud",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(ainult siis, kui logi salvestamine kettale on sees)",
+  "jobs.onlyWhen.RATING_FILTER": "(ainult siis, kui „Ainult populaarsed saidid“ on sees)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(ainult siis, kui avalikud blokeerimisloendid on sees)"
 }

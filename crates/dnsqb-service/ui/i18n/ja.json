@@ -516,5 +516,43 @@
   "selftest.name.doh_listener.server": "サーバー上のセキュア DNS(DoH)",
   "selftest.advice.doh_listener.no_answer.server": "サービス自身のセキュア DNS アドレスが応答しません。サービスを再起動してください。繰り返す場合はサービスのログを確認してください。",
   "selftest.advice.block.not_blocked.server": "ブロックリストのエントリがブロックされませんでした。サービスを再起動してください。繰り返す場合はサービスのログを確認してください。",
-  "selftest.advice.port_53.off.server": "オフ: サービスは 127.0.0.1 のセキュア DNS にのみ応答します。「すべてのプログラム向けのポート 53」を参照してください。"
+  "selftest.advice.port_53.off.server": "オフ: サービスは 127.0.0.1 のセキュア DNS にのみ応答します。「すべてのプログラム向けのポート 53」を参照してください。",
+  "jobs.heading": "バックグラウンド タスク",
+  "jobs.intro": "フィルター サービスが自動で行う処理とその頻度です。参考情報です。",
+  "jobs.otherProcesses": "監視プロセスとトレイ アイコンも、それぞれ 5 秒ごと・2 秒ごとに独自のチェックを行います。",
+  "jobs.adaptive": "{idle}、問題がある間は {recheck}",
+  "jobs.onDemand": "監視プロセスから要求されたとき",
+  "jobs.every.seconds.single": "毎秒",
+  "jobs.every.minutes.single": "毎分",
+  "jobs.every.hours.single": "毎時",
+  "jobs.every.seconds": {
+    "other": "{n} 秒ごと"
+  },
+  "jobs.every.minutes": {
+    "other": "{n} 分ごと"
+  },
+  "jobs.every.hours": {
+    "other": "{n} 時間ごと"
+  },
+  "jobs.name.REACHABILITY_PROBER": "インターネットと参照DNSの確認",
+  "jobs.name.GEOIP_UPDATER": "GeoIP データベースの更新",
+  "jobs.name.TOPN_UPDATER": "人気サイト リストの更新",
+  "jobs.name.BLOCKLIST_UPDATER": "公開ブロックリストの更新",
+  "jobs.name.QUERY_LOG_PERSISTER": "クエリログのディスクへの保存 (暗号化)",
+  "jobs.name.CACHE_PERSISTER": "キャッシュのディスクへの保存 (暗号化)",
+  "jobs.name.ZONE_REMOVAL_PERSISTER": "人気サイト リストから削除した項目の保存",
+  "jobs.name.PERSONAL_ZONE_TASK": "個人用サイト リストの更新",
+  "jobs.name.PAUSE_WATCH": "トレイ アイコンからの一時停止の確認",
+  "jobs.name.CERT_TRUST_WATCH": "証明書が信頼されているかの確認",
+  "jobs.name.HEARTBEAT_PIPE": "監視プロセスへの応答",
+  "jobs.name.HEARTBEAT_TOUCH": "監視プロセス用のハートビート ファイル",
+  "jobs.name.SERVICE_TO_WATCHER_WATCHDOG": "監視プロセスが動作しているかの確認",
+  "jobs.name.STATUS_SAMPLER": "このページのライブ更新",
+  "jobs.note.GEOIP_UPDATER": "および設定変更の直後",
+  "jobs.note.TOPN_UPDATER": "および設定変更の直後",
+  "jobs.note.BLOCKLIST_UPDATER": "および設定変更の直後",
+  "jobs.note.STATUS_SAMPLER": "設定ページを開いている間",
+  "jobs.onlyWhen.QUERY_LOG_PERSIST": "(ログのディスク保存がオンのときのみ)",
+  "jobs.onlyWhen.RATING_FILTER": "(「人気サイトのみ」がオンのときのみ)",
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(公開ブロックリストがオンのときのみ)"
 }

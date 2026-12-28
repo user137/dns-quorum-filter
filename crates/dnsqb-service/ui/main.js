@@ -19,6 +19,7 @@ appBody.addEventListener("click", (event) => {
 const providersBody = document.getElementById("providers-body");
 const overridesBody = document.getElementById("overrides-body");
 const cacheConfigBody = document.getElementById("cache-config-body");
+const jobsBody = document.getElementById("jobs-body");
 const geoipBody = document.getElementById("geoip-body");
 const geoipMaxmindBody = document.getElementById("geoip-maxmind-body");
 const logBody = document.getElementById("log-body");
@@ -878,6 +879,7 @@ function renderTranslatedCards() {
   refreshBlocklistBundles(BACKGROUND);
   refreshOverrides(BACKGROUND);
   refreshCacheConfig(BACKGROUND);
+  refreshJobs(BACKGROUND);
   refreshMaxmind(BACKGROUND);
   refreshProviders(BACKGROUND);
   retranslateCustomProviderForm();
@@ -2811,6 +2813,124 @@ async function refreshCacheConfig(mode) {
     paint(cacheConfigBody, mode, () => renderCacheConfig(data), again);
   } catch (err) {
     paint(cacheConfigBody, mode, () => renderCacheConfigError(err), again);
+  }
+}
+
+// --- T-230: background tasks (#jobs-body), read-only ---
+
+async function getJobs() {
+  const response = await adminFetch("/admin/jobs");
+  if (!response.ok) {
+    throw await responseError(response);
+  }
+  return response.json();
+}
+
+function hasDictKey(key) {
+  return Object.prototype.hasOwnProperty.call(DICT, key);
+}
+
+// Whole hours, else whole minutes, else seconds; 1 gets its own word
+// ("every minute"), the rest a plural template.
+function jobEvery(secs) {
+  const units = [
+    [3600, "hours"],
+    [60, "minutes"],
+    [1, "seconds"],
+  ];
+  const [size, unit] = units.find(([step]) => secs >= step && secs % step === 0) || [1, "seconds"];
+  const n = secs / size;
+  return n === 1 ? t(`jobs.every.${unit}.single`) : tPlural(`jobs.every.${unit}`, n);
+}
+
+function jobScheduleText(schedule) {
+  switch (schedule && schedule.kind) {
+    case "EVERY":
+      return jobEvery(schedule.secs);
+    case "ADAPTIVE":
+      return t("jobs.adaptive", {
+        idle: jobEvery(schedule.idle_secs),
+        recheck: jobEvery(schedule.recheck_secs),
+      });
+    case "ON_DEMAND":
+      return t("jobs.onDemand");
+    default:
+      return null;
+  }
+}
+
+// A newer service may send an id or schedule this page has no words for:
+// it shows as sent, marked untranslatable.
+function rawText(text) {
+  const span = document.createElement("span");
+  span.setAttribute("translate", "no");
+  span.textContent = text;
+  return span;
+}
+
+function jobsHeading() {
+  const heading = document.createElement("h2");
+  heading.textContent = t("jobs.heading");
+  return heading;
+}
+
+function renderJobs(data) {
+  jobsBody.textContent = "";
+  jobsBody.appendChild(jobsHeading());
+  const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+  const intro = document.createElement("p");
+  intro.className = "card-intro";
+  intro.textContent = t("jobs.intro");
+  jobsBody.appendChild(intro);
+  const list = document.createElement("ul");
+  list.className = "jobs-list";
+  for (const job of jobs) {
+    const item = document.createElement("li");
+    const name = document.createElement("strong");
+    const nameKey = `jobs.name.${job.id}`;
+    name.appendChild(hasDictKey(nameKey) ? document.createTextNode(t(nameKey)) : rawText(String(job.id)));
+    item.appendChild(name);
+    item.appendChild(document.createTextNode(" — "));
+    const schedule = jobScheduleText(job.schedule);
+    item.appendChild(schedule === null ? rawText(JSON.stringify(job.schedule)) : document.createTextNode(schedule));
+    const noteKey = `jobs.note.${job.id}`;
+    if (hasDictKey(noteKey)) {
+      item.appendChild(document.createTextNode(` ${t(noteKey)}`));
+    }
+    const whenKey = `jobs.onlyWhen.${job.only_when}`;
+    if (job.only_when && hasDictKey(whenKey)) {
+      item.appendChild(document.createTextNode(` ${t(whenKey)}`));
+    }
+    list.appendChild(item);
+  }
+  jobsBody.appendChild(list);
+  // The watcher and the tray exist exactly when the service runs the
+  // watchdog loop against them.
+  if (jobs.some((job) => job.id === "SERVICE_TO_WATCHER_WATCHDOG")) {
+    const note = document.createElement("p");
+    note.className = "empty-note";
+    note.textContent = t("jobs.otherProcesses");
+    jobsBody.appendChild(note);
+  }
+}
+
+function renderJobsError(err) {
+  jobsBody.textContent = "";
+  jobsBody.appendChild(jobsHeading());
+  const panel = document.createElement("div");
+  panel.className = "notice warn";
+  panel.setAttribute("role", "alert");
+  panel.textContent = t("error.generic", { message: errorMessage(err) });
+  jobsBody.appendChild(panel);
+}
+
+async function refreshJobs(mode) {
+  const again = () => refreshJobs(BACKGROUND);
+  try {
+    const data = await getJobs();
+    paint(jobsBody, mode, () => renderJobs(data), again);
+  } catch (err) {
+    paint(jobsBody, mode, () => renderJobsError(err), again);
   }
 }
 
