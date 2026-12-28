@@ -837,10 +837,10 @@ pub(crate) async fn resolve_message<C: DohClient + Sync>(
             }
             message
         }
-        // Non-A/AAAA proxy path: not logged this slice - handle_query never
-        // sees the actual proxied response, and none of the four Ф1
-        // decision_source values describe a proxy pass-through (T-147, named
-        // gap, not silently dropped).
+        // Non-A/AAAA proxy path while filtering is paused, with no voters, or
+        // for a type no name verdict covers (T-299 filters the rest inside
+        // handle_query): not logged - no decision_source describes a proxy
+        // pass-through (T-147).
         (PipelineOutcome::ProxyToSingleUpstream, _) => {
             proxy_to_single_upstream(&state.client, query, &settings.timeout, baseline.current())
                 .await

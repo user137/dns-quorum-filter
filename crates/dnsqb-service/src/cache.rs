@@ -52,7 +52,8 @@ impl CacheKey {
 
 /// A cached quorum verdict (SPEC.md §4) — never `quorum::QuorumVerdict::
 /// NotApplicable`, which bypasses quorum (and therefore caching) entirely
-/// (HTTPS/SVCB etc., SPEC.md §3).
+/// (HTTPS/SVCB etc., SPEC.md §3); those types only *read* the name's A/AAAA
+/// verdict (T-299, `pipeline::non_quorum_step`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
     /// Domain resolved; the IPs a fresh quorum answer carried. Empty = NODATA

@@ -3,7 +3,7 @@
 //! actual validation result, never fabricated or blindly cleared locally
 //! (SPEC.md §3.4).
 
-use dnsqb_service::forward_response;
+use dnsqb_service::{forward_response, strip_address_hints};
 use hickory_proto::op::{Message, OpCode};
 
 #[test]
@@ -24,4 +24,39 @@ fn forward_response_preserves_cleared_ad_bit_when_upstream_did_not_validate() {
 
     let response = forward_response(&query, &upstream_response);
     assert!(!response.metadata.authentic_data);
+}
+
+#[test]
+fn data_changed_locally_is_never_ad_and_loses_its_signatures() {
+    // T-299: once a hint is removed the RRset is no longer what was signed;
+    // AD=1 or the old RRSIG would vouch for data the upstream never sent.
+    use hickory_proto::rr::rdata::svcb::{IpHint, SvcParamKey, SvcParamValue, SVCB};
+    use hickory_proto::rr::rdata::{A, NULL};
+    use hickory_proto::rr::{Name, RData, Record, RecordType};
+
+    let mut response = Message::response(0, OpCode::Query);
+    response.metadata.authentic_data = true;
+    let hint = (
+        SvcParamKey::Ipv4Hint,
+        SvcParamValue::Ipv4Hint(IpHint(vec![A(std::net::Ipv4Addr::new(203, 0, 113, 7))])),
+    );
+    response.answers.push(Record::from_rdata(
+        Name::root(),
+        300,
+        RData::SVCB(SVCB::new(1, Name::root(), vec![hint])),
+    ));
+    response.answers.push(Record::from_rdata(
+        Name::root(),
+        300,
+        RData::Unknown {
+            code: RecordType::RRSIG,
+            rdata: NULL::with(vec![0; 4]),
+        },
+    ));
+    assert!(strip_address_hints(&mut response, false, false));
+    assert!(!response.metadata.authentic_data);
+    assert!(response
+        .answers
+        .iter()
+        .all(|record| record.record_type() != RecordType::RRSIG));
 }

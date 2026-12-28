@@ -6,6 +6,7 @@
 use crate::local_forward::LocalForwarder;
 use crate::local_names::{local_answer, LocalAnswer, LocalReply};
 use hickory_proto::op::{Edns, Message, MessageType, Metadata, OpCode, Query, ResponseCode};
+use hickory_proto::rr::rdata::svcb::{Mandatory, SvcParamKey, SvcParamValue};
 use hickory_proto::rr::rdata::{A, AAAA, HINFO, SOA};
 use hickory_proto::rr::{DNSClass, Name, RData, Record, RecordType};
 use hickory_proto::ProtoError;
@@ -239,21 +240,19 @@ fn local_response(query: &Message, question: &Query, local: LocalReply) -> Messa
 
 /// The synthetic SOA of the zone made of the last `labels` labels of `name`.
 fn local_zone_soa(name: &Name, labels: u8) -> Record {
-    let zone = name.trim_to(usize::from(labels));
+    synthetic_soa(name.trim_to(usize::from(labels)), LOCAL_ZONE_SOA_TTL)
+}
+
+/// A synthetic SOA owned by `owner` whose own TTL and MINIMUM are both `ttl`
+/// (RFC 2308 §5: a resolver caches the negative answer for the smaller of
+/// the two).
+fn synthetic_soa(owner: Name, ttl: u32) -> Record {
     // A fixed valid name: the root fallback is never taken.
     let rname = Name::from_ascii("nobody.invalid.").unwrap_or_else(|_| Name::root());
     Record::from_rdata(
-        zone.clone(),
-        LOCAL_ZONE_SOA_TTL,
-        RData::SOA(SOA::new(
-            zone,
-            rname,
-            1,
-            3600,
-            1200,
-            604_800,
-            LOCAL_ZONE_SOA_TTL,
-        )),
+        owner.clone(),
+        ttl,
+        RData::SOA(SOA::new(owner, rname, 1, 3600, 1200, 604_800, ttl)),
     )
 }
 
@@ -333,14 +332,23 @@ pub fn forward_response(query: &Message, upstream_response: &Message) -> Message
     response
 }
 
+/// T-299: the longest TTL a block response advertises. The verdict cache
+/// keeps its own, longer `block_verdict_ttl` (fewer provider queries); a
+/// client re-asking every minute costs only a local cache hit and lets an
+/// allowlist change reach the OS and browser caches within a minute.
+pub const BLOCK_WIRE_TTL: u32 = 60;
+
 /// SPEC.md §3.2 (T-26): block response — NULL blocking (`0.0.0.0`/`::`) for
 /// A/AAAA, never NXDOMAIN (some browsers fall back to a different resolver on
 /// NXDOMAIN, silently bypassing the filter). NODATA (success, empty answers)
 /// for every other query type — `0.0.0.0` is semantically meaningless for
-/// e.g. MX/TXT. Never sets the AD bit: a synthesized answer isn't
-/// authenticated data.
+/// e.g. MX/TXT — with a synthetic SOA owned by the queried name (T-299, RFC
+/// 2308 §2.2: a NODATA without one is not negatively cacheable). Never sets
+/// the AD bit: a synthesized answer isn't authenticated data. `ttl` is capped
+/// at [`BLOCK_WIRE_TTL`].
 #[must_use]
 pub fn build_block_response(query: &Message, ttl: u32) -> Message {
+    let ttl = ttl.min(BLOCK_WIRE_TTL);
     let mut response = response_shell(query);
     response.metadata.authentic_data = false;
 
@@ -357,8 +365,59 @@ pub fn build_block_response(query: &Message, ttl: u32) -> Message {
         response
             .answers
             .push(Record::from_rdata(question.name().clone(), ttl, rdata));
+    } else {
+        response
+            .authorities
+            .push(synthetic_soa(question.name().clone(), ttl));
     }
     response
+}
+
+/// T-299: removes `ipv4hint`/`ipv6hint` from every SVCB/HTTPS record in
+/// `response.answers`, except where the hint is about the record's owner
+/// (target name `.`, RFC 9460 §2.5) and the caller has a fresh ALLOW verdict
+/// for that address family (`keep_v4`/`keep_v6`). A hint for another
+/// target name describes a name no verdict covered. A removed key also
+/// leaves `mandatory` (an RR whose mandatory key is missing is malformed,
+/// RFC 9460 §8), and an emptied `mandatory` goes too. When anything
+/// changed, the AD bit is cleared and the answer's RRSIGs are dropped: the
+/// data is no longer what was signed. Returns whether anything changed.
+pub fn strip_address_hints(response: &mut Message, keep_v4: bool, keep_v6: bool) -> bool {
+    let mut changed = false;
+    for record in &mut response.answers {
+        let svcb = match &mut record.data {
+            RData::HTTPS(https) => &mut https.0,
+            RData::SVCB(svcb) => svcb,
+            _ => continue,
+        };
+        let own = svcb.target_name.is_root();
+        let drop_v4 = !(own && keep_v4);
+        let drop_v6 = !(own && keep_v6);
+        let dropped = |key: &SvcParamKey| {
+            (drop_v4 && *key == SvcParamKey::Ipv4Hint) || (drop_v6 && *key == SvcParamKey::Ipv6Hint)
+        };
+        let before = svcb.svc_params.len();
+        svcb.svc_params.retain(|(key, _)| !dropped(key));
+        if svcb.svc_params.len() == before {
+            continue;
+        }
+        changed = true;
+        for (_, value) in &mut svcb.svc_params {
+            if let SvcParamValue::Mandatory(Mandatory(keys)) = value {
+                keys.retain(|key| !dropped(key));
+            }
+        }
+        svcb.svc_params.retain(|(_, value)| {
+            !matches!(value, SvcParamValue::Mandatory(Mandatory(keys)) if keys.is_empty())
+        });
+    }
+    if changed {
+        response.metadata.authentic_data = false;
+        response
+            .answers
+            .retain(|record| record.record_type() != RecordType::RRSIG);
+    }
+    changed
 }
 
 /// T-39: an honest "resolution failed" response — used when the pipeline has
@@ -409,11 +468,13 @@ pub fn build_nxdomain_response(query: &Message) -> Message {
 mod tests {
     use super::{
         build_answer_response, build_block_response, build_servfail_response, decode_wire_message,
-        encode_wire_message, RecordType,
+        encode_wire_message, strip_address_hints, RecordType, BLOCK_WIRE_TTL,
     };
     use crate::min_rrset_ttl;
     use hickory_proto::op::{Message, MessageType, Query, ResponseCode};
+    use hickory_proto::rr::rdata::svcb::{IpHint, Mandatory, SvcParamKey, SvcParamValue, SVCB};
     use hickory_proto::rr::rdata::A;
+    use hickory_proto::rr::rdata::NULL;
     use hickory_proto::rr::{Name, RData, Record};
     use std::net::{Ipv4Addr, Ipv6Addr};
     use std::str::FromStr;
@@ -644,6 +705,88 @@ mod tests {
         // SPEC.md §3.2: 0.0.0.0 is semantically meaningless for e.g. MX/TXT.
         let response = build_block_response(&query_of_type(RecordType::MX), 60);
         assert!(response.answers.is_empty());
+    }
+
+    #[test]
+    fn block_response_ttl_is_capped_and_nodata_carries_a_matching_soa() {
+        // T-299: the verdict cache may hold a block for a day; the wire says
+        // at most a minute, and RFC 2308 §5 reads min(SOA TTL, MINIMUM).
+        let a = build_block_response(&query_of_type(RecordType::A), 86_400);
+        assert!(a.answers.iter().all(|r| r.ttl == BLOCK_WIRE_TTL));
+        assert!(a.authorities.is_empty(), "an answered block needs no SOA");
+        let short = build_block_response(&query_of_type(RecordType::A), 10);
+        assert!(short.answers.iter().all(|r| r.ttl == 10));
+        for qtype in [RecordType::MX, RecordType::HTTPS] {
+            let response = build_block_response(&query_of_type(qtype), 86_400);
+            assert!(!response.metadata.authoritative);
+            let [soa] = response.authorities.as_slice() else {
+                panic!("{qtype}: one SOA");
+            };
+            assert_eq!(soa.ttl, BLOCK_WIRE_TTL);
+            assert!(matches!(&soa.data, RData::SOA(data) if data.minimum == BLOCK_WIRE_TTL));
+            assert_eq!(&soa.name, query_of_type(qtype).queries[0].name());
+        }
+    }
+
+    fn svcb_answer(params: Vec<(SvcParamKey, SvcParamValue)>) -> Message {
+        let mut message = Message::query();
+        message.metadata.authentic_data = true;
+        let owner = Name::from_ascii("example.com.").unwrap_or_else(|_| Name::root());
+        message.answers.push(Record::from_rdata(
+            owner.clone(),
+            300,
+            RData::SVCB(SVCB::new(1, Name::root(), params)),
+        ));
+        message.answers.push(Record::from_rdata(
+            owner,
+            300,
+            RData::Unknown {
+                code: RecordType::RRSIG,
+                rdata: NULL::with(vec![0; 4]),
+            },
+        ));
+        message
+    }
+
+    fn v4_hint() -> (SvcParamKey, SvcParamValue) {
+        (
+            SvcParamKey::Ipv4Hint,
+            SvcParamValue::Ipv4Hint(IpHint(vec![A(Ipv4Addr::new(203, 0, 113, 7))])),
+        )
+    }
+
+    #[test]
+    fn stripping_a_hint_also_clears_it_from_mandatory_ad_and_signatures() {
+        let mut response = svcb_answer(vec![
+            (
+                SvcParamKey::Mandatory,
+                SvcParamValue::Mandatory(Mandatory(vec![SvcParamKey::Ipv4Hint])),
+            ),
+            v4_hint(),
+            (SvcParamKey::Port, SvcParamValue::Port(8443)),
+        ]);
+        assert!(strip_address_hints(&mut response, false, false));
+        let [record] = response.answers.as_slice() else {
+            panic!("the RRSIG over the changed RRset is gone");
+        };
+        let RData::SVCB(svcb) = &record.data else {
+            panic!("SVCB kept");
+        };
+        let keys: Vec<_> = svcb.svc_params.iter().map(|(key, _)| *key).collect();
+        assert_eq!(
+            keys,
+            vec![SvcParamKey::Port],
+            "an emptied mandatory goes too"
+        );
+        assert!(!response.metadata.authentic_data);
+    }
+
+    #[test]
+    fn nothing_to_strip_leaves_the_answer_and_its_ad_bit_alone() {
+        let mut response = svcb_answer(vec![v4_hint()]);
+        assert!(!strip_address_hints(&mut response, true, false));
+        assert_eq!(response.answers.len(), 2);
+        assert!(response.metadata.authentic_data);
     }
 
     #[test]

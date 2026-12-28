@@ -29,6 +29,7 @@ about, not a coordinated attack.
 | 5. Rating filter «bubble» (T-124) | O(L) suffix walk over the query host's labels, each step an O(1) `HashSet` lookup against the zone union and the removal overlay; zero network | L = labels in the host (≤ ~10) — independent of zone size |
 | 5b. Personal learned zone (T-138, opt-in) | second independent `zone_match` over `AppState.rating_filter_personal_zone` on a step-5 miss — same O(L) shape. **Learner (after the verdict, clean quorum/cache ALLOW only):** `PersonalZoneStats::record_visit` under a write lock — O(1) for an already-tracked host; a *new* host once `MAX_TRACKED_DOMAINS` (2000) is reached runs `evict_batch` — one O(2000) pass dropping the 200 lowest `(last_visited, visits)` entries, i.e. amortised O(10) per new host | L as above; ≤ 2000 tracked hosts |
 | 6. Quorum | O(k) parallel fan-out, `FuturesUnordered` | k = enabled providers, ≤10 (SPEC.md §3.4) |
+| HTTPS/SVCB/MX/TXT/SRV (T-299) | two `moka` reads (the name's A and AAAA verdicts) + one step-5 walk, then the baseline as before; hint stripping is linear in the answer's records; zero extra network | — |
 | 7. GeoIP | O(1) effectively — bounded-depth binary lookup over the IP address's bit prefix, `maxminddb` mmap read | independent of blocked-country-list size |
 
 Steps 1 and 2 run on **every** query, cache hit or miss (they're upstream of the cache in the

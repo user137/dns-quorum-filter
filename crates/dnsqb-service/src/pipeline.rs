@@ -34,9 +34,9 @@
 //! filled in `QueryLogMeta.geoip_country`/`LogEntry.geoip_country`
 //! (`Some(code)` on a `DecisionSource::Geoip` entry, `None` otherwise) via
 //! [`geoip::blocking_country`], widened from a bare `bool` at that same task.
-//! Still a real, named gap: non-A/AAAA proxied queries (HTTPS/SVCB
-//! `ipv4hint`/`ipv6hint`) never reach this filter — they already bypass
-//! quorum entirely (SPEC.md §3), and `GeoIP` bypasses with it.
+//! Non-A/AAAA queries bypass quorum (SPEC.md §3) and so this filter; T-299
+//! instead strips HTTPS/SVCB `ipv4hint`/`ipv6hint` whenever a country is
+//! blocked ([`non_quorum_step`]).
 
 use crate::blocklist_updater::BlocklistBundleState;
 use crate::cache::{
@@ -184,9 +184,10 @@ pub enum PipelineOutcome {
     /// `quorum::QuorumOutcome::answer` (T-39), `UpstreamError::error_kind()`
     /// (T-29), and `overrides::InvalidReason` (T-37).
     Response(Message),
-    /// Neither override list matched and `query`'s type doesn't go through
-    /// cache/quorum (RFC 9460 SVCB/HTTPS etc., T-25) — the caller must proxy
-    /// this query to a single upstream directly. That dispatch itself is a
+    /// Neither override list matched and `query`'s type gets no filtering
+    /// here (filtering paused, no voters, or a type outside T-299's
+    /// `carries_name_verdict`, e.g. DS/PTR) — the caller must proxy this
+    /// query to a single upstream directly. That dispatch itself is a
     /// deliberately separate, already-documented gap (TASKS.md T-21/T-25),
     /// not this module's job: choosing *which* upstream to proxy an
     /// arbitrary record type to is a type-dispatch decision, not a verdict
@@ -670,7 +671,8 @@ async fn overrides_step<C: DohClient + Sync>(
 /// SPEC.md §5: run `query` through allowlist → blocklist → cache → quorum,
 /// in that fixed order. Allowlist and blocklist apply regardless of query
 /// type (an MX/TXT domain can be overridden too); cache and quorum apply
-/// only to A/AAAA (`requires_quorum`).
+/// only to A/AAAA (`requires_quorum`) — HTTPS/SVCB/MX/TXT/SRV read the
+/// name's A/AAAA verdict instead (T-299, [`non_quorum_step`]).
 ///
 /// # Panics
 ///
@@ -695,7 +697,21 @@ pub async fn handle_query<C: DohClient + Sync>(
         };
 
     if !requires_quorum(qtype) {
-        return (PipelineOutcome::ProxyToSingleUpstream, None);
+        if upstream.filtering_paused
+            || !ProviderEntry::any_enabled(voters)
+            || !carries_name_verdict(qtype)
+        {
+            return (PipelineOutcome::ProxyToSingleUpstream, None);
+        }
+        return non_quorum_step(
+            query,
+            client,
+            cache,
+            upstream,
+            geoip,
+            (&domain, log_domain, qtype),
+        )
+        .await;
     }
 
     if upstream.reachability == NetworkReachability::Offline {
@@ -822,6 +838,86 @@ pub async fn handle_query<C: DohClient + Sync>(
                 .await
         }
     }
+}
+
+/// T-299: the non-A/AAAA types a block of the name applies to (SPEC.md
+/// §3.2) — the ones that point a client at the name's own service. A
+/// closed list, not "every other type": DS/DNSKEY/NS/SOA of the root and
+/// TLDs and PTR of `.arpa` names must pass, or the bubble (which no TLD is
+/// "in") would break DNSSEC validation and reverse lookups.
+fn carries_name_verdict(qtype: RecordType) -> bool {
+    matches!(
+        qtype,
+        RecordType::HTTPS | RecordType::SVCB | RecordType::MX | RecordType::TXT | RecordType::SRV
+    )
+}
+
+/// The cached quorum verdict for `(domain, qtype)`, if fresh.
+async fn fresh_verdict(
+    cache: &Cache,
+    domain: &str,
+    qtype: RecordType,
+    now: Instant,
+) -> Option<CacheEntry> {
+    let key = CacheKey::new(domain, qtype).ok()?;
+    cache.get(&key).await.filter(|entry| entry.is_fresh(now))
+}
+
+/// T-299: a [`carries_name_verdict`] query. Quorum never runs for it (SPEC.md
+/// §3, ECH), and no provider is asked anything extra: a fresh cached
+/// `Block` for the name's A or AAAA, or the bubble's out-of-zone verdict,
+/// answers NODATA (logged); otherwise the query goes to the baseline, and
+/// an HTTPS/SVCB answer keeps its address hints only where a fresh ALLOW
+/// for that family exists and no `GeoIP` country is blocked (the hints'
+/// addresses are never `GeoIP`-checked) — [`crate::wire::strip_address_hints`].
+/// Not logged when proxied, as before.
+async fn non_quorum_step<C: DohClient + Sync>(
+    query: &Message,
+    client: &C,
+    cache: &CacheContext<'_>,
+    upstream: &UpstreamContext<'_>,
+    geoip: &GeoipFilter<'_>,
+    (domain, log_domain, qtype): (&str, String, RecordType),
+) -> (PipelineOutcome, Option<QueryLogMeta>) {
+    let now = Instant::now();
+    let v4 = fresh_verdict(cache.cache, domain, RecordType::A, now).await;
+    let v6 = fresh_verdict(cache.cache, domain, RecordType::AAAA, now).await;
+    if let Some(entry) = [&v4, &v6]
+        .into_iter()
+        .flatten()
+        .find(|entry| matches!(entry.verdict, Verdict::Block))
+    {
+        let ttl = duration_to_ttl_secs(entry.expires_at.saturating_duration_since(now));
+        let meta = QueryLogMeta {
+            domain: log_domain,
+            qtype,
+            decision: Decision::Blocked,
+            decision_source: DecisionSource::Cache,
+            voters: Vec::new(),
+            geoip_country: None,
+            resolved_ip_country: None,
+            zone_removal: None,
+        };
+        return (
+            PipelineOutcome::Response(build_block_response(query, ttl)),
+            Some(meta),
+        );
+    }
+    if rating_filter_step(upstream.rating_filter, &log_domain) == RatingFilterStep::OutOfZone {
+        return rating_filter_block_with_meta(query, log_domain, qtype, cache.config);
+    }
+    let mut response =
+        resolve_via_baseline(client, query, upstream.timeout, upstream.baseline_url).await;
+    if matches!(qtype, RecordType::HTTPS | RecordType::SVCB) {
+        let allowed = |entry: &Option<CacheEntry>| {
+            geoip.blocked_countries.is_empty()
+                && entry
+                    .as_ref()
+                    .is_some_and(|entry| matches!(entry.verdict, Verdict::Allow(_)))
+        };
+        crate::wire::strip_address_hints(&mut response, allowed(&v4), allowed(&v6));
+    }
+    (PipelineOutcome::Response(response), None)
 }
 
 /// The `QuorumVerdict::Block` branch of `handle_query`'s quorum step —
@@ -1395,6 +1491,15 @@ mod tests {
                 .push(Record::from_rdata(Name::root(), 300, RData::A(A(*ip))));
         }
         message
+    }
+
+    fn baseline_only_client(baseline: Message) -> MockClient {
+        MockClient {
+            quad9: MockResponse::Panic,
+            adguard: MockResponse::Panic,
+            baseline: MockResponse::Instant(baseline),
+            calls: AtomicU32::new(0),
+        }
     }
 
     fn nxdomain_message_with_soa(minimum: u32) -> Message {
@@ -2091,10 +2196,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn non_a_aaaa_without_override_match_proxies_without_consulting_any_upstream() {
+    async fn non_a_aaaa_without_a_verdict_asks_only_the_baseline() {
+        // T-299: an MX with no cached verdict and no bubble is answered by the
+        // baseline here (voters panic if asked), not handed back as a proxy.
         let overrides = OverrideLists::empty();
         let cache = Cache::new(&cache_config());
-        let client = MockClient::all_panic();
+        let client = baseline_only_client(allow_message_with_ip(Ipv4Addr::new(9, 9, 9, 9)));
 
         let (outcome, _meta) = handle_query(
             &query_for("example.com.", RecordType::MX),
@@ -2121,7 +2228,7 @@ mod tests {
             },
         )
         .await;
-        assert!(matches!(outcome, PipelineOutcome::ProxyToSingleUpstream));
+        assert!(matches!(outcome, PipelineOutcome::Response(_)));
     }
 
     #[tokio::test]
@@ -3977,7 +4084,7 @@ mod tests {
     async fn non_a_aaaa_query_produces_no_log_metadata() {
         let overrides = OverrideLists::empty();
         let cache = Cache::new(&cache_config());
-        let client = MockClient::all_panic();
+        let client = baseline_only_client(allow_message_with_ip(Ipv4Addr::new(9, 9, 9, 9)));
 
         let (_outcome, meta) = handle_query(
             &query_for("example.com.", RecordType::MX),
@@ -5297,5 +5404,289 @@ mod tests {
             Some(DecisionSource::Quorum),
             "with no bubble the filter is skipped, quorum decides"
         );
+    }
+
+    // ---- T-299: a blocked name doesn't leak through HTTPS/SVCB/MX/TXT/SRV ----
+
+    use hickory_proto::rr::rdata::svcb::{
+        Alpn, EchConfigList, IpHint, SvcParamKey, SvcParamValue, SVCB,
+    };
+    use hickory_proto::rr::rdata::{AAAA, HTTPS};
+
+    fn https_answer(target: Name) -> Message {
+        let mut message = Message::query();
+        message.metadata.response_code = ResponseCode::NoError;
+        message.metadata.authentic_data = true;
+        let svcb = SVCB::new(
+            1,
+            target,
+            vec![
+                (
+                    SvcParamKey::Alpn,
+                    SvcParamValue::Alpn(Alpn(vec!["h2".to_string()])),
+                ),
+                (
+                    SvcParamKey::Ipv4Hint,
+                    SvcParamValue::Ipv4Hint(IpHint(vec![A(Ipv4Addr::new(203, 0, 113, 7))])),
+                ),
+                (
+                    SvcParamKey::EchConfigList,
+                    SvcParamValue::EchConfigList(EchConfigList(vec![1, 2, 3])),
+                ),
+                (
+                    SvcParamKey::Ipv6Hint,
+                    SvcParamValue::Ipv6Hint(IpHint(vec![AAAA(std::net::Ipv6Addr::LOCALHOST)])),
+                ),
+            ],
+        );
+        let Ok(owner) = Name::from_str("example.com.") else {
+            panic!("valid fixture domain");
+        };
+        message
+            .answers
+            .push(Record::from_rdata(owner, 300, RData::HTTPS(HTTPS(svcb))));
+        message
+    }
+
+    fn hint_keys(response: &Message) -> Vec<SvcParamKey> {
+        response
+            .answers
+            .iter()
+            .filter_map(|record| match &record.data {
+                RData::HTTPS(https) => Some(https.0.svc_params.iter().map(|(key, _)| *key)),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    async fn insert_verdict(cache: &Cache, qtype: RecordType, verdict: Verdict) {
+        let Ok(key) = CacheKey::new("example.com", qtype) else {
+            panic!("valid domain");
+        };
+        cache
+            .insert(key, CacheEntry::new(verdict, Duration::from_secs(600)))
+            .await;
+    }
+
+    async fn run_non_quorum<C: DohClient + Sync>(
+        query: &Message,
+        client: &C,
+        cache: &Cache,
+        blocked_countries: &[String],
+        filtering_paused: bool,
+    ) -> (PipelineOutcome, Option<QueryLogMeta>) {
+        handle_query(
+            query,
+            client,
+            &OverrideLists::empty(),
+            &default_voters(),
+            &CacheContext {
+                cache,
+                config: &cache_config(),
+            },
+            &UpstreamContext {
+                blocklist_bundles: None,
+                cctld_block: &[],
+                timeout: &timeout_config(),
+                baseline_url: BASELINE_URL,
+                serve_baseline_fallback: false,
+                reachability: crate::reachability::NetworkReachability::Online,
+                filtering_paused,
+                rating_filter: None,
+            },
+            &GeoipFilter {
+                reader: None,
+                blocked_countries,
+            },
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn every_name_type_of_a_quorum_blocked_name_is_nodata_with_soa() {
+        for (verdict_type, qtype) in [
+            (RecordType::A, RecordType::HTTPS),
+            (RecordType::AAAA, RecordType::SVCB),
+            (RecordType::A, RecordType::MX),
+            (RecordType::A, RecordType::TXT),
+            (RecordType::AAAA, RecordType::SRV),
+        ] {
+            let cache = Cache::new(&cache_config());
+            insert_verdict(&cache, verdict_type, Verdict::Block).await;
+            let (outcome, meta) = run_non_quorum(
+                &query_for("example.com.", qtype),
+                &MockClient::all_panic(),
+                &cache,
+                &[],
+                false,
+            )
+            .await;
+            let PipelineOutcome::Response(response) = outcome else {
+                panic!("{qtype}: expected a Response");
+            };
+            assert_eq!(response.metadata.response_code, ResponseCode::NoError);
+            assert!(response.answers.is_empty(), "{qtype}: NODATA");
+            let Some(soa) = response.authorities.first() else {
+                panic!("{qtype}: NODATA carries an SOA");
+            };
+            assert!(matches!(&soa.data, RData::SOA(soa_data) if soa_data.minimum == soa.ttl));
+            assert!(soa.ttl <= crate::wire::BLOCK_WIRE_TTL);
+            let Some(meta) = meta else {
+                panic!("{qtype}: a block is logged");
+            };
+            assert_eq!(meta.decision, Decision::Blocked);
+            assert_eq!(meta.decision_source, DecisionSource::Cache);
+            assert_eq!(meta.qtype, qtype);
+        }
+    }
+
+    #[tokio::test]
+    async fn https_without_a_verdict_loses_its_hints_but_keeps_ech_and_alpn() {
+        let cache = Cache::new(&cache_config());
+        let (outcome, meta) = run_non_quorum(
+            &query_for("example.com.", RecordType::HTTPS),
+            &baseline_only_client(https_answer(Name::root())),
+            &cache,
+            &[],
+            false,
+        )
+        .await;
+        let PipelineOutcome::Response(response) = outcome else {
+            panic!("expected a Response");
+        };
+        assert_eq!(
+            hint_keys(&response),
+            vec![SvcParamKey::Alpn, SvcParamKey::EchConfigList]
+        );
+        assert!(
+            !response.metadata.authentic_data,
+            "changed data is never AD"
+        );
+        assert!(meta.is_none(), "a proxied answer stays unlogged");
+    }
+
+    #[tokio::test]
+    async fn https_keeps_only_the_hints_a_fresh_allow_covers() {
+        let all = vec![
+            SvcParamKey::Alpn,
+            SvcParamKey::Ipv4Hint,
+            SvcParamKey::EchConfigList,
+            SvcParamKey::Ipv6Hint,
+        ];
+        let allow = || Verdict::Allow(vec![Ipv4Addr::new(203, 0, 113, 7).into()]);
+        for (v4, v6, countries, target, expected) in [
+            (true, true, vec![], Name::root(), all.clone()),
+            (
+                true,
+                false,
+                vec![],
+                Name::root(),
+                vec![
+                    SvcParamKey::Alpn,
+                    SvcParamKey::Ipv4Hint,
+                    SvcParamKey::EchConfigList,
+                ],
+            ),
+            (
+                true,
+                true,
+                vec!["ru".to_string()],
+                Name::root(),
+                vec![SvcParamKey::Alpn, SvcParamKey::EchConfigList],
+            ),
+            (
+                true,
+                true,
+                vec![],
+                Name::from_ascii("cdn.other.example.").unwrap_or_else(|_| Name::root()),
+                vec![SvcParamKey::Alpn, SvcParamKey::EchConfigList],
+            ),
+        ] {
+            let cache = Cache::new(&cache_config());
+            if v4 {
+                insert_verdict(&cache, RecordType::A, allow()).await;
+            }
+            if v6 {
+                insert_verdict(&cache, RecordType::AAAA, allow()).await;
+            }
+            let (outcome, _) = run_non_quorum(
+                &query_for("example.com.", RecordType::HTTPS),
+                &baseline_only_client(https_answer(target.clone())),
+                &cache,
+                &countries,
+                false,
+            )
+            .await;
+            let PipelineOutcome::Response(response) = outcome else {
+                panic!("expected a Response");
+            };
+            assert_eq!(
+                hint_keys(&response),
+                expected,
+                "v4={v4} v6={v6} {countries:?} {target}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn paused_filtering_proxies_a_blocked_names_https_untouched() {
+        let cache = Cache::new(&cache_config());
+        insert_verdict(&cache, RecordType::A, Verdict::Block).await;
+        let (outcome, meta) = run_non_quorum(
+            &query_for("example.com.", RecordType::HTTPS),
+            &MockClient::all_panic(),
+            &cache,
+            &[],
+            true,
+        )
+        .await;
+        assert!(matches!(outcome, PipelineOutcome::ProxyToSingleUpstream));
+        assert!(meta.is_none());
+    }
+
+    #[tokio::test]
+    async fn the_bubble_blocks_name_types_but_never_dnssec_or_reverse_lookups() {
+        let cache = Cache::new(&cache_config());
+        let zone = zone_of(&["rozetka.com.ua"]);
+        let removed = HashSet::new();
+        let (outcome, meta) = run_with_rating_filter(
+            &query_for("nonsense-xyz.example.", RecordType::HTTPS),
+            &MockClient::all_panic(),
+            &overrides_with(vec![]),
+            &cache,
+            &zone,
+            &removed,
+            true,
+        )
+        .await;
+        let PipelineOutcome::Response(response) = outcome else {
+            panic!("expected a Response");
+        };
+        assert!(response.answers.is_empty());
+        assert!(meta.is_some_and(|meta| meta.decision_source == DecisionSource::RatingFilter));
+
+        for (name, qtype) in [
+            (".", RecordType::DNSKEY),
+            ("com.", RecordType::DS),
+            ("com.", RecordType::NS),
+            ("7.113.0.203.in-addr.arpa.", RecordType::PTR),
+        ] {
+            let (outcome, meta) = run_with_rating_filter(
+                &query_for(name, qtype),
+                &MockClient::all_panic(),
+                &overrides_with(vec![]),
+                &cache,
+                &zone,
+                &removed,
+                true,
+            )
+            .await;
+            assert!(
+                matches!(outcome, PipelineOutcome::ProxyToSingleUpstream),
+                "{name} {qtype} must pass the bubble"
+            );
+            assert!(meta.is_none());
+        }
     }
 }

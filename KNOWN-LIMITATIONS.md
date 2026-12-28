@@ -113,8 +113,11 @@ TASKS-DONE.md, never here.
   **not** write the cache, and T-97 does **not** persist `Block`, so a restart / watchdog restart
   still clears these; a retrofit of the pre-existing `fail_closed` branch is a separate task (Батч
   3.4 scoped it out).
-- **`ProxyToSingleUpstream` (non-A/AAAA: HTTPS/SVCB/MX/TXT) has no offline fast path** — it falls
-  through to its own per-query timeout while offline, not the instant SERVFAIL A/AAAA gets (T-152).
+- **Non-A/AAAA queries have no offline fast path** — HTTPS/SVCB/MX/TXT and the rest fall
+  through to their own per-query timeout while offline, not the instant SERVFAIL A/AAAA gets (T-152).
+- **A non-A/AAAA query is filtered only by what is already known about the name** (T-299): a
+  cached A/AAAA `Block` or the bubble. MX/TXT/SRV of a name nobody has asked A for yet pass
+  unfiltered, and HTTPS on a cold name arrives without `ipv4hint`/`ipv6hint` (no leak, a few ms).
 - **A `BASELINE_FALLBACK` ALLOW is not GeoIP-filtered** (T-155) — filtering already failed that
   round; `resolved_ip_country` (T-161) is still annotated. `BASELINE_FALLBACK` is also the one
   `DecisionSource` whose `LogEntry.voters` is deliberately non-empty (it carries the per-voter
