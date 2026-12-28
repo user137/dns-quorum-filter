@@ -1241,7 +1241,33 @@ function heroPresentation(heroState, stats) {
   return { ...base, state: t(`hero.${key}.state`), detail };
 }
 
-const HERO_MARK = { "is-ok": "✓", "is-bad": "✕", "is-warn": "↺" };
+// T-296: the state is told by shape too, not only colour and word
+// (mockups/gui-dashboard.html): shield + tick, shield + cross, circle + "!".
+const SHIELD = "M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z";
+const HERO_MARK = {
+  "is-ok": [SHIELD, "M9 12l2 2 4-4"],
+  "is-bad": [SHIELD, "M9 9l6 6M15 9l-6 6"],
+  "is-warn": ["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z", "M12 8v4M12 16h.01"],
+};
+const SVG_NS = "http://www.w3.org/2000/svg";
+function heroMarkIcon(cls) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "20");
+  svg.setAttribute("height", "20");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2.4");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("focusable", "false");
+  (HERO_MARK[cls] || []).forEach((d) => {
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", d);
+    svg.appendChild(path);
+  });
+  return svg;
+}
 
 // ARCH-04: the server sends an absolute time (stats.last_query_unix_ms), so an
 // idle status stays unchanged and pushes nothing; the age is worked out here
@@ -1394,7 +1420,7 @@ function renderProtectionHero(state) {
   const mark = document.createElement("span");
   mark.className = "hero-mark";
   mark.setAttribute("aria-hidden", "true");
-  mark.textContent = HERO_MARK[state.cls] || "";
+  mark.appendChild(heroMarkIcon(state.cls));
   const label = document.createElement("span");
   label.className = "hero-state";
   label.textContent = state.state;
