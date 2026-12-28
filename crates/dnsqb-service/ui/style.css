@@ -408,6 +408,7 @@ label.field-label[for] { margin-bottom: 0.25rem; }
 /* T-188: the "install the local cert" action button, only ever rendered on
    the is-bad (NOT_TRUSTED) hero. */
 .hero-action { margin-top: 0.7rem; padding: 0.4rem 0.9rem; background: var(--paper); }
+.hero-log-link { margin-top: 0.4rem; font-size: var(--fs-sm); }
 
 /* Master + per-category toggles (basic view). Row layout reuses the
    .toggle-row / .switch primitives already defined above; these add the

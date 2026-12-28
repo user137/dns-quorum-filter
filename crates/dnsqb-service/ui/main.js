@@ -1239,7 +1239,9 @@ function heroPresentation(heroState, stats) {
   if ((key === "SERVICE_UNREACHABLE" || key === "WATCHDOG_GAVE_UP") && plainDnsOn()) {
     detail = `${detail} ${t("plainDns.serviceDownNote")}`;
   }
-  return { ...base, state: t(`hero.${key}.state`), detail };
+  // T-298: the blocked count leads to those rows, as the stats card's does.
+  const action = key === "PROTECTED" && blocked > 0 ? "show-blocked" : base.action;
+  return { ...base, action, blocked, state: t(`hero.${key}.state`), detail };
 }
 
 // T-296: the state is told by shape too, not only colour and word
@@ -1459,6 +1461,17 @@ function renderProtectionHero(state) {
     action.addEventListener("click", () => grantConsentFromHero(action));
     box.appendChild(action);
     box.appendChild(privacyPolicyLink());
+  }
+  if (state.action === "show-blocked") {
+    const action = document.createElement("button");
+    action.type = "button";
+    action.className = "link-button hero-log-link";
+    action.textContent = t("app.statBlockedShow", { count: state.blocked });
+    action.addEventListener("click", () => {
+      showBlockedInLog(true);
+      logBody.scrollIntoView({ block: "start" });
+    });
+    box.appendChild(action);
   }
   protectionHero.appendChild(box);
 }
@@ -3878,6 +3891,11 @@ function decisionLabel(decision) {
 // UX-3: a blocked quorum row names the providers that blocked it, so the
 // reason is readable without opening "Details".
 function logSourceText(entry) {
+  // T-298: an allowed quorum row is the ordinary case; "Filters" on every
+  // such row was noise. The row still says "Allowed".
+  if (entry.decision === "ALLOWED" && entry.decision_source === "QUORUM") {
+    return "";
+  }
   const label = decisionSourceLabel(entry.decision_source);
   if (entry.decision !== "BLOCKED" || entry.decision_source !== "QUORUM") {
     return label;

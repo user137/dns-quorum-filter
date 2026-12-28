@@ -639,6 +639,8 @@ for (const [fn, data] of xssCalls) {
     guard("failed row offers an override", !rowButtons().includes(run(`t("log.addToBlocklistButton")`)) && !rowButtons().includes(run(`t("log.addToAllowlistButton")`)));
     const quorumBlock = { decision: "BLOCKED", decision_source: "QUORUM", voters: [{ provider_name: "quad9", status: { status: "BLOCK" } }, { provider_name: "z", status: { status: "ALLOW", ip_count: 1 } }] };
     guard("blocked quorum row does not name its blocker", run(`logSourceText(${JSON.stringify(Object.assign({}, logData.entries[0], quorumBlock))})`) === run(`t("log.blockedByTemplate", { providers: "quad9" })`));
+    guard("allowed quorum row still labelled", run(`logSourceText(${JSON.stringify(Object.assign({}, logData.entries[0], { decision: "ALLOWED", decision_source: "QUORUM" }))})`) === "");
+    guard("protected hero with blocks has no log link", run(`heroPresentation("PROTECTED", { blocked: 3, total: 9 }).action`) === "show-blocked" && run(`heroPresentation("PROTECTED", { blocked: 0, total: 9 }).action`) === undefined);
     guard("non-quorum row got a blocker list", run(`logSourceText(${JSON.stringify(logData.entries[0])})`) === run(`t("log.source.cctldBlock")`));
     created.length = 0; assigned.length = 0;
   }
