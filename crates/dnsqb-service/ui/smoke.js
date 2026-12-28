@@ -605,6 +605,24 @@ for (const [fn, data] of xssCalls) {
   guard("page not clamped when the data shrank", run("logPage") === 0 && logRows().length === 1);
   run("logPage = 0");
 
+  // T-297: an A/AAAA pair with the same outcome, seconds apart, is one row; a
+  // different outcome, a later repeat or a third type stays its own row.
+  {
+    const e = (seq, qtype, extra) => Object.assign({}, logData.entries[0], { seq, domain: "p.example", qtype, decision: "ALLOWED", decision_source: "QUORUM", timestamp_ms: 1000 + seq }, extra);
+    const shape = (entries) => run(`logRows(${JSON.stringify(entries)}).map((r) => r.map((x) => x.qtype + x.seq).join("+")).join(",")`);
+    guard("A/AAAA pair not merged", shape([e(2, "AAAA"), e(1, "A")]) === "A1+AAAA2");
+    guard("pair across an interleaved row not merged", shape([e(3, "AAAA"), Object.assign(e(2, "A"), { domain: "x.example" }), e(1, "A")]) === "A1+AAAA3,A2");
+    guard("different outcomes merged", shape([e(2, "AAAA"), e(1, "A", { decision: "BLOCKED" })]) === "AAAA2,A1");
+    guard("rows minutes apart merged", shape([e(2, "AAAA", { timestamp_ms: 900000 }), e(1, "A")]) === "AAAA2,A1");
+    guard("two A rows merged", shape([e(2, "A"), e(1, "A")]) === "A2,A1");
+    guard("HTTPS row merged", shape([e(2, "HTTPS_SVCB"), e(1, "A")]) === "HTTPS_SVCB2,A1");
+    guard("a row used twice", shape([e(3, "AAAA"), e(2, "A"), e(1, "AAAA")]) === "A2+AAAA3,AAAA1");
+    created.length = 0; assigned.length = 0;
+    run(`logPage = 0; renderLog(${JSON.stringify({ entries: [e(1, "A"), e(2, "AAAA")], truncated: false })})`);
+    guard(`a pair renders ${logRows().length} rows`, logRows().length === 1 && assigned.some(([, v]) => v === "A + AAAA"));
+    created.length = 0; assigned.length = 0;
+  }
+
   // UX-3: one row action, the one that undoes the decision; a blocked
   // quorum row names its blockers inline.
   {

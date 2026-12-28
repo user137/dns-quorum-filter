@@ -3946,17 +3946,72 @@ function voterDetailList(voters) {
   return ul;
 }
 
-function logItem(entry) {
+// T-297: a browser asks A and AAAA for the same name at once; the pair with
+// the same outcome reads as one row. Only near neighbours (other names come
+// in between) and only seconds apart, so a later repeat stays its own row.
+const LOG_PAIR_WINDOW_MS = 2000;
+const LOG_PAIR_LOOKAHEAD = 4;
+const ADDRESS_QTYPES = ["A", "AAAA"];
+function logRows(entries) {
+  const rows = [];
+  const taken = new Set();
+  entries.forEach((entry, i) => {
+    if (taken.has(i)) {
+      return;
+    }
+    const end = Math.min(entries.length, i + 1 + LOG_PAIR_LOOKAHEAD);
+    for (let j = i + 1; ADDRESS_QTYPES.includes(entry.qtype) && j < end; j++) {
+      const other = entries[j];
+      if (
+        !taken.has(j) &&
+        other.domain === entry.domain &&
+        ADDRESS_QTYPES.includes(other.qtype) &&
+        other.qtype !== entry.qtype &&
+        other.decision === entry.decision &&
+        other.decision_source === entry.decision_source &&
+        Math.abs(other.timestamp_ms - entry.timestamp_ms) <= LOG_PAIR_WINDOW_MS
+      ) {
+        taken.add(j);
+        rows.push(entry.qtype === "A" ? [entry, other] : [other, entry]);
+        return;
+      }
+    }
+    rows.push([entry]);
+  });
+  return rows;
+}
+
+// A pair's per-provider answers, one list per record type.
+function pairDetail(row) {
+  const box = document.createElement("div");
+  row.forEach((item) => {
+    if (item.voters.length === 0) {
+      return;
+    }
+    const label = document.createElement("p");
+    label.className = "log-voter-qtype";
+    label.textContent = qtypeLabel(item.qtype);
+    box.appendChild(label);
+    box.appendChild(voterDetailList(item.voters));
+  });
+  return box;
+}
+
+// One row: a single entry, or an A/AAAA pair (A first). The row's time is
+// the newer one's; its actions act on the shared domain.
+function logItem(row) {
+  const entry = row[0];
+  const newest = row.reduce((a, b) => (b.timestamp_ms > a.timestamp_ms ? b : a));
   const li = document.createElement("li");
   li.className = entry.decision === "BLOCKED" ? "log-item is-blocked" : "log-item";
 
-  const row = document.createElement("div");
-  row.className = "log-item-row";
+  const line = document.createElement("div");
+  line.className = "log-item-row";
 
   const time = document.createElement("span");
   time.className = "log-item-time";
-  time.textContent = new Date(entry.timestamp_ms).toLocaleString();
-  row.appendChild(time);
+  time.textContent = new Date(newest.timestamp_ms).toLocaleString();
+  line.appendChild(time);
 
   const domain = document.createElement("span");
   domain.className = "log-item-domain";
@@ -3964,12 +4019,12 @@ function logItem(entry) {
   // UX-2 (WCAG 2.4.6): every row has the same button labels; the domain is
   // what tells them apart to a screen reader.
   domain.id = `log-domain-${entry.seq}`;
-  row.appendChild(domain);
+  line.appendChild(domain);
 
   const qtype = document.createElement("span");
   qtype.className = "log-item-badge";
-  qtype.textContent = qtypeLabel(entry.qtype);
-  row.appendChild(qtype);
+  qtype.textContent = row.map((item) => qtypeLabel(item.qtype)).join(" + ");
+  line.appendChild(qtype);
 
   // T-161: informational country of the first resolved IP - deliberately
   // suppressed on a GEOIP-decision row, where entry.geoip_country (the IP
@@ -3982,26 +4037,28 @@ function logItem(entry) {
     geoBadge.className = "log-item-badge";
     geoBadge.title = t("log.resolvedIpCountryTitle");
     geoBadge.textContent = entry.resolved_ip_country;
-    row.appendChild(geoBadge);
+    line.appendChild(geoBadge);
   }
 
   const decision = decisionLabel(entry.decision);
   const decisionBadge = document.createElement("span");
   decisionBadge.className = `log-item-badge log-item-decision ${decision.cls}`;
   decisionBadge.textContent = decision.text;
-  row.appendChild(decisionBadge);
+  line.appendChild(decisionBadge);
 
   const source = document.createElement("span");
   source.className = "log-item-source";
   source.textContent = logSourceText(entry);
-  row.appendChild(source);
+  line.appendChild(source);
 
   const latency = document.createElement("span");
   latency.className = "log-item-latency";
-  latency.textContent = t("log.latencyTemplate", { ms: entry.latency_ms });
-  row.appendChild(latency);
+  latency.textContent = t("log.latencyTemplate", {
+    ms: Math.max(...row.map((item) => item.latency_ms)),
+  });
+  line.appendChild(latency);
 
-  li.appendChild(row);
+  li.appendChild(line);
 
   const actions = document.createElement("div");
   actions.className = "log-item-actions";
@@ -4042,11 +4099,11 @@ function logItem(entry) {
     actions.appendChild(btn);
   });
 
-  if (entry.voters.length > 0) {
+  if (row.some((item) => item.voters.length > 0)) {
     const detailBtn = document.createElement("button");
     detailBtn.type = "button";
     detailBtn.textContent = t("log.detailsButton");
-    const detail = voterDetailList(entry.voters);
+    const detail = row.length === 1 ? voterDetailList(entry.voters) : pairDetail(row);
     detail.hidden = true;
     detail.dataset.pending = "";
     detail.id = `log-detail-${entry.seq}`;
@@ -4560,7 +4617,7 @@ function renderLog(data) {
 }
 
 function logPageCount() {
-  return Math.max(1, Math.ceil(logEntriesNewestFirst.length / LOG_PAGE_SIZE));
+  return Math.max(1, Math.ceil(logRows(logEntriesNewestFirst).length / LOG_PAGE_SIZE));
 }
 
 // T-279: one page of the already-fetched window, plus the pager.
@@ -4572,9 +4629,9 @@ function renderLogPage(slot) {
   currentLogList = list;
   logUpdateMissed = false;
   list.addEventListener("focusout", () => setTimeout(releaseHeldLogUpdate, 0));
-  logEntriesNewestFirst
+  logRows(logEntriesNewestFirst)
     .slice(logPage * LOG_PAGE_SIZE, (logPage + 1) * LOG_PAGE_SIZE)
-    .forEach((entry) => list.appendChild(logItem(entry)));
+    .forEach((row) => list.appendChild(logItem(row)));
   slot.appendChild(list);
   const pages = logPageCount();
   if (pages > 1 || logHasOlder) {
