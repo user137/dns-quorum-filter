@@ -434,7 +434,7 @@ mod tests {
 
     /// Public on the desktop: the `DoH` routes and the page's own files.
     fn public(path: &str) -> bool {
-        path == "/dns-query" || path == "/health" || path.starts_with("/admin/ui")
+        path == "/dns-query" || path == "/health" || crate::request_gate::is_ui_asset(path)
     }
 
     #[tokio::test]
@@ -505,6 +505,10 @@ mod tests {
         assert!(body.get("idle_timeout_secs").is_none());
         let session = body["token"].as_str().unwrap_or_default().to_owned();
         assert_eq!(session.len(), 43);
+        assert!(
+            !body.to_string().contains(INSTALL),
+            "the install token never comes back"
+        );
         let (status, _, _) = send(
             request(
                 Method::GET,
@@ -527,6 +531,22 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "the event stream takes a session");
+        let (status, cleared, _) = send(
+            request(
+                Method::POST,
+                "/admin/log/clear",
+                &[
+                    ("host", HOST),
+                    ("origin", "https://127.0.0.1:8443"),
+                    ("authorization", &bearer(&session)),
+                ],
+                "{}",
+            ),
+            &auth,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "a session may write");
+        assert!(!cleared.to_string().contains(INSTALL));
         let (again, body) = login(&auth, &code).await;
         assert_eq!(again, StatusCode::UNAUTHORIZED, "a code works once");
         assert_eq!(body["reason"], "OPEN_FROM_TRAY");
@@ -710,6 +730,14 @@ mod tests {
     async fn the_admin_client_sends_the_install_token() {
         use hyper::service::service_fn;
         use hyper_util::rt::{TokioExecutor, TokioIo};
+        // The client reads the real credential store (no entry for a temp
+        // folder); serialised with every other store test.
+        struct StoreGuard {
+            _guard: parking_lot::MutexGuard<'static, ()>,
+        }
+        let _store = StoreGuard {
+            _guard: crate::key_store::STORE_TEST_GUARD.lock(),
+        };
         let Ok(dir) = tempfile::tempdir() else {
             panic!("tempdir");
         };

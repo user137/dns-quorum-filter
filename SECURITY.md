@@ -72,8 +72,9 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   (T-59, verified empirically — an unlisted arm added to the `match` without a `ROUTES` entry stays
   unreachable; `serve_matches_the_documented_admin_route_allowlist` fails if `ROUTES` itself drifts
   from its own hand-written expected copy). Every one of the 20 `POST /admin/*` routes
-  requires `Content-Type: application/json` (`dispatch::content_type_is_json`) as its whole CSRF
-  defense — enforced per route by `every_json_post_route_rejects_a_missing_or_wrong_content_type`,
+  requires `Content-Type: application/json` (`dispatch::content_type_is_json`) as its CSRF
+  defense (since T-307 the desktop gate adds a same-origin `Origin` check on writes and the
+  owner's token or session) — enforced per route by `every_json_post_route_rejects_a_missing_or_wrong_content_type`,
   which iterates `ROUTES` itself, so a new POST route is covered without editing the test: not a
   CORS-simple content type, so a cross-origin write forces a preflight this service never
   answers. (`POST /dns-query` is the one POST outside this gate; it accepts only
@@ -84,7 +85,8 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   Network Access first and sends nothing without it; decided 2026-11-14 to document, not gate, see
   DECISIONS.md and KNOWN-LIMITATIONS.md.) Every field these routes accept, with the sink it reaches and the
   test that pins it, is tabulated in the T-270 injection audit (`review/QA-FIX-PLAN.md`, wave 0). DNS-rebinding is closed independently by the leaf cert's narrow SAN set
-  (`127.0.0.1`/`::1`/`localhost` only, T-48), not by this gate. `POST /admin/reset` (T-149) reloads
+  (`127.0.0.1`/`::1`/`localhost` only, T-48), and since T-307 also by the desktop gate's loopback
+  `Host` check. `POST /admin/reset` (T-149) reloads
   both on-disk TOML files and clears the cache + query log — a malformed file on disk fails closed
   (500, live state untouched), never a partial apply. **`POST /admin/shutdown` (T-149) is the
   highest blast-radius route on this whole channel** — it terminates the entire `dnsqb-service`

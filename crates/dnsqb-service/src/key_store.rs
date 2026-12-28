@@ -2,7 +2,8 @@
 //! plaintext files on disk (SPEC.md §2: "Приватний ключ — у платформному secure
 //! storage … **ніколи не plaintext-файлом поруч із конфігом**"; the ACL-locked
 //! plaintext files were the explicitly-tracked MVP fallback, "технічний борг …
-//! а не дефолт назавжди"). Four secrets go through here: the local `DoH`
+//! а не дефолт назавжди"). Five secrets go through here (the fifth, T-307's
+//! desktop admin install token, [`admin_token_entry`]): the local `DoH`
 //! listener's TLS private key (T-67, [`tls_key_entry`]), the optional
 //! `MaxMind GeoLite2` download credentials (T-163, [`maxmind_credentials_entry`]),
 //! the symmetric key for the opt-in encrypted on-disk persistence
@@ -233,8 +234,7 @@ pub enum KeyStoreError {
 /// install rooted at `app_data_dir` — `<prefix>:<8-byte app-data-dir hash,
 /// hex>`. See the module documentation for why this is path-derived rather than
 /// constant, and [`crate::paths::app_data_dir_hash`] for the hash itself and
-/// how the path is normalized before hashing (shared with the watchdog IPC
-/// pipe name, SPEC.md §7.1 #6).
+/// how the path is normalized before hashing.
 fn entry_name(prefix: &str, app_data_dir: &Path) -> String {
     format!("{prefix}:{}", crate::paths::app_data_dir_hash(app_data_dir))
 }

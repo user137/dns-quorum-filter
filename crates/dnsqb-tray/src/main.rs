@@ -857,8 +857,6 @@ fn open_settings(app_data: PathBuf, port: u16, locale: String) {
     std::thread::spawn(move || open_settings_now(&app_data, port, &locale));
 }
 
-/// [`open_settings`] on the calling thread, for a caller already off the
-/// event loop (the first-run wizard).
 fn open_settings_now(app_data: &Path, port: u16, locale: &str) {
     let code = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -1502,7 +1500,9 @@ fn run_setup_wizard(
                 // `?` above with the marker still unwritten.
                 onboarding::mark_onboarding_seen(&app_data);
                 refresh_service_cert_trust(&app_data, port);
-                open_settings_now(&app_data, port, &settings_locale);
+                // Its own thread: this closure holds the trust-store lock, and
+                // the code request (up to 5 s) or its error dialog must not.
+                open_settings(app_data.clone(), port, settings_locale);
                 Ok(trust_store_outcome_text(outcome, &locale))
             },
         );

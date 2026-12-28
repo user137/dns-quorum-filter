@@ -55,7 +55,7 @@ flowchart TD
 
     Install --> Ok{"Ok?"}
     Ok -->|Err| DlgErr["rfd діалог «Не вдалося: {err}»<br/>marker НЕ записано → майстер повторить наступний запуск"]
-    Ok -->|Ok| MarkSeen2["mark_onboarding_seen()<br/>open_settings_now: код → /admin/ui#login= (T-307)<br/>rfd діалог «Успішно»"]
+    Ok -->|Ok| MarkSeen2["mark_onboarding_seen()<br/>open_settings: код → /admin/ui#login= (T-307)<br/>rfd діалог «Успішно»"]
     MarkSeen2 --> Recheck["trust.request_recheck() (після certutil-мутації)<br/>→ іконка/hero зеленіють"]
 ```
 

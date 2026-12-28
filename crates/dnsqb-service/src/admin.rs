@@ -2203,7 +2203,15 @@ impl AdminClient {
         method: reqwest::Method,
         url: String,
     ) -> Result<reqwest::RequestBuilder, AdminClientError> {
+        // `/health` and `/dns-query` are open on every channel: a credential
+        // store that can't be read must not fail them (watchdog channel 3).
+        let admin = url
+            .strip_prefix(self.base_url.as_str())
+            .is_some_and(|path| path.starts_with("/admin/"));
         let builder = self.client.request(method, url);
+        if !admin {
+            return Ok(builder);
+        }
         let token = match &self.token {
             #[cfg(feature = "server")]
             TokenSource::None => None,

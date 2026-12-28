@@ -219,6 +219,9 @@ if ($consentStatus -and $consentStatus.domain_sharing_consent -eq 'not_given') {
 # --- unknown route stays closed ------------------------------------------------------------
 $r = Invoke-Route GET '/admin/does-not-exist'
 Check 'GET unknown route' ($r.Status -eq 404) "status=$($r.Status)"
+if ($InjectFailure) {
+    Check 'injected failure (unknown route must be 200)' ($r.Status -eq 200) "status=$($r.Status)"
+}
 
 # --- T-307: without the install token every admin route is refused ------------------------
 foreach ($path in '/admin/status', '/admin/log', '/admin/does-not-exist') {
@@ -228,9 +231,6 @@ foreach ($path in '/admin/status', '/admin/log', '/admin/does-not-exist') {
 }
 $r = Invoke-Route GET '/health' -NoToken
 Check 'GET /health without the token still answers' ($r.Status -eq 200) "status=$($r.Status)"
-if ($InjectFailure) {
-    Check 'injected failure (unknown route must be 200)' ($r.Status -eq 200) "status=$($r.Status)"
-}
 
 # --- mutation round trip: POST /admin/config with the current values -----------------------
 # Not `$before = if (...) { ReadAllBytes }`: the pipeline would unroll the byte[] into an

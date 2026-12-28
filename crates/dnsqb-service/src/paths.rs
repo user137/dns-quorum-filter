@@ -59,9 +59,9 @@ pub fn app_data_dir() -> Result<PathBuf, PathsError> {
 }
 
 /// The first 8 bytes of `SHA-1(normalized app_data_dir)`, hex-encoded — the
-/// per-install isolation suffix shared by the OS-secret-store entry names
-/// ([`crate::key_store`]) and the watchdog IPC pipe name (SPEC.md §7.1 #1 / #6),
-/// so a scratch instance in its own app-data directory never collides with a
+/// per-install isolation suffix of the OS-secret-store entry names
+/// ([`crate::key_store`]; the watchdog pipe name is random since T-308), so a
+/// scratch instance in its own app-data directory never collides with a
 /// real one.
 ///
 /// The path is normalized before hashing — lowercased (Windows paths are

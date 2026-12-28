@@ -111,7 +111,7 @@
 
 use dnsqb_service::{
     app_data_dir, decode_wire_message, doh_get_url, encode_wire_message, read_pid_file,
-    InstanceRole,
+    AdminClient, InstanceRole,
 };
 use hickory_proto::op::{Message, Query};
 use hickory_proto::rr::{DNSClass, Name, RecordType};
@@ -162,7 +162,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
 async fn run_load_curves(port: u16) -> Result<(), Box<dyn Error>> {
     let base_url = format!("https://127.0.0.1:{port}/dns-query");
-    let admin_base = format!("https://127.0.0.1:{port}");
     let app_data = app_data_dir()?;
     let cert_pem = std::fs::read(app_data.join("cert.pem"))?;
     let query_bytes = build_query_bytes(TARGET_DOMAIN)?;
@@ -170,7 +169,7 @@ async fn run_load_curves(port: u16) -> Result<(), Box<dyn Error>> {
 
     println!("=== curve 1: n=1 override entry ===");
     write_overrides_blocklist(&app_data, vec![TARGET_DOMAIN.to_string()])?;
-    reset_service(&cert_pem, &admin_base).await?;
+    reset_service(&app_data, port).await?;
     verify_block_response(&cert_pem, &url).await?;
     run_ramp(
         "many connections x 1 request",
@@ -195,7 +194,7 @@ async fn run_load_curves(port: u16) -> Result<(), Box<dyn Error>> {
         .collect();
     padded.push(TARGET_DOMAIN.to_string());
     write_overrides_blocklist(&app_data, padded)?;
-    reset_service(&cert_pem, &admin_base).await?;
+    reset_service(&app_data, port).await?;
     run_ramp(
         "many connections x 1 request",
         &cert_pem,
@@ -216,7 +215,7 @@ async fn run_load_curves(port: u16) -> Result<(), Box<dyn Error>> {
     // Leave the scratch instance's overrides.toml empty rather than full of
     // synthetic padding entries.
     write_overrides_blocklist(&app_data, Vec::new())?;
-    reset_service(&cert_pem, &admin_base).await?;
+    reset_service(&app_data, port).await?;
 
     Ok(())
 }
@@ -230,7 +229,6 @@ async fn slow_loris_mode(
     handshake_timeout_ms: u64,
 ) -> Result<(), Box<dyn Error>> {
     let base_url = format!("https://127.0.0.1:{port}/dns-query");
-    let admin_base = format!("https://127.0.0.1:{port}");
     let app_data = app_data_dir()?;
     let cert_pem = std::fs::read(app_data.join("cert.pem"))?;
     let query_bytes = build_query_bytes(TARGET_DOMAIN)?;
@@ -243,7 +241,7 @@ async fn slow_loris_mode(
         "=== slow-loris mode: ceiling={ceiling}, handshake_timeout_ms={handshake_timeout_ms} ==="
     );
     write_overrides_blocklist(&app_data, vec![TARGET_DOMAIN.to_string()])?;
-    reset_service(&cert_pem, &admin_base).await?;
+    reset_service(&app_data, port).await?;
     verify_block_response(&cert_pem, &url).await?;
 
     let rss_idle = pid.and_then(sample_rss_bytes);
@@ -306,7 +304,7 @@ async fn slow_loris_mode(
 
     drop(held);
     write_overrides_blocklist(&app_data, Vec::new())?;
-    reset_service(&cert_pem, &admin_base).await?;
+    reset_service(&app_data, port).await?;
     Ok(())
 }
 
@@ -391,14 +389,9 @@ fn build_pinned_client_builder(cert_pem: &[u8]) -> Result<reqwest::ClientBuilder
     Ok(reqwest::Client::builder().tls_certs_only([cert]))
 }
 
-async fn reset_service(cert_pem: &[u8], admin_base: &str) -> Result<(), Box<dyn Error>> {
-    let client = build_pinned_client_builder(cert_pem)?.build()?;
-    client
-        .post(format!("{admin_base}/admin/reset"))
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .send()
-        .await?
-        .error_for_status()?;
+/// Through `AdminClient`: since T-307 `/admin/*` needs the install token.
+async fn reset_service(app_data: &std::path::Path, port: u16) -> Result<(), Box<dyn Error>> {
+    AdminClient::new(app_data, port)?.reset().await?;
     Ok(())
 }
 

@@ -16,7 +16,9 @@ TASKS-DONE.md, never here.
   If the browser first shows its certificate warning for longer than the code's 60 s, the page shows the
   same panel. Not yet seen in a browser: the routes were checked with curl on a scratch instance, the
   page's sign-in only by `smoke.js` (Firefox refuses an untrusted scratch certificate) — an MSIX install
-  on a VM is still due.
+  on a VM is still due. If the service cannot read or mint the install token (Credential Manager error at start),
+  `/admin/*` stays closed until a restart and the tray shows "service unreachable" although DNS filtering works —
+  the reason is only in `service.log`.
 - **Heartbeat pipe access list (T-308)** — the pipe name is random per start and published only after
   the first instance exists, so another account cannot create it first. The pipe keeps Windows' default
   access list (any local account may open it for reading): such a client can hold the single instance for
