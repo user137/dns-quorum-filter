@@ -1802,7 +1802,10 @@ mod tests {
     #[test]
     fn a_directory_open_to_others_warns() {
         let mut inputs = healthy();
-        inputs.dir = DirState::OpenToOthers(0o755);
+        inputs.edition = EditionFacts::Server {
+            dir: DirState::OpenToOthers(0o755),
+            admin_auth: Some(Ok(true)),
+        };
         let (checks, code) = evaluate(&inputs);
         assert_eq!(code, 0);
         assert_eq!(result_of(&checks, "data_directory"), Outcome::Warn);
