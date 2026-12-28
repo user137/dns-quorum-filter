@@ -47,6 +47,7 @@ mod nudge_popup;
 mod onboarding;
 mod self_uninstall;
 mod status;
+mod top_dialog;
 
 use dnsqb_service::{
     acquire_instance_guard, app_data_dir, clear_stop_flag, ensure_sibling_running, init_logging,
@@ -154,10 +155,15 @@ static LOOP_PROXY: OnceLock<EventLoopProxy<()>> = OnceLock::new();
 /// Wakes the event loop from any thread so it re-reads the status, trust and
 /// menu state now instead of at the next [`EVENT_POLL_INTERVAL`] deadline.
 pub(crate) fn wake_event_loop() {
-    if let Some(proxy) = LOOP_PROXY.get() {
-        // Err only once the event loop has exited — nothing left to wake.
-        let _ = proxy.send_event(());
-    }
+    // False only once the event loop has exited — nothing left to wake.
+    let _ = try_wake_event_loop();
+}
+
+/// [`wake_event_loop`], telling whether a running loop got the wake.
+pub(crate) fn try_wake_event_loop() -> bool {
+    LOOP_PROXY
+        .get()
+        .is_some_and(|proxy| proxy.send_event(()).is_ok())
 }
 
 /// Handles every menu event queued since the last wake, stopping once one of
@@ -333,6 +339,7 @@ fn main() {
     };
     let mut browser_nudge_popup: Option<nudge_popup::NudgePopup> = None;
     let mut remove_all_owner: Option<tao::window::Window> = None;
+    let mut dialog_owners = top_dialog::Owners::default();
 
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::WaitUntil(Instant::now() + EVENT_POLL_INTERVAL);
@@ -347,6 +354,7 @@ fn main() {
             return;
         }
 
+        top_dialog::drain(&mut dialog_owners, target);
         let observed = status_handle.current();
         let trusted = trust.is_trusted();
         menu_items.sync_recovery(observed, &mut last_recovery);
@@ -877,16 +885,17 @@ fn open_settings_now(app_data: &Path, port: u16, locale: &str) {
         Ok(code) => browser::open_in_default_browser(&settings_url(port, &code)),
         Err(err) => {
             tracing::warn!("open settings failed: {err}");
-            rfd::MessageDialog::new()
-                .set_title(dialog_title(&i18n::t(locale, "menu.openSettings")))
-                .set_description(i18n::t_args(
-                    locale,
-                    "dialog.failedTemplate",
-                    &[("err", &err)],
-                ))
-                .set_level(rfd::MessageLevel::Error)
-                .set_buttons(rfd::MessageButtons::Ok)
-                .show();
+            top_dialog::show(
+                rfd::MessageDialog::new()
+                    .set_title(dialog_title(&i18n::t(locale, "menu.openSettings")))
+                    .set_description(i18n::t_args(
+                        locale,
+                        "dialog.failedTemplate",
+                        &[("err", &err)],
+                    ))
+                    .set_level(rfd::MessageLevel::Error)
+                    .set_buttons(rfd::MessageButtons::Ok),
+            );
         }
     }
 }
@@ -973,30 +982,32 @@ fn show_trust_store_result<E: std::fmt::Display>(
     match result {
         Ok(outcome) => {
             tracing::info!("{action_name} succeeded: {outcome}");
-            rfd::MessageDialog::new()
-                .set_title(dialog_title)
-                .set_description(i18n::t_args(
-                    locale,
-                    "dialog.successTemplate",
-                    &[("outcome", &outcome)],
-                ))
-                .set_level(rfd::MessageLevel::Info)
-                .set_buttons(rfd::MessageButtons::Ok)
-                .show();
+            top_dialog::show(
+                rfd::MessageDialog::new()
+                    .set_title(dialog_title)
+                    .set_description(i18n::t_args(
+                        locale,
+                        "dialog.successTemplate",
+                        &[("outcome", &outcome)],
+                    ))
+                    .set_level(rfd::MessageLevel::Info)
+                    .set_buttons(rfd::MessageButtons::Ok),
+            );
         }
         Err(err) => {
             let err = err.to_string();
             tracing::warn!("{action_name} failed: {err}");
-            rfd::MessageDialog::new()
-                .set_title(dialog_title)
-                .set_description(i18n::t_args(
-                    locale,
-                    "dialog.failedTemplate",
-                    &[("err", &err)],
-                ))
-                .set_level(rfd::MessageLevel::Error)
-                .set_buttons(rfd::MessageButtons::Ok)
-                .show();
+            top_dialog::show(
+                rfd::MessageDialog::new()
+                    .set_title(dialog_title)
+                    .set_description(i18n::t_args(
+                        locale,
+                        "dialog.failedTemplate",
+                        &[("err", &err)],
+                    ))
+                    .set_level(rfd::MessageLevel::Error)
+                    .set_buttons(rfd::MessageButtons::Ok),
+            );
         }
     }
 }
@@ -1071,23 +1082,25 @@ fn spawn_remove_all_and_quit(app_data: PathBuf, locale: String) {
         };
         let report = format_uninstall_report(&removed, &locale);
         tracing::info!("remove-all-local-state finished:\n{report}");
-        rfd::MessageDialog::new()
-            .set_title(dialog_title(&i18n::t(&locale, "menu.removeAll")))
-            .set_description(i18n::t_args(
-                &locale,
-                "uninstall.reportDialogTemplate",
-                &[("report", &report)],
-            ))
-            .set_level(rfd::MessageLevel::Info)
-            .set_buttons(rfd::MessageButtons::Ok)
-            .show();
-        if let Err(failure_text) = self_uninstall::spawn_app_data_dir_wipe(&app_data, &locale) {
+        top_dialog::show(
             rfd::MessageDialog::new()
                 .set_title(dialog_title(&i18n::t(&locale, "menu.removeAll")))
-                .set_description(failure_text)
-                .set_level(rfd::MessageLevel::Warning)
-                .set_buttons(rfd::MessageButtons::Ok)
-                .show();
+                .set_description(i18n::t_args(
+                    &locale,
+                    "uninstall.reportDialogTemplate",
+                    &[("report", &report)],
+                ))
+                .set_level(rfd::MessageLevel::Info)
+                .set_buttons(rfd::MessageButtons::Ok),
+        );
+        if let Err(failure_text) = self_uninstall::spawn_app_data_dir_wipe(&app_data, &locale) {
+            top_dialog::show(
+                rfd::MessageDialog::new()
+                    .set_title(dialog_title(&i18n::t(&locale, "menu.removeAll")))
+                    .set_description(failure_text)
+                    .set_level(rfd::MessageLevel::Warning)
+                    .set_buttons(rfd::MessageButtons::Ok),
+            );
         }
         browser::open_windows_apps_settings();
         QUIT_REQUESTED.store(true, Ordering::SeqCst);
@@ -1639,16 +1652,17 @@ fn ask_for_consent(
         Err(err) => {
             let err = err.to_string();
             tracing::warn!("consent could not be sent: {err}");
-            rfd::MessageDialog::new()
-                .set_title(dialog_title(&i18n::t(locale, "onboarding.consentTitle")))
-                .set_description(i18n::t_args(
-                    locale,
-                    "dialog.failedTemplate",
-                    &[("err", &err)],
-                ))
-                .set_level(rfd::MessageLevel::Error)
-                .set_buttons(rfd::MessageButtons::Ok)
-                .show();
+            top_dialog::show(
+                rfd::MessageDialog::new()
+                    .set_title(dialog_title(&i18n::t(locale, "onboarding.consentTitle")))
+                    .set_description(i18n::t_args(
+                        locale,
+                        "dialog.failedTemplate",
+                        &[("err", &err)],
+                    ))
+                    .set_level(rfd::MessageLevel::Error)
+                    .set_buttons(rfd::MessageButtons::Ok),
+            );
         }
     }
     ConsentStep::Granted
