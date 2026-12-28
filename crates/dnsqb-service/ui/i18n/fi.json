@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Toiminnon ”Vain suositut sivustot” henkilökohtainen lista tallennetaan levylle salattuun tiedostoon (personal-zone.enc) - se muistaa, millä sivustoilla käyt usein tai säännöllisesti. Poista käytöstä: <code>[personal_zone] enabled = false</code> tiedostossa resolver_config.toml.",
   "warning.notPersisted": "Muutos otettiin käyttöön, mutta sitä EI tallennettu levylle - se ei säily palvelun uudelleenkäynnistyksen yli.",
   "common.helpAriaLabel": "Ohje",
+  "common.loading": "Ladataan…",
   "timeoutConfig.heading": "Toiminta virhetilanteessa",
   "timeoutConfig.baselineFallbackLabel": "Kun mikään suodatin ei vastaa lainkaan, avaa sivusto suodattamattoman vertailu-DNS:n kautta (ohittaa yllä olevan valinnan; oletuksena pois päältä)",
   "timeoutConfig.mode.failOpen": "Anna sivuston aueta",

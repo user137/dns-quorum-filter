@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Личният списък на «Само популярни сайтове» се запазва на диска в криптиран файл (personal-zone.enc) - той помни кои сайтове посещавате често или редовно. За да изключите: <code>[personal_zone] enabled = false</code> в resolver_config.toml.",
   "warning.notPersisted": "Промяната е приложена, но НЕ е запазена на диска - тя няма да оцелее при рестартиране на услугата.",
   "common.helpAriaLabel": "Помощ",
+  "common.loading": "Зареждане…",
   "timeoutConfig.heading": "Поведение при грешка",
   "timeoutConfig.baselineFallbackLabel": "Когато нито един филтър не отговори, сайтът да се отвори чрез нефилтрирания референтен DNS (има предимство пред избора по-горе; изключено по подразбиране)",
   "timeoutConfig.mode.failOpen": "Сайтът да се отвори",

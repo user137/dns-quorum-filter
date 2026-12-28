@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "รายการส่วนตัวของ «เฉพาะเว็บไซต์ยอดนิยม» จะถูกบันทึกลงดิสก์ในไฟล์ที่เข้ารหัส (personal-zone.enc) - ซึ่งจดจำว่าคุณเข้าชมเว็บไซต์ใดบ่อยหรือเป็นประจำ หากต้องการปิดใช้งาน: <code>[personal_zone] enabled = false</code> ใน resolver_config.toml",
   "warning.notPersisted": "การเปลี่ยนแปลงถูกนำไปใช้แล้วแต่ไม่ได้บันทึกลงดิสก์ - จะไม่คงอยู่หากรีสตาร์ทบริการ",
   "common.helpAriaLabel": "ช่วยเหลือ",
+  "common.loading": "กำลังโหลด…",
   "timeoutConfig.heading": "พฤติกรรมเมื่อล้มเหลว",
   "timeoutConfig.baselineFallbackLabel": "เมื่อไม่มีตัวกรองใดตอบเลย ให้เปิดเว็บไซต์ผ่าน DNS อ้างอิงที่ไม่ผ่านการกรอง (มีผลเหนือตัวเลือกด้านบน ปิดไว้โดยค่าเริ่มต้น)",
   "timeoutConfig.mode.failOpen": "ให้เว็บไซต์เปิดได้",

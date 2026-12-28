@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Osobni popis načina „Samo popularne stranice“ sprema se na disk u šifriranu datoteku (personal-zone.enc) - pamti koje stranice često ili redovito posjećujete. Za onemogućavanje: <code>[personal_zone] enabled = false</code> u resolver_config.toml.",
   "warning.notPersisted": "Promjena je primijenjena, ali NIJE spremljena na disk - neće preživjeti ponovno pokretanje usluge.",
   "common.helpAriaLabel": "Pomoć",
+  "common.loading": "Učitavanje…",
   "timeoutConfig.heading": "Ponašanje pri kvaru",
   "timeoutConfig.baselineFallbackLabel": "Kad nijedan filtar uopće ne odgovori, otvori stranicu pomoću referentnog DNS-a bez filtriranja (nadjačava gornji izbor; prema zadanim postavkama isključeno)",
   "timeoutConfig.mode.failOpen": "Dopusti otvaranje stranice",

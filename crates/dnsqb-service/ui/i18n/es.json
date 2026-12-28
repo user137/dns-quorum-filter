@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "La lista personal de «Solo sitios populares» se guarda en el disco en un archivo cifrado (personal-zone.enc) - recuerda qué sitios visita con frecuencia o con regularidad. Para desactivar: <code>[personal_zone] enabled = false</code> en resolver_config.toml.",
   "warning.notPersisted": "El cambio se aplicó pero NO se guardó en el disco - no sobrevivirá a un reinicio del servicio.",
   "common.helpAriaLabel": "Ayuda",
+  "common.loading": "Cargando…",
   "timeoutConfig.heading": "Comportamiento ante fallos",
   "timeoutConfig.baselineFallbackLabel": "Cuando ningún filtro responde en absoluto, abrir el sitio mediante el DNS de referencia sin filtrar (prevalece sobre la opción de arriba; desactivado por defecto)",
   "timeoutConfig.mode.failOpen": "Dejar que el sitio se abra",

@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "A „Csak népszerű oldalak” személyes listája titkosított fájlban kerül lemezre (personal-zone.enc) - megjegyzi, mely oldalakat látogatja gyakran vagy rendszeresen. Letiltás: <code>[personal_zone] enabled = false</code> a resolver_config.toml fájlban.",
   "warning.notPersisted": "A módosítás alkalmazva lett, de NEM lett elmentve a lemezre - nem éli túl a szolgáltatás újraindítását.",
   "common.helpAriaLabel": "Súgó",
+  "common.loading": "Betöltés…",
   "timeoutConfig.heading": "Viselkedés hiba esetén",
   "timeoutConfig.baselineFallbackLabel": "Ha egyik szűrő sem válaszol, az oldal a szűretlen referencia-DNS-en keresztül nyíljon meg (felülírja a fenti választást; alapértelmezés szerint kikapcsolva)",
   "timeoutConfig.mode.failOpen": "Az oldal megnyílhat",

@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Osobní seznam funkce „Jen oblíbené weby“ se ukládá na disk do šifrovaného souboru (personal-zone.enc) - pamatuje si, které weby navštěvujete často nebo pravidelně. Vypnutí: <code>[personal_zone] enabled = false</code> v resolver_config.toml.",
   "warning.notPersisted": "Změna byla použita, ale NEBYLA uložena na disk - nepřežije restart služby.",
   "common.helpAriaLabel": "Nápověda",
+  "common.loading": "Načítání…",
   "timeoutConfig.heading": "Chování při selhání",
   "timeoutConfig.baselineFallbackLabel": "Když neodpoví vůbec žádný filtr, otevřít web přes nefiltrovaný referenční DNS (má přednost před volbou výše; ve výchozím stavu vypnuto)",
   "timeoutConfig.mode.failOpen": "Nechat web otevřít",

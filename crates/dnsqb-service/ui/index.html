@@ -202,7 +202,7 @@
        "filtering not active" warning render here, in the basic view, not
        hidden in the advanced disclosure (CLAUDE.md / SPEC.md §8.1). -->
   <div id="filter-controls-body" class="card">
-    <p>Завантаження…</p>
+    <p data-i18n="common.loading">Завантаження…</p>
   </div>
   <!-- T-286: consent given + its withdrawal; rendered from the status frames. -->
   <div id="consent-control"></div>
@@ -212,7 +212,7 @@
        baseline-fallback checkbox it also renders live in the advanced
        disclosure's own card). -->
   <div id="app-body">
-    <p>Завантаження…</p>
+    <p data-i18n="common.loading">Завантаження…</p>
   </div>
 
   <!-- T-46/T-54: same reasoning as #overrides-body - a search box the
@@ -221,8 +221,8 @@
        on its own timer (see main.js) - a log table re-rendering under a
        reader every few seconds would be disruptive, not helpful. -->
   <div id="log-body" class="card">
-    <h2>Журнал запитів</h2>
-    <p>Завантаження…</p>
+    <h2 data-i18n="log.heading">Журнал запитів</h2>
+    <p data-i18n="common.loading">Завантаження…</p>
   </div>
 
   <!-- T-47: kept outside #app-body, which the 2s status poll fully
@@ -230,8 +230,8 @@
        container would lose in-progress typing every refresh. This section
        has its own independent fetch/render cycle instead (see main.js). -->
   <div id="overrides-body" class="card">
-    <h2>Списки виключень</h2>
-    <p>Завантаження…</p>
+    <h2 data-i18n="overrides.heading">Списки винятків</h2>
+    <p data-i18n="common.loading">Завантаження…</p>
   </div>
 
   <!-- T-218 Фаза 7, Батч 7.4 частина 3 — публічні блок-лист-бандли
@@ -246,8 +246,8 @@
        own placement rationale: this extends Blocklist (SPEC.md §5 step 2)
        itself, not a niche add-on. -->
   <div id="blocklist-bundles-body" class="card">
-    <h2>Публічні списки блокування</h2>
-    <p>Завантаження…</p>
+    <h2 data-i18n="blocklist.heading">Публічні списки блокування</h2>
+    <p data-i18n="common.loading">Завантаження…</p>
   </div>
 
   <!-- T-176: everything an engineer touches, folded into a native <details>
@@ -279,8 +279,8 @@
            inputs (id / URL / display name) that must not be wiped mid-typing,
            same reasoning as #overrides-body. -->
       <div id="providers-body" class="card">
-        <h2>Провайдери</h2>
-        <p>Завантаження…</p>
+        <h2 data-i18n="providers.heading">Провайдери</h2>
+        <p data-i18n="common.loading">Завантаження…</p>
       </div>
 
       <!-- Фаза 5, Батч 5.3 (T-118, SPEC.md §5.2): ccTLD-block combobox
@@ -290,16 +290,16 @@
            #geoip-body - both block by a country-derived code, ccTLD is the
            blunter of the two signals. -->
       <div id="cctld-block-body" class="card">
-        <h2>Блокування доменних зон країн</h2>
-        <p>Завантаження…</p>
+        <h2 data-i18n="cctldBlock.heading">Блокування доменних зон країн</h2>
+        <p data-i18n="common.loading">Завантаження…</p>
       </div>
 
       <!-- T-77: same reasoning as #overrides-body/#cache-config-body above - a
            country-code input the user is actively typing into must not lose its
            value to the unrelated 2s status poll. -->
       <div id="geoip-body" class="card">
-        <h2>GeoIP-блокування</h2>
-        <p>Завантаження…</p>
+        <h2 data-i18n="geoip.heading">GeoIP-блокування</h2>
+        <p data-i18n="common.loading">Завантаження…</p>
       </div>
 
       <!-- T-162: MaxMind GeoLite2 credentials (opt-in advanced GeoIP source).
@@ -307,8 +307,8 @@
            is typing into must not be wiped by the 2s status poll, so this has
            its own independent fetch/render cycle (see main.js). -->
       <div id="geoip-maxmind-body" class="card">
-        <h2>Джерело GeoIP: MaxMind GeoLite2</h2>
-        <p>Завантаження…</p>
+        <h2 data-i18n="maxmind.heading">Додаткове джерело GeoIP: MaxMind GeoLite2</h2>
+        <p data-i18n="common.loading">Завантаження…</p>
       </div>
 
       <!-- T-127/T-111: rating-filter «bubble» zone-config card (SPEC.md §5.3).
@@ -321,8 +321,8 @@
            mini-row switch (T-127). Kept before #danger-zone-body so the
            danger zone stays visually last. -->
       <div id="rating-filter-body" class="card">
-        <h2>Лише популярні сайти («бульбашка»)</h2>
-        <p>Завантаження…</p>
+        <h2 data-i18n="rating.heading">Лише популярні сайти («бульбашка»)</h2>
+        <p data-i18n="common.loading">Завантаження…</p>
       </div>
 
       <!-- T-176: timeout mode (fail_open / fail_closed / degraded) + the
@@ -330,23 +330,23 @@
            an advanced failure-behaviour choice. Driven by the 2s status poll
            (click-only, no free-text), same as the stats card. -->
       <div id="timeout-config-body" class="card">
-        <h2>Поведінка при збої</h2>
-        <p>Завантаження…</p>
+        <h2 data-i18n="timeoutConfig.heading">Поведінка при збої</h2>
+        <p data-i18n="common.loading">Завантаження…</p>
       </div>
 
       <!-- T-305 batch 3c: plain DNS on port 53. Driven by the status poll
            (buttons only, no free text), like #timeout-config-body. -->
       <div id="plain-dns-body" class="card">
-        <h2>Порт 53 для всіх програм</h2>
-        <p>Завантаження…</p>
+        <h2 data-i18n="plainDns.heading">Порт 53 для всіх програм</h2>
+        <p data-i18n="common.loading">Завантаження…</p>
       </div>
 
       <!-- T-153: same reasoning as #overrides-body - number inputs the
            user is actively editing must not lose their in-progress value to the
            unrelated 2s status poll. -->
       <div id="cache-config-body" class="card">
-        <h2>Кеш</h2>
-        <p>Завантаження…</p>
+        <h2 data-i18n="cacheConfig.heading">Кеш</h2>
+        <p data-i18n="common.loading">Завантаження…</p>
       </div>
 
       <!-- T-70: MSIX (T-156) has no uninstall-time code hook - the OS just

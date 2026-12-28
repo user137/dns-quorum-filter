@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Daftar pribadi «Hanya situs populer» disimpan ke disk dalam file terenkripsi (personal-zone.enc) - daftar ini mengingat situs mana yang sering atau rutin Anda kunjungi. Untuk menonaktifkan: <code>[personal_zone] enabled = false</code> di resolver_config.toml.",
   "warning.notPersisted": "Perubahan diterapkan tetapi TIDAK disimpan ke disk - tidak akan bertahan setelah restart layanan.",
   "common.helpAriaLabel": "Bantuan",
+  "common.loading": "Memuat…",
   "timeoutConfig.heading": "Perilaku saat gagal",
   "timeoutConfig.baselineFallbackLabel": "Jika tidak ada filter yang menjawab sama sekali, buka situs menggunakan DNS referensi tanpa filter (menggantikan pilihan di atas; nonaktif secara default)",
   "timeoutConfig.mode.failOpen": "Biarkan situs terbuka",

@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Osobista lista trybu „Tylko popularne strony” jest zapisywana na dysku w zaszyfrowanym pliku (personal-zone.enc) - zapamiętuje, które strony odwiedzasz często lub regularnie. Aby wyłączyć: <code>[personal_zone] enabled = false</code> w resolver_config.toml.",
   "warning.notPersisted": "Zmiana została zastosowana, ale NIE została zapisana na dysku - nie przetrwa ponownego uruchomienia usługi.",
   "common.helpAriaLabel": "Pomoc",
+  "common.loading": "Wczytywanie…",
   "timeoutConfig.heading": "Zachowanie w przypadku awarii",
   "timeoutConfig.baselineFallbackLabel": "Gdy żaden filtr w ogóle nie odpowiada, otwórz stronę przez referencyjny DNS bez filtrowania (ma pierwszeństwo przed wyborem powyżej; domyślnie wyłączone)",
   "timeoutConfig.mode.failOpen": "Pozwól otworzyć stronę",

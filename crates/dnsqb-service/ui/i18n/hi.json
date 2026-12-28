@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "«केवल लोकप्रिय साइटें» की व्यक्तिगत सूची एन्क्रिप्टेड फ़ाइल (personal-zone.enc) में डिस्क पर सहेजी जाती है - यह याद रखती है कि आप कौन सी साइटें अक्सर या नियमित रूप से देखते हैं। अक्षम करने के लिए: resolver_config.toml में <code>[personal_zone] enabled = false</code>.",
   "warning.notPersisted": "परिवर्तन लागू हो गया लेकिन डिस्क पर सहेजा नहीं गया - यह सेवा पुनरारंभ होने पर बना नहीं रहेगा।",
   "common.helpAriaLabel": "मदद",
+  "common.loading": "लोड हो रहा है…",
   "timeoutConfig.heading": "विफलता पर व्यवहार",
   "timeoutConfig.baselineFallbackLabel": "जब कोई भी फ़िल्टर बिल्कुल जवाब न दे, तो बिना फ़िल्टर वाले संदर्भ DNS से साइट खोलें (ऊपर के विकल्प पर प्राथमिकता लेता है; डिफ़ॉल्ट रूप से बंद)",
   "timeoutConfig.mode.failOpen": "साइट खुलने दें",

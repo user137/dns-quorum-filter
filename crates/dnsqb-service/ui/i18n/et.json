@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Funktsiooni „Ainult populaarsed saidid“ isiklik loend salvestatakse kettale krüpteeritud failina (personal-zone.enc) - see jätab meelde, milliseid saite külastate sageli või regulaarselt. Väljalülitamiseks: <code>[personal_zone] enabled = false</code> failis resolver_config.toml.",
   "warning.notPersisted": "Muudatus rakendati, kuid seda EI salvestatud kettale - see ei jää alles teenuse taaskäivitamisel.",
   "common.helpAriaLabel": "Abi",
+  "common.loading": "Laadimine…",
   "timeoutConfig.heading": "Käitumine tõrke korral",
   "timeoutConfig.baselineFallbackLabel": "Kui ükski filter üldse ei vasta, ava sait filtreerimata võrdlus-DNS-i kaudu (tühistab ülaltoodud valiku; vaikimisi väljas)",
   "timeoutConfig.mode.failOpen": "Lase saidil avaneda",

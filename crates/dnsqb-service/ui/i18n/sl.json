@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Osebni seznam funkcije »Samo priljubljena spletna mesta« se shrani na disk v šifrirano datoteko (personal-zone.enc) - zapomni si, katera spletna mesta obiskujete pogosto ali redno. Za onemogočanje: <code>[personal_zone] enabled = false</code> v resolver_config.toml.",
   "warning.notPersisted": "Sprememba je bila uporabljena, vendar NI bila shranjena na disk - ne bo preživela ponovnega zagona storitve.",
   "common.helpAriaLabel": "Pomoč",
+  "common.loading": "Nalaganje…",
   "timeoutConfig.heading": "Vedenje ob napaki",
   "timeoutConfig.baselineFallbackLabel": "Ko ne odgovori noben filter, odpri spletno mesto prek nefiltriranega referenčnega DNS (preglasi zgornjo izbiro; privzeto izklopljeno)",
   "timeoutConfig.mode.failOpen": "Pusti, da se spletno mesto odpre",

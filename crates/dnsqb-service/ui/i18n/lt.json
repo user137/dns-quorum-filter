@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Asmeninis režimo „Tik populiarios svetainės“ sąrašas išsaugomas diske šifruotame faile (personal-zone.enc) - jis prisimena, kokias svetaines lankote dažnai ar reguliariai. Norint išjungti: <code>[personal_zone] enabled = false</code> faile resolver_config.toml.",
   "warning.notPersisted": "Pakeitimas pritaikytas, bet NEBUVO išsaugotas diske - jis neišliks po paslaugos paleidimo iš naujo.",
   "common.helpAriaLabel": "Pagalba",
+  "common.loading": "Įkeliama…",
   "timeoutConfig.heading": "Elgesys triktis atveju",
   "timeoutConfig.baselineFallbackLabel": "Kai joks filtras visiškai neatsako, atidaryti svetainę per nefiltruojamą etaloninį DNS (turi viršenybę prieš aukščiau esantį pasirinkimą; pagal numatytuosius nustatymus išjungta)",
   "timeoutConfig.mode.failOpen": "Leisti atidaryti svetainę",

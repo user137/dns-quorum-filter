@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Lista personală a funcției «Doar site-uri populare» este salvată pe disc într-un fișier criptat (personal-zone.enc) - reține ce site-uri vizitați des sau regulat. Pentru a dezactiva: <code>[personal_zone] enabled = false</code> în resolver_config.toml.",
   "warning.notPersisted": "Modificarea a fost aplicată, dar NU a fost salvată pe disc - nu va supraviețui unei reporniri a serviciului.",
   "common.helpAriaLabel": "Ajutor",
+  "common.loading": "Se încarcă…",
   "timeoutConfig.heading": "Comportament în caz de eșec",
   "timeoutConfig.baselineFallbackLabel": "Când niciun filtru nu răspunde, deschide site-ul prin DNS-ul de referință nefiltrat (are prioritate față de alegerea de mai sus; dezactivat implicit)",
   "timeoutConfig.mode.failOpen": "Lasă site-ul să se deschidă",

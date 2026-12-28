@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Den personlige listen til «Bare populære nettsteder» lagres på disk i en kryptert fil (personal-zone.enc) - den husker hvilke nettsteder du besøker ofte eller regelmessig. For å deaktivere: <code>[personal_zone] enabled = false</code> i resolver_config.toml.",
   "warning.notPersisted": "Endringen ble brukt, men ble IKKE lagret til disk - den overlever ikke en omstart av tjenesten.",
   "common.helpAriaLabel": "Hjelp",
+  "common.loading": "Laster inn…",
   "timeoutConfig.heading": "Oppførsel ved feil",
   "timeoutConfig.baselineFallbackLabel": "Når ingen filtre svarer i det hele tatt, åpne nettstedet via den ufiltrerte referanse-DNS-en (overstyrer valget over; av som standard)",
   "timeoutConfig.mode.failOpen": "La nettstedet åpnes",

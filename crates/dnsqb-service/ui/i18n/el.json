@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Η προσωπική λίστα του «Μόνο δημοφιλείς ιστότοποι» αποθηκεύεται στον δίσκο σε κρυπτογραφημένο αρχείο (personal-zone.enc) - θυμάται ποιους ιστότοπους επισκέπτεστε συχνά ή τακτικά. Απενεργοποίηση: <code>[personal_zone] enabled = false</code> στο resolver_config.toml.",
   "warning.notPersisted": "Η αλλαγή εφαρμόστηκε αλλά ΔΕΝ αποθηκεύτηκε στον δίσκο - δεν θα επιβιώσει από επανεκκίνηση της υπηρεσίας.",
   "common.helpAriaLabel": "Βοήθεια",
+  "common.loading": "Φόρτωση…",
   "timeoutConfig.heading": "Συμπεριφορά σε αποτυχία",
   "timeoutConfig.baselineFallbackLabel": "Όταν κανένα φίλτρο δεν απαντά καθόλου, ο ιστότοπος ανοίγει μέσω του αφιλτράριστου DNS αναφοράς (υπερισχύει της επιλογής παραπάνω· απενεργοποιημένο από προεπιλογή)",
   "timeoutConfig.mode.failOpen": "Να ανοίξει ο ιστότοπος",

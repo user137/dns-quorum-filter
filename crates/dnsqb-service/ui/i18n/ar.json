@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "تُحفظ القائمة الشخصية لميزة «المواقع الشائعة فقط» على القرص في ملف مشفر (personal-zone.enc) - وهي تتذكر المواقع التي تزورها كثيرًا أو بانتظام. للتعطيل: <code>[personal_zone] enabled = false</code> في resolver_config.toml.",
   "warning.notPersisted": "تم تطبيق التغيير ولكن لم يتم حفظه على القرص - لن ينجو من إعادة تشغيل الخدمة.",
   "common.helpAriaLabel": "مساعدة",
+  "common.loading": "جارٍ التحميل…",
   "timeoutConfig.heading": "سلوك عند الفشل",
   "timeoutConfig.baselineFallbackLabel": "عندما لا يستجيب أي مرشح إطلاقًا، افتح الموقع عبر DNS المرجعي غير المُصفّى (يتقدّم على الاختيار أعلاه؛ معطل افتراضيًا)",
   "timeoutConfig.mode.failOpen": "السماح بفتح الموقع",

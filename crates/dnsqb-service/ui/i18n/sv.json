@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Den personliga listan för ”Endast populära webbplatser” sparas på disk i en krypterad fil (personal-zone.enc) - den kommer ihåg vilka webbplatser du besöker ofta eller regelbundet. Inaktivera: <code>[personal_zone] enabled = false</code> i resolver_config.toml.",
   "warning.notPersisted": "Ändringen tillämpades men sparades INTE på disk - den överlever inte en omstart av tjänsten.",
   "common.helpAriaLabel": "Hjälp",
+  "common.loading": "Läser in…",
   "timeoutConfig.heading": "Beteende vid fel",
   "timeoutConfig.baselineFallbackLabel": "När inget filter svarar alls, öppna webbplatsen via den ofiltrerade referens-DNS:en (åsidosätter valet ovan; av som standard)",
   "timeoutConfig.mode.failOpen": "Låt webbplatsen öppnas",

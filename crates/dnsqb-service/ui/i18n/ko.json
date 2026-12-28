@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "「인기 사이트만」의 개인 목록은 암호화된 파일(personal-zone.enc)로 디스크에 저장됩니다 - 자주 또는 정기적으로 방문하는 사이트를 기억합니다. 비활성화하려면: resolver_config.toml에서 <code>[personal_zone] enabled = false</code>.",
   "warning.notPersisted": "변경 사항이 적용되었지만 디스크에 저장되지 않았습니다 - 서비스 재시작 시 유지되지 않습니다.",
   "common.helpAriaLabel": "도움말",
+  "common.loading": "불러오는 중…",
   "timeoutConfig.heading": "실패 시 동작",
   "timeoutConfig.baselineFallbackLabel": "어떤 필터도 전혀 응답하지 않으면 필터링 없는 참조 DNS로 사이트 열기(위 선택보다 우선; 기본적으로 꺼짐)",
   "timeoutConfig.mode.failOpen": "사이트 열기 허용",

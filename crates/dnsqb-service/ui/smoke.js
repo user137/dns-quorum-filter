@@ -247,6 +247,20 @@ if (!/<a href="https:\/\/user137\.github\.io\/dns-quorum-filter\/" target="_blan
     }
   }
 }
+// T-302: Ukrainian markup text no script translates stays on the page in every locale until its
+// card loads (forever on the "open from the tray" panel), and Firefox offers to translate the
+// page from Ukrainian. Each such text needs data-i18n, or an id main.js fills; links sit inside
+// a data-i18n-html parent.
+{
+  const filled = new Set([...src.matchAll(/getElementById\("([^"]+)"\)/g)].map((m) => m[1]));
+  for (const m of html.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<([a-z][\w-]*)(\s[^>]*)?>([^<]*[А-ЯҐЄІЇа-яґєії][^<]*)/g)) {
+    const attrs = m[2] || "";
+    const id = (attrs.match(/\bid="([^"]+)"/) || [])[1];
+    if (m[1] === "a" || /data-i18n/.test(attrs) || (id && filled.has(id))) continue;
+    failures++;
+    console.log(`index.html: untranslated static text <${m[1]}${attrs}>${m[3].trim().slice(0, 40)}`);
+  }
+}
 for (const loc of Object.keys(dicts).sort()) {
   vm.runInContext(`DICT = __dict; CURRENT_LOCALE = ${JSON.stringify(loc)}; regionNamesCacheLocale = null;`, Object.assign(ctx, { __dict: dicts[loc] }));
   for (const [name, code] of calls) {

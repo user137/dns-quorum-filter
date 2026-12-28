@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Osobný zoznam funkcie „Len populárne weby“ sa ukladá na disk do šifrovaného súboru (personal-zone.enc) - pamätá si, ktoré weby navštevujete často alebo pravidelne. Vypnutie: <code>[personal_zone] enabled = false</code> v resolver_config.toml.",
   "warning.notPersisted": "Zmena bola použitá, ale NEBOLA uložená na disk - nepreži reštart služby.",
   "common.helpAriaLabel": "Pomoc",
+  "common.loading": "Načítava sa…",
   "timeoutConfig.heading": "Správanie pri zlyhaní",
   "timeoutConfig.baselineFallbackLabel": "Keď neodpovie žiadny filter, otvoriť web cez nefiltrovaný referenčný DNS (má prednosť pred voľbou vyššie; predvolene vypnuté)",
   "timeoutConfig.mode.failOpen": "Nechať web otvoriť",

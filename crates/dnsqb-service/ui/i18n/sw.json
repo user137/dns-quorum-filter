@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Orodha ya kibinafsi ya «Tovuti maarufu pekee» huhifadhiwa kwenye diski katika faili lililosimbwa (personal-zone.enc) - inakumbuka tovuti unazotembelea mara kwa mara au kwa kawaida. Kuzima: <code>[personal_zone] enabled = false</code> katika resolver_config.toml.",
   "warning.notPersisted": "Mabadiliko yametumika lakini HAYAJAhifadhiwa kwenye diski - hayataishi baada ya kuanzisha upya huduma.",
   "common.helpAriaLabel": "Msaada",
+  "common.loading": "Inapakia…",
   "timeoutConfig.heading": "Tabia wakati wa kushindwa",
   "timeoutConfig.baselineFallbackLabel": "Wakati hakuna kichujio kinachojibu kabisa, fungua tovuti kupitia DNS ya marejeleo isiyochujwa (inabatilisha chaguo lililo juu; imezimwa kwa chaguo-msingi)",
   "timeoutConfig.mode.failOpen": "Ruhusu tovuti ifunguke",

@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Die persönliche Liste von „Nur beliebte Websites“ wird verschlüsselt auf der Festplatte gespeichert (personal-zone.enc) - sie merkt sich, welche Websites Sie häufig oder regelmäßig besuchen. Deaktivieren: <code>[personal_zone] enabled = false</code> in resolver_config.toml.",
   "warning.notPersisted": "Die Änderung wurde angewendet, aber NICHT auf der Festplatte gespeichert - sie übersteht keinen Neustart des Dienstes.",
   "common.helpAriaLabel": "Hilfe",
+  "common.loading": "Wird geladen…",
   "timeoutConfig.heading": "Verhalten bei Fehlern",
   "timeoutConfig.baselineFallbackLabel": "Wenn überhaupt kein Filter antwortet, die Website über das ungefilterte Referenz-DNS öffnen (hat Vorrang vor der Auswahl oben; standardmäßig aus)",
   "timeoutConfig.mode.failOpen": "Website öffnen lassen",

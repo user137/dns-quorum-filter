@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "«Yalnızca popüler siteler» özelliğinin kişisel listesi diske şifrelenmiş bir dosyada kaydedilir (personal-zone.enc) - sık veya düzenli olarak ziyaret ettiğiniz siteleri hatırlar. Devre dışı bırakmak için: resolver_config.toml içinde <code>[personal_zone] enabled = false</code>.",
   "warning.notPersisted": "Değişiklik uygulandı ancak diske KAYDEDİLMEDİ - hizmet yeniden başlatıldığında kaybolacak.",
   "common.helpAriaLabel": "Yardım",
+  "common.loading": "Yükleniyor…",
   "timeoutConfig.heading": "Hata durumunda davranış",
   "timeoutConfig.baselineFallbackLabel": "Hiçbir filtre yanıt vermediğinde siteyi filtresiz referans DNS ile aç (yukarıdaki seçimi geçersiz kılar; varsayılan olarak kapalı)",
   "timeoutConfig.mode.failOpen": "Sitenin açılmasına izin ver",

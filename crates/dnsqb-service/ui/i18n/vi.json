@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Danh sách cá nhân của «Chỉ trang web phổ biến» được lưu vào đĩa trong một tệp được mã hóa (personal-zone.enc) - nó ghi nhớ những trang web bạn truy cập thường xuyên hoặc đều đặn. Để tắt: <code>[personal_zone] enabled = false</code> trong resolver_config.toml.",
   "warning.notPersisted": "Thay đổi đã được áp dụng nhưng KHÔNG được lưu vào đĩa - nó sẽ không tồn tại sau khi khởi động lại dịch vụ.",
   "common.helpAriaLabel": "Trợ giúp",
+  "common.loading": "Đang tải…",
   "timeoutConfig.heading": "Hành vi khi gặp lỗi",
   "timeoutConfig.baselineFallbackLabel": "Khi không có bộ lọc nào trả lời, mở trang web bằng DNS tham chiếu không lọc (ghi đè lựa chọn ở trên; mặc định tắt)",
   "timeoutConfig.mode.failOpen": "Cho trang web mở",

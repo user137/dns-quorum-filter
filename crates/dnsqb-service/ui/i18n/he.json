@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "הרשימה האישית של «אתרים פופולריים בלבד» נשמרת בדיסק בקובץ מוצפן (personal-zone.enc) - היא זוכרת אילו אתרים אתם מבקרים בהם לעתים קרובות או באופן קבוע. לביטול: <code>[personal_zone] enabled = false</code> בקובץ resolver_config.toml.",
   "warning.notPersisted": "השינוי הוחל אך לא נשמר בדיסק - הוא לא ישרוד הפעלה מחדש של השירות.",
   "common.helpAriaLabel": "עזרה",
+  "common.loading": "טוען…",
   "timeoutConfig.heading": "התנהגות בעת כשל",
   "timeoutConfig.baselineFallbackLabel": "כאשר אף מסנן לא עונה כלל, לפתוח את האתר דרך ה-DNS הייחוס הלא מסונן (גובר על הבחירה שלמעלה; כבוי כברירת מחדל)",
   "timeoutConfig.mode.failOpen": "לתת לאתר להיפתח",

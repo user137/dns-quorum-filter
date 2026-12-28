@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Den personlige liste for „Kun populære websteder“ gemmes på disken i en krypteret fil (personal-zone.enc) - den husker, hvilke websteder du besøger ofte eller regelmæssigt. Deaktiver: <code>[personal_zone] enabled = false</code> i resolver_config.toml.",
   "warning.notPersisted": "Ændringen blev anvendt, men blev IKKE gemt på disken - den overlever ikke en genstart af tjenesten.",
   "common.helpAriaLabel": "Hjælp",
+  "common.loading": "Indlæser…",
   "timeoutConfig.heading": "Adfærd ved fejl",
   "timeoutConfig.baselineFallbackLabel": "Når slet intet filter svarer, åbn webstedet via den ufiltrerede reference-DNS (tilsidesætter valget ovenfor; slået fra som standard)",
   "timeoutConfig.mode.failOpen": "Lad webstedet åbne",

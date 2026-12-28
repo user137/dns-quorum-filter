@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "“仅限热门网站”的个人列表以加密文件（personal-zone.enc）的形式保存到磁盘 - 它会记住您经常或定期访问的网站。要禁用：在 resolver_config.toml 中设置 <code>[personal_zone] enabled = false</code>。",
   "warning.notPersisted": "更改已应用但未保存到磁盘 - 服务重启后将不会保留。",
   "common.helpAriaLabel": "帮助",
+  "common.loading": "正在加载…",
   "timeoutConfig.heading": "失败时的行为",
   "timeoutConfig.baselineFallbackLabel": "当没有任何过滤器响应时，通过未经过滤的参考 DNS 打开网站（覆盖上方的选择；默认关闭）",
   "timeoutConfig.mode.failOpen": "允许打开网站",

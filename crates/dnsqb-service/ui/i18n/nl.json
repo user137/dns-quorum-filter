@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "De persoonlijke lijst van „Alleen populaire sites“ wordt versleuteld op schijf opgeslagen (personal-zone.enc) - die onthoudt welke sites je vaak of regelmatig bezoekt. Uitschakelen: <code>[personal_zone] enabled = false</code> in resolver_config.toml.",
   "warning.notPersisted": "De wijziging is toegepast, maar NIET op schijf opgeslagen - deze overleeft een herstart van de service niet.",
   "common.helpAriaLabel": "Help",
+  "common.loading": "Laden…",
   "timeoutConfig.heading": "Gedrag bij storing",
   "timeoutConfig.baselineFallbackLabel": "Als geen enkel filter antwoordt, de site openen via de ongefilterde referentie-DNS (gaat voor de keuze hierboven; standaard uit)",
   "timeoutConfig.mode.failOpen": "De site laten openen",

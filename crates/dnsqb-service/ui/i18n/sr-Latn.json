@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Lična lista funkcije „Samo popularni sajtovi“ čuva se na disku u šifrovanoj datoteci (personal-zone.enc) - pamti koje sajtove posećujete često ili redovno. Za onemogućavanje: <code>[personal_zone] enabled = false</code> u resolver_config.toml.",
   "warning.notPersisted": "Izmena je primenjena, ali NIJE sačuvana na disku - neće preživeti ponovno pokretanje usluge.",
   "common.helpAriaLabel": "Pomoć",
+  "common.loading": "Učitavanje…",
   "timeoutConfig.heading": "Ponašanje pri otkazu",
   "timeoutConfig.baselineFallbackLabel": "Kada nijedan filter ne odgovori, otvori sajt preko nefiltriranog referentnog DNS-a (poništava izbor iznad; podrazumevano isključeno)",
   "timeoutConfig.mode.failOpen": "Pusti da se sajt otvori",

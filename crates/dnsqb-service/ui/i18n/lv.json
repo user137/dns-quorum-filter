@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Režīma „Tikai populāras vietnes“ personīgais saraksts tiek saglabāts diskā šifrētā failā (personal-zone.enc) - tas atceras, kuras vietnes apmeklējat bieži vai regulāri. Lai atspējotu: <code>[personal_zone] enabled = false</code> failā resolver_config.toml.",
   "warning.notPersisted": "Izmaiņas tika piemērotas, bet NETIKA saglabātas diskā - tās nepārdzīvos pakalpojuma restartēšanu.",
   "common.helpAriaLabel": "Palīdzība",
+  "common.loading": "Ielādē…",
   "timeoutConfig.heading": "Uzvedība kļūdas gadījumā",
   "timeoutConfig.baselineFallbackLabel": "Ja neviens filtrs vispār neatbild, atvērt vietni, izmantojot nefiltrēto atsauces DNS (ignorē iepriekšējo izvēli; pēc noklusējuma izslēgts)",
   "timeoutConfig.mode.failOpen": "Ļaut vietnei atvērties",

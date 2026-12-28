@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "Особистий список «Лише популярних сайтів» зберігається на диск у зашифрованому файлі (personal-zone.enc) — він запам'ятовує, які сайти ви часто чи регулярно відвідуєте. Вимкнути: <code>[personal_zone] enabled = false</code> у resolver_config.toml.",
   "warning.notPersisted": "Зміну застосовано, але НЕ збережено на диск — вона не переживе перезапуск сервісу.",
   "common.helpAriaLabel": "Довідка",
+  "common.loading": "Завантаження…",
   "timeoutConfig.heading": "Поведінка при збої",
   "timeoutConfig.baselineFallbackLabel": "Коли не відповів жоден фільтр, відкривати сайт через нефільтрований довідковий DNS (має перевагу над вибором вище; типово вимкнено)",
   "timeoutConfig.mode.failOpen": "Відкривати сайт",

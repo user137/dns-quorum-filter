@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "«صرف مقبول سائٹس» کی ذاتی فہرست ڈسک پر ایک خفیہ کردہ فائل (personal-zone.enc) میں محفوظ ہوتی ہے - یہ یاد رکھتی ہے کہ آپ کون سی سائٹس اکثر یا باقاعدگی سے دیکھتے ہیں۔ غیر فعال کرنے کے لیے: resolver_config.toml میں <code>[personal_zone] enabled = false</code>۔",
   "warning.notPersisted": "تبدیلی لاگو ہو گئی لیکن ڈسک پر محفوظ نہیں ہوئی - یہ سروس کے دوبارہ شروع ہونے پر برقرار نہیں رہے گی۔",
   "common.helpAriaLabel": "مدد",
+  "common.loading": "لوڈ ہو رہا ہے…",
   "timeoutConfig.heading": "ناکامی کے وقت رویہ",
   "timeoutConfig.baselineFallbackLabel": "جب کوئی بھی فلٹر جواب نہ دے تو سائٹ کو غیر فلٹر شدہ حوالہ DNS کے ذریعے کھولیں (اوپر والے انتخاب پر فوقیت رکھتا ہے؛ بطور ڈیفالٹ بند)",
   "timeoutConfig.mode.failOpen": "سائٹ کو کھلنے دیں",

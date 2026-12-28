@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "「人気サイトのみ」の個人リストは暗号化ファイル(personal-zone.enc)としてディスクに保存されます — 頻繁にまたは定期的に訪問するサイトを記憶します。無効にするには: resolver_config.tomlで<code>[personal_zone] enabled = false</code>。",
   "warning.notPersisted": "変更は適用されましたが、ディスクには保存されていません — サービスの再起動後は保持されません。",
   "common.helpAriaLabel": "ヘルプ",
+  "common.loading": "読み込み中…",
   "timeoutConfig.heading": "失敗時の動作",
   "timeoutConfig.baselineFallbackLabel": "どのフィルターもまったく応答しない場合、フィルターなしの参照DNSでサイトを開く(上の選択より優先; デフォルトはオフ)",
   "timeoutConfig.mode.failOpen": "サイトを開く",

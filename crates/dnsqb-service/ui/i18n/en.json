@@ -81,6 +81,7 @@
   "app.personalZonePersistWarning": "The personal list of \"Popular sites only\" is saved to disk in an encrypted file (personal-zone.enc) — it remembers which sites you visit often or regularly. To disable: <code>[personal_zone] enabled = false</code> in resolver_config.toml.",
   "warning.notPersisted": "The change was applied but NOT saved to disk — it will not survive a service restart.",
   "common.helpAriaLabel": "Help",
+  "common.loading": "Loading…",
   "timeoutConfig.heading": "Failure behavior",
   "timeoutConfig.baselineFallbackLabel": "When no filter answers at all, open the site using the unfiltered reference DNS (overrides the choice above; off by default)",
   "timeoutConfig.mode.failOpen": "Let the site open",
