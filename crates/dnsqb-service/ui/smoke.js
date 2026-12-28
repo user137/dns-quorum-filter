@@ -248,18 +248,26 @@ if (!/<a href="https:\/\/user137\.github\.io\/dns-quorum-filter\/" target="_blan
     }
   }
 }
-// T-302: Ukrainian markup text no script translates stays on the page in every locale until its
-// card loads (forever on the "open from the tray" panel), and Firefox offers to translate the
-// page from Ukrainian. Each such text needs data-i18n, or an id main.js fills; links sit inside
-// a data-i18n-html parent.
+// T-302: Firefox judges the page language from the text it parses, before main.js loads a
+// dictionary, so every word of markup text must be one the server renders in the served language
+// (data-i18n*, admin_ui::localize_page) or main.js fills by id; the fallback itself is English
+// (en.json, asserted in admin_ui.rs). Left alone: proper names and codes - <code>, <title>, the
+// browser picker's names, the brand line.
 {
   const filled = new Set([...src.matchAll(/getElementById\("([^"]+)"\)/g)].map((m) => m[1]));
-  for (const m of html.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<([a-z][\w-]*)(\s[^>]*)?>([^<]*[А-ЯҐЄІЇа-яґєії][^<]*)/g)) {
+  for (const m of html.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<([a-z][\w-]*)(\s[^>]*)?>([^<]*\p{L}{2}[^<]*)/gu)) {
     const attrs = m[2] || "";
     const id = (attrs.match(/\bid="([^"]+)"/) || [])[1];
-    if (m[1] === "a" || /data-i18n/.test(attrs) || (id && filled.has(id))) continue;
+    const text = m[3].trim();
+    if (/[\u0400-\u04ff]/.test(text)) {
+      failures++;
+      console.log(`index.html: Cyrillic fallback text <${m[1]}${attrs}>${text.slice(0, 40)}`);
+      continue;
+    }
+    if (["a", "code", "title"].includes(m[1]) || /data-i18n|data-browser=/.test(attrs) ||
+        (id && filled.has(id)) || text.startsWith("DNS Quorum Filter")) continue;
     failures++;
-    console.log(`index.html: untranslated static text <${m[1]}${attrs}>${m[3].trim().slice(0, 40)}`);
+    console.log(`index.html: untranslated static text <${m[1]}${attrs}>${text.slice(0, 40)}`);
   }
 }
 for (const loc of Object.keys(dicts).sort()) {

@@ -910,8 +910,11 @@ function rebuildLogCard() {
 // data-i18n-html="<key>" (innerHTML - only for a dictionary value that
 // legitimately holds inline <code>/<strong>/<a>; the dictionaries are
 // first-party include_str! files, not an injection surface) or
-// data-i18n-attr="<attr>:<key>". The Ukrainian text left in the HTML is only
-// the pre-script fallback; this overwrites it once the dictionary is ready and
+// data-i18n-attr="<attr>:<key>". The HTML's own text is en.json's; the
+// server already serves it in the page's language (admin_ui::localize_page,
+// T-302 - Firefox judges the language from the text it parses, before this
+// script runs; data-i18n-initial is that server's alone). This overwrites it
+// once the dictionary is ready and
 // again on every live locale switch (called from renderTranslatedCards()).
 // The footer's licence/attribution links (CC BY 4.0 for DB-IP and CrUX
 // require the link and, for DB-IP, the exact "IP Geolocation by DB-IP"

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="uk" translate="no">
+<html lang="en" translate="no">
 <head>
 <meta charset="utf-8" />
 <meta name="google" content="notranslate" />
@@ -18,11 +18,11 @@
        by main.js and its change listener is attached once in bootstrap, so
        neither survives being inside a periodically-replaced subtree. -->
   <div id="locale-switcher">
-    <label id="locale-switcher-label" for="locale-select">Мова</label>
+    <label id="locale-switcher-label" data-i18n-initial="localeSwitcher.label" for="locale-select">Language</label>
     <select id="locale-select"></select>
   </div>
   <!-- T-305 batch 5b: server edition only (shown once signed in). -->
-  <button type="button" id="sign-out-btn" data-i18n="session.signOut" hidden>Вийти</button>
+  <button type="button" id="sign-out-btn" data-i18n="session.signOut" hidden>Sign out</button>
   <div id="session-notice" class="notice warn" role="status" hidden></div>
   </header>
 
@@ -59,33 +59,29 @@
        navigator.userAgent (+ navigator.brave), so the section is useful
        even before the script runs and needs no CSP change. -->
   <div id="browser-setup-body" class="card">
-    <h2 data-i18n="browserSetup.heading">Підключення браузера</h2>
+    <h2 data-i18n="browserSetup.heading">Connect your browser</h2>
     <!-- UX-3: once a browser has sent a query the card folds to this one
          line (main.js syncBrowserSetupFold); a click unfolds it for the
          rest of the session. -->
     <p id="browser-setup-connected" class="setup-connected" hidden>
-      <span data-i18n="browserSetup.connected">✓ Браузер підключено.</span>
+      <span data-i18n="browserSetup.connected">✓ Your browser is connected.</span>
       <button type="button" id="browser-setup-unfold" class="link-button" aria-expanded="false" aria-controls="browser-setup-content"></button>
     </p>
     <div id="browser-setup-content">
-    <p class="setup-intro" data-i18n="browserSetup.intro">
-      Вкажіть цю адресу як «власний DNS-провайдер» у налаштуваннях браузера:
-    </p>
+    <p class="setup-intro" data-i18n="browserSetup.intro">Enter this address as the "custom DNS provider" in your browser settings:</p>
     <div class="setup-url-row">
       <input type="text" id="doh-url" readonly value="https://127.0.0.1/dns-query"
-             aria-label="Адреса локального DoH" data-i18n-attr="aria-label:browserSetup.dohUrlAriaLabel" />
-      <button type="button" id="doh-url-copy" data-i18n="browserSetup.copyButton">Копіювати</button>
+             aria-label="Local DoH address" data-i18n-attr="aria-label:browserSetup.dohUrlAriaLabel" />
+      <button type="button" id="doh-url-copy" data-i18n="browserSetup.copyButton">Copy</button>
     </div>
-    <button type="button" id="browser-setup-toggle" class="link-button" aria-expanded="false">
-      Показати покрокову інструкцію
-    </button>
+    <button type="button" id="browser-setup-toggle" data-i18n-initial="browserSetup.showSteps" class="link-button" aria-expanded="false">Show step-by-step instructions</button>
     <div id="browser-setup-steps" hidden>
       <!-- T-260: main.js names the browser it detected here and unhides that
            browser's block; the picker below overrides the detection (Vivaldi
            reports itself as Chrome, so the UA alone can't tell). -->
       <p id="browser-detected" class="setup-detected"></p>
       <div class="browser-picker">
-        <span data-i18n="browserSetup.otherBrowser">Інший браузер?</span>
+        <span data-i18n="browserSetup.otherBrowser">Different browser?</span>
         <button type="button" class="link-button" data-browser="chrome" aria-pressed="false">Chrome</button>
         <button type="button" class="link-button" data-browser="edge" aria-pressed="false">Edge</button>
         <button type="button" class="link-button" data-browser="firefox" aria-pressed="false">Firefox</button>
@@ -96,100 +92,88 @@
       <div id="browser-steps-chrome" hidden>
         <ol class="setup-steps">
           <li>
-            <span data-i18n="browserSetup.chromium.step1">Відкрийте нову вкладку й вставте в адресний рядок (з веб-сторінки посилання на сторінки налаштувань браузера не відкриваються — лише вручну):</span>
+            <span data-i18n="browserSetup.chromium.step1">Open a new tab and paste into the address bar (a web page can't open browser settings pages through a link — paste it by hand):</span>
             <span class="setup-copy-row">
               <code id="settings-url-chrome">chrome://settings/security</code>
-              <button type="button" id="settings-copy-chrome" class="link-button" data-i18n="browserSetup.copyButton">Копіювати</button>
+              <button type="button" id="settings-copy-chrome" class="link-button" data-i18n="browserSetup.copyButton">Copy</button>
             </span>
           </li>
-          <li data-i18n="browserSetup.chromium.step2">«Використовувати безпечний DNS» → «Власний» → вставте адресу зверху.</li>
+          <li data-i18n="browserSetup.chromium.step2">"Use secure DNS" → "Custom" → paste the address from above.</li>
         </ol>
       </div>
       <div id="browser-steps-edge" hidden>
         <ol class="setup-steps">
           <li>
-            <span data-i18n="browserSetup.chromium.step1">Відкрийте нову вкладку й вставте в адресний рядок (з веб-сторінки посилання на сторінки налаштувань браузера не відкриваються — лише вручну):</span>
+            <span data-i18n="browserSetup.chromium.step1">Open a new tab and paste into the address bar (a web page can't open browser settings pages through a link — paste it by hand):</span>
             <span class="setup-copy-row">
               <code id="settings-url-edge">edge://settings/privacy/security</code>
-              <button type="button" id="settings-copy-edge" class="link-button" data-i18n="browserSetup.copyButton">Копіювати</button>
+              <button type="button" id="settings-copy-edge" class="link-button" data-i18n="browserSetup.copyButton">Copy</button>
             </span>
           </li>
-          <li data-i18n="browserSetup.edge.step2">Увімкніть «Використовувати захищену службу DNS» → «Виберіть постачальника послуг» → вставте адресу зверху.</li>
+          <li data-i18n="browserSetup.edge.step2">Turn on "Use secure DNS" → "Choose a service provider" → paste the address from above.</li>
         </ol>
-        <p class="setup-note" data-i18n="browserSetup.edge.managedNote">Якщо перемикач сірий і поруч значок портфеля — Edge вважає себе керованим організацією: на комп'ютері є хоча б одна політика Edge (часто її лишають програми «оптимізації» Windows). Тоді змінити DNS у налаштуваннях Edge не вийде; список політик — на сторінці edge://policy.</p>
+        <p class="setup-note" data-i18n="browserSetup.edge.managedNote">If the switch is greyed out with a briefcase icon, Edge considers itself managed by an organization: this computer has at least one Edge policy (Windows "optimization" tools often leave one behind). The DNS setting then can't be changed in Edge itself; the list of policies is at edge://policy.</p>
       </div>
       <div id="browser-steps-brave" hidden>
         <ol class="setup-steps">
           <li>
-            <span data-i18n="browserSetup.chromium.step1">Відкрийте нову вкладку й вставте в адресний рядок (з веб-сторінки посилання на сторінки налаштувань браузера не відкриваються — лише вручну):</span>
+            <span data-i18n="browserSetup.chromium.step1">Open a new tab and paste into the address bar (a web page can't open browser settings pages through a link — paste it by hand):</span>
             <span class="setup-copy-row">
               <code id="settings-url-brave">brave://settings/security</code>
-              <button type="button" id="settings-copy-brave" class="link-button" data-i18n="browserSetup.copyButton">Копіювати</button>
+              <button type="button" id="settings-copy-brave" class="link-button" data-i18n="browserSetup.copyButton">Copy</button>
             </span>
           </li>
-          <li data-i18n="browserSetup.brave.step2">«Використовувати захищений DNS-сервер» уже ввімкнено → у списку постачальників виберіть «Додати власного постачальника» → вставте адресу зверху.</li>
+          <li data-i18n="browserSetup.brave.step2">"Use secure DNS" is already on → in the provider list choose the option to add a custom provider → paste the address from above.</li>
         </ol>
       </div>
       <div id="browser-steps-opera" hidden>
         <ol class="setup-steps">
           <li>
-            <span data-i18n="browserSetup.chromium.step1">Відкрийте нову вкладку й вставте в адресний рядок (з веб-сторінки посилання на сторінки налаштувань браузера не відкриваються — лише вручну):</span>
+            <span data-i18n="browserSetup.chromium.step1">Open a new tab and paste into the address bar (a web page can't open browser settings pages through a link — paste it by hand):</span>
             <span class="setup-copy-row">
               <code id="settings-url-opera">opera://settings/system</code>
-              <button type="button" id="settings-copy-opera" class="link-button" data-i18n="browserSetup.copyButton">Копіювати</button>
+              <button type="button" id="settings-copy-opera" class="link-button" data-i18n="browserSetup.copyButton">Copy</button>
             </span>
           </li>
-          <li data-i18n="browserSetup.opera.step2">Увімкніть «Використовуйте DNS-поверх-HTTPS замість параметрів DNS системи» (Opera одразу вибере Cloudflare) → виберіть останній пункт списку, без назви, з полем вводу → вставте адресу зверху.</li>
+          <li data-i18n="browserSetup.opera.step2">Turn on "Use DNS-over-HTTPS instead of the system's DNS settings" (Opera picks Cloudflare right away) → choose the last option in the list, the one with no name and a text field → paste the address from above.</li>
         </ol>
       </div>
       <div id="browser-steps-vivaldi" hidden>
         <ol class="setup-steps">
           <li>
-            <span data-i18n="browserSetup.chromium.step1">Відкрийте нову вкладку й вставте в адресний рядок (з веб-сторінки посилання на сторінки налаштувань браузера не відкриваються — лише вручну):</span>
+            <span data-i18n="browserSetup.chromium.step1">Open a new tab and paste into the address bar (a web page can't open browser settings pages through a link — paste it by hand):</span>
             <span class="setup-copy-row">
               <code id="settings-url-vivaldi">vivaldi:settings/network/</code>
-              <button type="button" id="settings-copy-vivaldi" class="link-button" data-i18n="browserSetup.copyButton">Копіювати</button>
+              <button type="button" id="settings-copy-vivaldi" class="link-button" data-i18n="browserSetup.copyButton">Copy</button>
             </span>
           </li>
-          <li data-i18n="browserSetup.vivaldi.step2">Розділ «DNS через HTTPS» → «Інший провайдер DNS» → вставте адресу зверху; зелена галочка означає, що Vivaldi прийняв адресу.</li>
+          <li data-i18n="browserSetup.vivaldi.step2">Section "DNS over HTTPS" → choose the custom DNS provider option → paste the address from above. A green check mark means Vivaldi accepted the address.</li>
         </ol>
       </div>
       <div id="browser-steps-firefox" hidden>
         <ol class="setup-steps">
           <li>
-            <span data-i18n="browserSetup.firefox.step1">Відкрийте новий таб і вставте в адресний рядок:</span>
+            <span data-i18n="browserSetup.firefox.step1">Open a new tab and paste into the address bar:</span>
             <span class="setup-copy-row">
               <code id="settings-url-firefox">about:preferences#privacy</code>
-              <button type="button" id="settings-copy-firefox" class="link-button" data-i18n="browserSetup.copyButton">Копіювати</button>
+              <button type="button" id="settings-copy-firefox" class="link-button" data-i18n="browserSetup.copyButton">Copy</button>
             </span>
           </li>
-          <li data-i18n="browserSetup.firefox.step2">
-            Розділ «DNS через HTTPS» → «Максимальний захист» → «Обрати постачальника» →
-            «Власний» → вставте адресу зверху.
-          </li>
+          <li data-i18n="browserSetup.firefox.step2">Section "DNS over HTTPS" → "Max Protection" → "Choose provider" → "Custom" → paste the address from above.</li>
         </ol>
-        <p class="setup-note" data-i18n="browserSetup.firefox.mode2Warning">Саме «Максимальний захист», не «Посилений захист»: у «Посиленому» Firefox на кожному заблокованому сайті тихо переходить на системний DNS — і сайт відкривається.</p>
-        <p class="setup-note" data-i18n="browserSetup.firefox.librewolf">LibreWolf не підтримується: він не довіряє сертифікатам зі сховища Windows, тож не може під'єднатися до служби.</p>
+        <p class="setup-note" data-i18n="browserSetup.firefox.mode2Warning">Choose "Max Protection", not "Increased Protection": with "Increased Protection" Firefox silently falls back to the system DNS on every blocked site — and the site opens.</p>
+        <p class="setup-note" data-i18n="browserSetup.firefox.librewolf">LibreWolf is not supported: it doesn't trust certificates from the Windows certificate store, so it can't connect to the service.</p>
       </div>
       <!-- Unknown / other browser. -->
       <div id="browser-steps-other" hidden>
         <ol class="setup-steps">
-          <li data-i18n="browserSetup.other.step1">
-            У налаштуваннях браузера знайдіть «DNS через HTTPS» / «Secure DNS» /
-            «Custom DNS provider».
-          </li>
-          <li data-i18n="browserSetup.other.step2">Оберіть режим «Власний» / «Custom» і вставте адресу зверху.</li>
+          <li data-i18n="browserSetup.other.step1">In your browser settings find "DNS over HTTPS" / "Secure DNS" / "Custom DNS provider".</li>
+          <li data-i18n="browserSetup.other.step2">Choose the "Custom" mode and paste the address from above.</li>
         </ol>
       </div>
-      <p id="browser-verify-chromium" class="setup-verify" data-i18n-html="browserSetup.verify">
-        Перевірка: відкрийте будь-який сайт — він має з'явитися в <a href="#log-body">журналі нижче</a> як «Дозволено». Щоб переконатися, що фільтрація справді працює, додайте тестовий домен до заблокованих і відкрийте його: браузер має показати <code>ERR_ADDRESS_INVALID</code> (не <code>ERR_NAME_NOT_RESOLVED</code>).
-      </p>
-      <p id="browser-verify-firefox" class="setup-verify" data-i18n="browserSetup.verifyFirefox" hidden>
-        Перевірка: відкрийте будь-який сайт — він має з'явитися в журналі нижче як «Дозволено». Щоб переконатися, що фільтрація справді працює, додайте тестовий домен до заблокованих і відкрийте його: Firefox покаже сторінку «не вдається знайти сайт», а журнал — «Заблоковано».
-      </p>
-      <p id="browser-local-network-note" class="setup-verify" data-i18n="browserSetup.localNetworkNote">
-        Якщо сайт просить доступу до застосунків і служб на цьому пристрої (локальна мережа), оберіть «Блокувати». Інакше він зможе дізнаватися з цього фільтра, які сайти ви нещодавно відкривали, і додавати фальшиві записи в журнал.
-      </p>
+      <p id="browser-verify-chromium" class="setup-verify" data-i18n-html="browserSetup.verify">Check: open any site — it should appear in the <a href="#log-body">log below</a> as Allowed. To confirm that filtering really works, add a test domain to your blocked domains and open it: the browser should show <code>ERR_ADDRESS_INVALID</code> (not <code>ERR_NAME_NOT_RESOLVED</code>).</p>
+      <p id="browser-verify-firefox" class="setup-verify" data-i18n="browserSetup.verifyFirefox" hidden>Check: open any site — it should appear in the log below as Allowed. To confirm that filtering really works, add a test domain to your blocked domains and open it: Firefox shows "Hmm. We're having trouble finding that site." and the log shows it as Blocked.</p>
+      <p id="browser-local-network-note" class="setup-verify" data-i18n="browserSetup.localNetworkNote">If a site asks to access apps and services on this device (local network), choose Block. Otherwise it could read which sites you opened recently from this filter and add fake entries to your log.</p>
     </div>
     </div>
     <div id="browser-setup-result" role="status"></div>
@@ -202,7 +186,7 @@
        "filtering not active" warning render here, in the basic view, not
        hidden in the advanced disclosure (CLAUDE.md / SPEC.md §8.1). -->
   <div id="filter-controls-body" class="card">
-    <p data-i18n="common.loading">Завантаження…</p>
+    <p data-i18n="common.loading">Loading…</p>
   </div>
   <!-- T-286: consent given + its withdrawal; rendered from the status frames. -->
   <div id="consent-control"></div>
@@ -212,7 +196,7 @@
        baseline-fallback checkbox it also renders live in the advanced
        disclosure's own card). -->
   <div id="app-body">
-    <p data-i18n="common.loading">Завантаження…</p>
+    <p data-i18n="common.loading">Loading…</p>
   </div>
 
   <!-- T-46/T-54: same reasoning as #overrides-body - a search box the
@@ -221,8 +205,8 @@
        on its own timer (see main.js) - a log table re-rendering under a
        reader every few seconds would be disruptive, not helpful. -->
   <div id="log-body" class="card">
-    <h2 data-i18n="log.heading">Журнал запитів</h2>
-    <p data-i18n="common.loading">Завантаження…</p>
+    <h2 data-i18n="log.heading">Query log</h2>
+    <p data-i18n="common.loading">Loading…</p>
   </div>
 
   <!-- T-47: kept outside #app-body, which the 2s status poll fully
@@ -230,8 +214,8 @@
        container would lose in-progress typing every refresh. This section
        has its own independent fetch/render cycle instead (see main.js). -->
   <div id="overrides-body" class="card">
-    <h2 data-i18n="overrides.heading">Списки винятків</h2>
-    <p data-i18n="common.loading">Завантаження…</p>
+    <h2 data-i18n="overrides.heading">Exception lists</h2>
+    <p data-i18n="common.loading">Loading…</p>
   </div>
 
   <!-- T-218 Фаза 7, Батч 7.4 частина 3 — публічні блок-лист-бандли
@@ -246,8 +230,8 @@
        own placement rationale: this extends Blocklist (SPEC.md §5 step 2)
        itself, not a niche add-on. -->
   <div id="blocklist-bundles-body" class="card">
-    <h2 data-i18n="blocklist.heading">Публічні списки блокування</h2>
-    <p data-i18n="common.loading">Завантаження…</p>
+    <h2 data-i18n="blocklist.heading">Public blocklists</h2>
+    <p data-i18n="common.loading">Loading…</p>
   </div>
 
   <!-- T-176: everything an engineer touches, folded into a native <details>
@@ -258,8 +242,8 @@
        position or visibility. -->
   <details id="advanced-settings">
     <summary>
-      <span class="summary-label" data-i18n="advanced.summaryLabel">Розширені налаштування</span>
-      <span class="summary-hint" data-i18n="advanced.summaryHint">для досвідчених користувачів</span>
+      <span class="summary-label" data-i18n="advanced.summaryLabel">Advanced settings</span>
+      <span class="summary-hint" data-i18n="advanced.summaryHint">for experienced users</span>
       <span class="summary-chevron" aria-hidden="true">›</span>
     </summary>
     <div class="advanced-inner">
@@ -267,9 +251,9 @@
            by the service itself (POST /admin/selftest). Button only, no poll:
            a run sends one query to the providers. -->
       <div id="selftest-body" class="card">
-        <h2 data-i18n="selftest.heading">Перевірка роботи</h2>
-        <p class="card-intro" id="selftest-intro">Перевіряє по черзі, чи працює фільтрація, і до кожної проблеми підказує, що зробити. Один прогін надсилає провайдерам один пробний запит, як один пошук у браузері, а тестові запити з'являються в журналі запитів. Чи справді ваш браузер налаштований на цей фільтр, перевірка не бачить.</p>
-        <button type="button" id="selftest-run-btn">Перевірити</button>
+        <h2 data-i18n="selftest.heading">Check the installation</h2>
+        <p class="card-intro" id="selftest-intro" data-i18n-initial="selftest.intro">Checks, one by one, whether filtering works and, for each problem, what to do. One run sends one test query to the providers, like one lookup in the browser, and the test queries show up in the query log. It can't see whether your browser is actually set to use this filter.</p>
+        <button type="button" id="selftest-run-btn" data-i18n-initial="selftest.run">Check</button>
         <div id="selftest-status" role="status" aria-live="polite"></div>
         <ul id="selftest-list" class="selftest-list"></ul>
       </div>
@@ -279,8 +263,8 @@
            inputs (id / URL / display name) that must not be wiped mid-typing,
            same reasoning as #overrides-body. -->
       <div id="providers-body" class="card">
-        <h2 data-i18n="providers.heading">Провайдери</h2>
-        <p data-i18n="common.loading">Завантаження…</p>
+        <h2 data-i18n="providers.heading">Providers</h2>
+        <p data-i18n="common.loading">Loading…</p>
       </div>
 
       <!-- Фаза 5, Батч 5.3 (T-118, SPEC.md §5.2): ccTLD-block combobox
@@ -290,16 +274,16 @@
            #geoip-body - both block by a country-derived code, ccTLD is the
            blunter of the two signals. -->
       <div id="cctld-block-body" class="card">
-        <h2 data-i18n="cctldBlock.heading">Блокування доменних зон країн</h2>
-        <p data-i18n="common.loading">Завантаження…</p>
+        <h2 data-i18n="cctldBlock.heading">Block country domain endings</h2>
+        <p data-i18n="common.loading">Loading…</p>
       </div>
 
       <!-- T-77: same reasoning as #overrides-body/#cache-config-body above - a
            country-code input the user is actively typing into must not lose its
            value to the unrelated 2s status poll. -->
       <div id="geoip-body" class="card">
-        <h2 data-i18n="geoip.heading">GeoIP-блокування</h2>
-        <p data-i18n="common.loading">Завантаження…</p>
+        <h2 data-i18n="geoip.heading">GeoIP block</h2>
+        <p data-i18n="common.loading">Loading…</p>
       </div>
 
       <!-- T-162: MaxMind GeoLite2 credentials (opt-in advanced GeoIP source).
@@ -307,8 +291,8 @@
            is typing into must not be wiped by the 2s status poll, so this has
            its own independent fetch/render cycle (see main.js). -->
       <div id="geoip-maxmind-body" class="card">
-        <h2 data-i18n="maxmind.heading">Додаткове джерело GeoIP: MaxMind GeoLite2</h2>
-        <p data-i18n="common.loading">Завантаження…</p>
+        <h2 data-i18n="maxmind.heading">Optional GeoIP source: MaxMind GeoLite2</h2>
+        <p data-i18n="common.loading">Loading…</p>
       </div>
 
       <!-- T-127/T-111: rating-filter «bubble» zone-config card (SPEC.md §5.3).
@@ -321,8 +305,8 @@
            mini-row switch (T-127). Kept before #danger-zone-body so the
            danger zone stays visually last. -->
       <div id="rating-filter-body" class="card">
-        <h2 data-i18n="rating.heading">Лише популярні сайти («бульбашка»)</h2>
-        <p data-i18n="common.loading">Завантаження…</p>
+        <h2 data-i18n="rating.heading">Popular sites only ("bubble")</h2>
+        <p data-i18n="common.loading">Loading…</p>
       </div>
 
       <!-- T-176: timeout mode (fail_open / fail_closed / degraded) + the
@@ -330,31 +314,31 @@
            an advanced failure-behaviour choice. Driven by the 2s status poll
            (click-only, no free-text), same as the stats card. -->
       <div id="timeout-config-body" class="card">
-        <h2 data-i18n="timeoutConfig.heading">Поведінка при збої</h2>
-        <p data-i18n="common.loading">Завантаження…</p>
+        <h2 data-i18n="timeoutConfig.heading">Failure behavior</h2>
+        <p data-i18n="common.loading">Loading…</p>
       </div>
 
       <!-- T-305 batch 3c: plain DNS on port 53. Driven by the status poll
            (buttons only, no free text), like #timeout-config-body. -->
       <div id="plain-dns-body" class="card">
-        <h2 data-i18n="plainDns.heading">Порт 53 для всіх програм</h2>
-        <p data-i18n="common.loading">Завантаження…</p>
+        <h2 data-i18n="plainDns.heading">Port 53 for all programs</h2>
+        <p data-i18n="common.loading">Loading…</p>
       </div>
 
       <!-- T-153: same reasoning as #overrides-body - number inputs the
            user is actively editing must not lose their in-progress value to the
            unrelated 2s status poll. -->
       <div id="cache-config-body" class="card">
-        <h2 data-i18n="cacheConfig.heading">Кеш</h2>
-        <p data-i18n="common.loading">Завантаження…</p>
+        <h2 data-i18n="cacheConfig.heading">Cache</h2>
+        <p data-i18n="common.loading">Loading…</p>
       </div>
 
       <!-- T-230: what the service runs on its own, read-only. The list only
            changes on a service restart, so it is fetched on load and on a
            language switch, not on the status poll. -->
       <div id="jobs-body" class="card">
-        <h2 data-i18n="jobs.heading">Фонові задачі</h2>
-        <p data-i18n="common.loading">Завантаження…</p>
+        <h2 data-i18n="jobs.heading">Background tasks</h2>
+        <p data-i18n="common.loading">Loading…</p>
       </div>
 
       <!-- T-70: MSIX (T-156) has no uninstall-time code hook - the OS just
@@ -367,28 +351,26 @@
       <!-- T-305 batch 5b: the server edition's password; static markup, its
            one form handled by main.js. -->
       <div id="access-body" class="card" hidden>
-        <h2 data-i18n="access.heading">Доступ</h2>
-        <p data-i18n="access.intro">Змініть пароль адміністратора. Решту браузерів, де виконано вхід, буде виведено.</p>
+        <h2 data-i18n="access.heading">Access</h2>
+        <p data-i18n="access.intro">Change the admin password. Every other browser that is signed in gets signed out.</p>
         <form id="access-form" class="access-form">
-          <label class="sign-in-field"><span data-i18n="access.current">Поточний пароль</span>
+          <label class="sign-in-field"><span data-i18n="access.current">Current password</span>
             <input type="password" id="access-current" autocomplete="current-password" required></label>
-          <label class="sign-in-field"><span data-i18n="signIn.newPassword">Новий пароль</span>
+          <label class="sign-in-field"><span data-i18n="signIn.newPassword">New password</span>
             <input type="password" id="access-new" autocomplete="new-password" required></label>
-          <label class="sign-in-field"><span data-i18n="signIn.repeatPassword">Повторіть новий пароль</span>
+          <label class="sign-in-field"><span data-i18n="signIn.repeatPassword">Repeat the new password</span>
             <input type="password" id="access-repeat" autocomplete="new-password" required></label>
-          <button type="submit" id="access-submit" data-i18n="access.submit">Змінити пароль</button>
+          <button type="submit" id="access-submit" data-i18n="access.submit">Change password</button>
         </form>
         <div id="access-result" role="status"></div>
-        <p><span data-i18n="access.forgot">Забули пароль? Створіть одноразове посилання на сервері:</span>
+        <p><span data-i18n="access.forgot">Forgot the password? Make a one-time link on the server:</span>
           <code>dnsqb-service admin setup-link --data-dir &lt;dir&gt;</code></p>
       </div>
 
       <div id="danger-zone-body" class="card danger-zone">
-        <h2 data-i18n="danger.heading">Повне видалення</h2>
-        <p class="notice warn" data-i18n-html="danger.warning">
-          Зупиняє DNS Quorum Filter і видаляє все, що він залишив на цьому комп'ютері: довірений сертифікат, збережені ключі й облікові дані (TLS-ключ, ключ шифрування журналу й кешу, ключ особистої зони, облікові дані MaxMind, якщо є) і всю теку даних, а потім відкриває Параметри Windows, щоб ви видалили сам застосунок. Це та сама дія, що пункт «Повністю видалити» у меню іконки в треї; підтвердити її треба у вікні DNS Quorum Filter.
-        </p>
-        <button type="button" id="uninstall-local-state-btn">Повністю видалити</button>
+        <h2 data-i18n="danger.heading">Full removal</h2>
+        <p class="notice warn" data-i18n-html="danger.warning">Stops DNS Quorum Filter and removes everything it left on this computer: the trusted certificate, the stored keys and credentials (TLS key, the log/cache encryption key, the personal-zone key, the settings access token, MaxMind credentials if any) and the whole data folder, then opens Windows Settings so you can remove the app itself. This is the same action as the "Remove everything" item in the tray icon menu; you confirm it in the DNS Quorum Filter window.</p>
+        <button type="button" id="uninstall-local-state-btn" data-i18n-initial="danger.uninstallButton">Remove everything</button>
         <div id="uninstall-local-state-result" role="status"></div>
       </div>
     </div>
@@ -397,7 +379,7 @@
        without the user having to guess where. main.js opens the disclosure
        and scrolls to the card. -->
   <p class="uninstall-link-row" id="uninstall-jump-row">
-    <button type="button" id="uninstall-jump" class="link-button" data-i18n="danger.jumpLink">Видалити застосунок…</button>
+    <button type="button" id="uninstall-jump" class="link-button" data-i18n="danger.jumpLink">Uninstall the app…</button>
   </p>
 
   <!-- T-81/T-226(б): attribution / credits. Static markup, no JS and no DTO
@@ -429,29 +411,8 @@
   </main>
   <footer id="credits">
     <p>DNS Quorum Filter — <a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noopener noreferrer">Apache License 2.0</a> · <a href="https://user137.github.io/dns-quorum-filter/" target="_blank" rel="noopener noreferrer">user137.github.io/dns-quorum-filter</a></p>
-    <p data-i18n-html="footer.geoipAttribution">
-      GeoIP-дані (типове джерело):
-      <a href="https://github.com/sapics/ip-location-db" target="_blank" rel="noopener noreferrer">sapics/ip-location-db</a>
-      («user-country», побудовано з відкритих даних регіональних реєстрів IP-адрес (RIR) та архівів
-      маршрутизації), ліцензія
-      <a href="https://opendatacommons.org/licenses/pddl/1-0/" target="_blank" rel="noopener noreferrer">PDDL 1.0</a>
-      (суспільне надбання).
-      Попереднє типове джерело, дані якого можуть і далі використовуватись до першого оновлення бази:
-      <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP</a>
-      — база «IP to Country Lite», ліцензія
-      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.
-      У розширеному режимі (власний ключ MaxMind) використовуються дані GeoLite2, створені MaxMind,
-      доступні з <a href="https://www.maxmind.com" target="_blank" rel="noopener noreferrer">maxmind.com</a>.
-    </p>
-    <p data-i18n-html="footer.cruxAttribution">
-      Дані популярності сайтів («Лише популярні сайти»):
-      <a href="https://developer.chrome.com/docs/crux/" target="_blank" rel="noopener noreferrer">Chrome UX Report</a>,
-      © Google, ліцензія
-      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
-      — нормалізовано до реєстрованих доменів. Визначення реєстрованого домену —
-      <a href="https://publicsuffix.org/" target="_blank" rel="noopener noreferrer">Public Suffix List</a>
-      (ліцензія <a href="https://mozilla.org/MPL/2.0/" target="_blank" rel="noopener noreferrer">MPL 2.0</a>).
-    </p>
+    <p data-i18n-html="footer.geoipAttribution">GeoIP data (default source): <a href="https://github.com/sapics/ip-location-db" target="_blank" rel="noopener noreferrer">sapics/ip-location-db</a> ("user-country", built from open data of the regional IP address registries (RIRs) and routing archives), licence <a href="https://opendatacommons.org/licenses/pddl/1-0/" target="_blank" rel="noopener noreferrer">PDDL 1.0</a> (public domain). The previous default source, whose data may still be in use until the first database refresh: <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP</a> — the "IP to Country Lite" database, licence <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. In advanced mode (your own MaxMind key) GeoLite2 data created by MaxMind is used, available from <a href="https://www.maxmind.com" target="_blank" rel="noopener noreferrer">maxmind.com</a>.</p>
+    <p data-i18n-html="footer.cruxAttribution">Site popularity data ("Popular sites only"): <a href="https://developer.chrome.com/docs/crux/" target="_blank" rel="noopener noreferrer">Chrome UX Report</a>, © Google, licence <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> — normalised to registrable domains. The registrable domain is determined with the <a href="https://publicsuffix.org/" target="_blank" rel="noopener noreferrer">Public Suffix List</a> (licence <a href="https://mozilla.org/MPL/2.0/" target="_blank" rel="noopener noreferrer">MPL 2.0</a>).</p>
   </footer>
   <script src="/admin/ui/main.js"></script>
 </body>

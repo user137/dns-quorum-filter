@@ -75,14 +75,17 @@ pub(crate) fn i18n_dict(locale: &str) -> Option<&'static str> {
 /// T-302: `<html lang>` is the browser's own language, not the static `uk`.
 /// Firefox reads it while parsing — before `main.js` sets the page's locale —
 /// and offered to translate the page "from Ukrainian" even with
-/// `translate="no"`.
+/// `translate="no"`. Firefox also judges the language from the text it
+/// parses, so the page's own text arrives in that language too
+/// ([`localize_page`]), not only after `main.js` loads its dictionary.
 pub(crate) fn serve_html(
     method: &Method,
     accept_language: Option<&HeaderValue>,
 ) -> Response<Full<Bytes>> {
-    let html = INDEX_HTML.replacen(
+    let lang = page_lang(accept_language);
+    let html = localize_page(INDEX_HTML, i18n_dict(lang).unwrap_or_default()).replacen(
         STATIC_LANG,
-        &format!("lang=\"{}\"", page_lang(accept_language)),
+        &format!("lang=\"{lang}\""),
         1,
     );
     let mut response = respond(method, Bytes::from(html), "text/html; charset=utf-8", true);
@@ -93,7 +96,110 @@ pub(crate) fn serve_html(
 }
 
 /// The `lang` attribute `ui/index.html` ships with.
-const STATIC_LANG: &str = r#"lang="uk""#;
+const STATIC_LANG: &str = r#"lang="en""#;
+
+/// `html` with the text of every `data-i18n`, `data-i18n-initial` and
+/// `data-i18n-html` element and every `data-i18n-attr` attribute taken from
+/// `dict_json` — the same keys `main.js` applies, so the page parses in the
+/// language it declares. `data-i18n-initial` marks an element `main.js`
+/// fills by id (its text depends on state), so only its first text comes
+/// from here. A key the dictionary lacks, a non-string value and an
+/// `data-i18n-html` value with `{name}` tokens (the footer's links, built
+/// in `main.js`) keep the English text of `ui/index.html`. Both inputs are
+/// compiled in; a dictionary that doesn't parse leaves the page English.
+fn localize_page(html: &str, dict_json: &str) -> String {
+    let Ok(dict) = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(dict_json)
+    else {
+        return html.to_owned();
+    };
+    let text = |key: &str| dict.get(key).and_then(serde_json::Value::as_str);
+    let mut out = String::with_capacity(html.len() + html.len() / 2);
+    let mut cursor = 0;
+    while let Some(found) = html[cursor..].find(" data-i18n") {
+        let marker = cursor + found;
+        let (Some(tag_start), Some(tag_len)) = (
+            html[cursor..marker].rfind('<').map(|at| cursor + at),
+            html[marker..].find('>'),
+        ) else {
+            break;
+        };
+        let tag_end = marker + tag_len + 1;
+        let tag = &html[tag_start..tag_end];
+        out.push_str(&html[cursor..tag_start]);
+        out.push_str(&localize_tag(tag, |key| text(key)));
+        cursor = tag_end;
+        let name: String = tag[1..]
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect();
+        let close = format!("</{name}>");
+        let Some(content_len) = html[cursor..].find(&close) else {
+            continue;
+        };
+        let content = cursor..cursor + content_len;
+        let replacement = if let Some(value) = attr_value(tag, "data-i18n")
+            .or_else(|| attr_value(tag, "data-i18n-initial"))
+            .and_then(&text)
+        {
+            Some(escape_html(value, false))
+        } else {
+            attr_value(tag, "data-i18n-html")
+                .and_then(&text)
+                .filter(|value| !value.contains('{'))
+                .map(str::to_owned)
+        };
+        if let Some(replacement) = replacement {
+            out.push_str(&replacement);
+            cursor = content.end;
+        }
+    }
+    out.push_str(&html[cursor..]);
+    out
+}
+
+/// `tag` with the attribute a `data-i18n-attr="<attr>:<key>"` names set to
+/// the dictionary's value.
+fn localize_tag<'a>(tag: &str, text: impl Fn(&str) -> Option<&'a str>) -> String {
+    let Some((attr, key)) = attr_value(tag, "data-i18n-attr").and_then(|spec| spec.split_once(':'))
+    else {
+        return tag.to_owned();
+    };
+    let (Some(value), Some(start)) = (text(key), tag.find(&format!(" {attr}=\""))) else {
+        return tag.to_owned();
+    };
+    let value_start = start + attr.len() + 3;
+    let Some(value_len) = tag[value_start..].find('"') else {
+        return tag.to_owned();
+    };
+    format!(
+        "{}{}{}",
+        &tag[..value_start],
+        escape_html(value, true),
+        &tag[value_start + value_len..]
+    )
+}
+
+/// The value of attribute `name` in the start tag `tag`.
+fn attr_value<'t>(tag: &'t str, name: &str) -> Option<&'t str> {
+    let marker = format!(" {name}=\"");
+    let start = tag.find(&marker)? + marker.len();
+    let len = tag[start..].find('"')?;
+    Some(&tag[start..start + len])
+}
+
+fn escape_html(text: &str, in_attribute: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' if in_attribute => out.push_str("&quot;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
 
 /// More language ranges than any browser sends; the rest are ignored.
 const MAX_LANGUAGE_RANGES: usize = 16;
@@ -257,6 +363,7 @@ mod tests {
         for outcome in ["REQUESTED", "danger.trayNotRunning"] {
             assert!(MAIN_JS.contains(outcome), "main.js must handle {outcome}");
         }
+        let uk_page = super::localize_page(INDEX_HTML, i18n_dict("uk").unwrap_or_default());
         for word in [
             "сертифікат",
             "TLS-ключ",
@@ -266,16 +373,16 @@ mod tests {
             "теку даних",
         ] {
             assert!(
-                INDEX_HTML.contains(word),
+                uk_page.contains(word),
                 "the danger-zone warning must name {word} as something it removes"
             );
         }
         assert!(
-            INDEX_HTML.contains("Параметри Windows, щоб ви видалили сам застосунок"),
+            uk_page.contains("Параметри Windows, щоб ви видалили сам застосунок"),
             "must say the app itself is removed in Windows Settings afterwards"
         );
         assert!(
-            INDEX_HTML.contains("підтвердити її треба у вікні DNS Quorum Filter"),
+            uk_page.contains("підтвердити її треба у вікні DNS Quorum Filter"),
             "must say where the confirm appears"
         );
     }
@@ -513,8 +620,91 @@ mod tests {
     /// Ukrainian" — a machine pass over translated text.
     #[test]
     fn index_html_opts_out_of_browser_translation() {
-        assert!(INDEX_HTML.contains(r#"<html lang="uk" translate="no">"#));
+        assert!(INDEX_HTML.contains(r#"<html lang="en" translate="no">"#));
         assert!(INDEX_HTML.contains(r#"<meta name="google" content="notranslate" />"#));
+    }
+
+    /// T-302, VM 2026-12-28: Firefox offered "Translate from Ukrainian" on a
+    /// page served `lang="en"` — it reads the text it parses, which was the
+    /// Ukrainian fallback until `main.js` loaded its dictionary.
+    #[tokio::test]
+    async fn the_served_page_text_is_in_the_served_language() {
+        use super::{attr_value, escape_html, localize_page};
+        use http_body_util::BodyExt;
+        assert_eq!(
+            localize_page(INDEX_HTML, i18n_dict("en").unwrap_or_default()),
+            INDEX_HTML,
+            "ui/index.html's own text must be en.json's"
+        );
+        let tags: Vec<&str> = INDEX_HTML
+            .match_indices(" data-i18n")
+            .filter_map(|(at, _)| {
+                let start = INDEX_HTML[..at].rfind('<')?;
+                let end = at + INDEX_HTML[at..].find('>')?;
+                Some(&INDEX_HTML[start..=end])
+            })
+            .collect();
+        assert!(tags.len() > 70, "{}", tags.len());
+        for &(locale, json) in I18N_DICTS {
+            let dict: serde_json::Map<String, serde_json::Value> =
+                serde_json::from_str(json).unwrap_or_default();
+            let page = localize_page(INDEX_HTML, json);
+            for tag in &tags {
+                assert!(tag.starts_with('<') && !tag.starts_with("<!"), "{tag}");
+                let text_key =
+                    attr_value(tag, "data-i18n").or_else(|| attr_value(tag, "data-i18n-initial"));
+                if let Some(value) = text_key.and_then(|key| dict.get(key)?.as_str()) {
+                    let expected = format!(">{}</", escape_html(value, false));
+                    assert!(page.contains(&expected), "{locale}: {tag}");
+                }
+                if let Some(value) = attr_value(tag, "data-i18n-html")
+                    .and_then(|key| dict.get(key)?.as_str())
+                    .filter(|value| !value.contains('{'))
+                {
+                    assert!(page.contains(value), "{locale}: {tag}");
+                }
+                if let Some((attr, value)) = attr_value(tag, "data-i18n-attr")
+                    .and_then(|spec| spec.split_once(':'))
+                    .and_then(|(attr, key)| Some((attr, dict.get(key)?.as_str()?)))
+                {
+                    let expected = format!(" {attr}=\"{}\"", escape_html(value, true));
+                    assert!(page.contains(&expected), "{locale}: {tag}");
+                }
+            }
+        }
+        let response = serve_html(&Method::GET, HeaderValue::from_str("uk").ok().as_ref());
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .map(http_body_util::Collected::to_bytes)
+            .unwrap_or_default();
+        let body = String::from_utf8_lossy(&bytes).into_owned();
+        assert!(body.contains(r#"<html lang="uk" translate="no">"#));
+        assert!(body.contains(">Підключення браузера</h2>"));
+        assert!(!body.contains("Connect your browser"));
+    }
+
+    #[test]
+    fn localize_page_escapes_text_and_keeps_what_it_cannot_fill() {
+        use super::localize_page;
+        let html = concat!(
+            r#"<p data-i18n="a">A</p><b data-i18n="gone">G</b>"#,
+            r#"<p data-i18n-html="h">H</p><p data-i18n-html="links">L</p>"#,
+            r#"<input aria-label="X" data-i18n-attr="aria-label:q" />"#,
+            r#"<span data-i18n="plural">P</span>"#,
+        );
+        let dict = r#"{"a":"<b>&</b>","h":"<code>c</code>","links":"see {crux}","q":"say \"hi\"","plural":{"one":"x"}}"#;
+        assert_eq!(
+            localize_page(html, dict),
+            concat!(
+                r#"<p data-i18n="a">&lt;b&gt;&amp;&lt;/b&gt;</p><b data-i18n="gone">G</b>"#,
+                r#"<p data-i18n-html="h"><code>c</code></p><p data-i18n-html="links">L</p>"#,
+                r#"<input aria-label="say &quot;hi&quot;" data-i18n-attr="aria-label:q" />"#,
+                r#"<span data-i18n="plural">P</span>"#,
+            )
+        );
+        assert_eq!(localize_page(html, "not json"), html);
     }
 
     #[test]
@@ -1933,7 +2123,7 @@ mod tests {
     // Батч 5.4 (footer): the licence links reach the translated sentence
     // through `{name}` tokens. A locale that dropped one would silently lose
     // a legally-required attribution (CC BY 4.0: DB-IP and CrUX) with no
-    // other test noticing - the Ukrainian fallback in index.html hides it
+    // other test noticing - the English fallback in index.html hides it
     // until the dictionary loads.
     #[test]
     fn every_locale_footer_attribution_keeps_every_required_link_token() {
