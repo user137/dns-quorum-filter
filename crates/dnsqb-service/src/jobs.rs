@@ -44,6 +44,8 @@ pub(crate) enum JobSchedule {
         recheck: Duration,
     },
     /// Wakes only when a peer asks.
+    // Only the Windows heartbeat pipe has this schedule.
+    #[cfg_attr(not(windows), allow(dead_code))]
     OnDemand,
 }
 
@@ -255,9 +257,20 @@ mod tests {
     fn orchestrate_starts_every_periodic_task_through_spawn_job() {
         const NOT_JOBS: usize = 5;
         let text = include_str!("orchestrate.rs").replace("\r\n", "\n");
-        let production = text.split("\nmod tests {").next().unwrap_or_default();
+        let production: String = text
+            .split("\nmod tests {")
+            .next()
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let spawns = ["tokio::spawn(", "task::spawn(", ".spawn("]
+            .iter()
+            .map(|form| production.matches(form).count())
+            .sum::<usize>();
         assert_eq!(
-            production.matches("tokio::spawn(").count(),
+            spawns,
             NOT_JOBS + 1,
             "start a periodic task with spawn_job (T-230), or count a new non-task spawn here"
         );

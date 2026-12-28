@@ -2448,7 +2448,7 @@ function startLiveUpdates() {
   localeSelect.addEventListener("change", (event) => setLocale(event.target.value));
   [
     timeoutConfigBody, plainDnsBody, overridesBody, cacheConfigBody, geoipBody, geoipMaxmindBody,
-    logBody, providersBody, ratingFilterBody, blocklistBundlesBody, cctldBlockBody,
+    logBody, providersBody, ratingFilterBody, blocklistBundlesBody, cctldBlockBody, jobsBody,
   ].forEach(watchCard);
   renderTranslatedCards();
   renderSessionControls();
@@ -2900,6 +2900,9 @@ function renderJobs(data) {
     const whenKey = `jobs.onlyWhen.${job.only_when}`;
     if (job.only_when && hasDictKey(whenKey)) {
       item.appendChild(document.createTextNode(` ${t(whenKey)}`));
+    } else if (job.only_when) {
+      item.appendChild(document.createTextNode(" "));
+      item.appendChild(rawText(String(job.only_when)));
     }
     list.appendChild(item);
   }
