@@ -9,9 +9,20 @@ state" section: a finished task adds a bullet here only if it leaves a live limi
 the task's own narrative (rationale, advisor catches, verification notes) goes to
 TASKS-DONE.md, never here.
 
-- **Other Windows accounts on the same PC can use the admin channel (T-307)** — loopback is shared by
-  every logged-on account and `/admin/*` has no authentication, so another account can read the query
-  log or change and stop filtering. Stated on the privacy page as a single-user-PC assumption.
+- **Other Windows accounts on the same PC (after T-307)** — they no longer reach `/admin/*`, but can still
+  send DNS queries to `/dns-query` (and port 53 when on), which then show in the owner's query log, and
+  can hold the shared connection limit. A bookmark or a typed `/admin/ui` URL shows only the "open from
+  the tray" panel; a service restart ends every browser session (open the settings from the tray again).
+  If the browser first shows its certificate warning for longer than the code's 60 s, the page shows the
+  same panel. Not yet seen in a browser: the routes were checked with curl on a scratch instance, the
+  page's sign-in only by `smoke.js` (Firefox refuses an untrusted scratch certificate) — an MSIX install
+  on a VM is still due.
+- **Heartbeat pipe access list (T-308)** — the pipe name is random per start and published only after
+  the first instance exists, so another account cannot create it first. The pipe keeps Windows' default
+  access list (any local account may open it for reading): such a client can hold the single instance for
+  up to 15 s at a time and starve channel 1 — the 2-of-3 vote carries that. Between a service crash and
+  its restart another account can create a pipe under the old name and answer pings until the watcher
+  reads the new name. An explicit access list needs `unsafe` in the desktop build; not done.
 - **After a failed «Повністю видалити» wipe the app will not start for up to 30 minutes (T-303)** —
   `removing.flag` stays in the folder the wipe could not delete (the helper removes it last, only once
   nothing else is left), and while it is younger than 30 min

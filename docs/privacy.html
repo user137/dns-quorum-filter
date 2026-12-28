@@ -124,9 +124,9 @@
         <li><strong>Personal zone</strong> (only if you turn it on): which domains you visit often, stored encrypted with its own key.</li>
         <li><strong>“Popular sites only”</strong> (only while it is on): popular-list domains the filtering providers blocked, so they are dropped from your allowed zone; stored encrypted.</li>
         <li><strong>Diagnostic logs</strong> contain errors and timings, never domain names.</li>
-        <li><strong>The local certificate</strong> for <code>127.0.0.1</code> is in your user's trusted root store; its private key is in Windows Credential Manager. A MaxMind key, if you enter one, is stored there too.</li>
+        <li><strong>The local certificate</strong> for <code>127.0.0.1</code> is in your user's trusted root store; its private key is in Windows Credential Manager. A MaxMind key, if you enter one, is stored there too, and so is the key that lets only your account open the settings.</li>
       </ul>
-      <p>The settings page and the DNS service listen on <code>127.0.0.1</code> only and can't be reached from other devices. Other Windows accounts on the same PC can reach them, though, so the app is meant for a PC with one user account.</p>
+      <p>The settings page and the DNS service listen on <code>127.0.0.1</code> only and can't be reached from other devices. The settings page opens only from your tray icon, so other Windows accounts on the same PC can't open it. They can still send DNS queries to the service, which then appear in your query log, so the app is meant for a PC with one user account.</p>
 
       <h2 id="delete">Deleting your data</h2>
       <p>

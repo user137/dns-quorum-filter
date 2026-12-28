@@ -60,7 +60,8 @@ Paste into Partner Center → Submission options → Notes for certification:
 >    Windows security prompt. This adds a self-signed certificate for 127.0.0.1 / ::1 / localhost
 >    to the current user's trusted root store. It is a leaf certificate, not a certificate
 >    authority (basicConstraints CA:FALSE, no keyCertSign), so it cannot sign certificates for
->    other sites. The settings page then opens at https://127.0.0.1:8443/admin/ui.
+>    other sites. The settings page then opens in the default browser. Later, open it from the tray
+>    icon menu: "Open settings" (a typed address shows only a note to use the menu).
 > 4. In Microsoft Edge: edge://settings/privacy/security → "Use secure DNS" → "Choose a service
 >    provider" → enter https://127.0.0.1:8443/dns-query. (Chrome, Brave, Opera, Vivaldi and
 >    Firefox are described on the settings page; Firefox must use "Max Protection".)
