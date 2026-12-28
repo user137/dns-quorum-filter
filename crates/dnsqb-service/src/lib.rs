@@ -176,6 +176,8 @@ mod pause_watch;
 mod persist_dto;
 mod personal_zone_persist;
 mod personal_zone_stats;
+#[cfg(windows)]
+mod pipe_name;
 mod pipeline;
 mod plain_dns;
 mod public_suffix;

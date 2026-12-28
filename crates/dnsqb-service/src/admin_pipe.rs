@@ -33,8 +33,6 @@ use crate::upstream::DohClient;
 /// The file in the data directory that names the current pipe.
 pub(crate) const PIPE_NAME_FILE: &str = "admin-pipe";
 const PIPE_PREFIX: &str = r"\\.\pipe\dnsqb-admin-";
-/// Hex digits after [`PIPE_PREFIX`]: 16 random bytes.
-const PIPE_SUFFIX_LEN: usize = 32;
 
 /// Connections served at once; one more is closed at once. Admin commands
 /// are one request each.
@@ -50,25 +48,11 @@ const NEXT_INSTANCE_MAX_BACKOFF: Duration = Duration::from_secs(5);
 /// `\\.\pipe\dnsqb-admin-` and 32 lowercase hex digits; anything else read
 /// from [`PIPE_NAME_FILE`] is not ours.
 pub(crate) fn is_valid_name(name: &str) -> bool {
-    name.strip_prefix(PIPE_PREFIX).is_some_and(|suffix| {
-        suffix.len() == PIPE_SUFFIX_LEN
-            && suffix
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    })
+    crate::pipe_name::is_valid(PIPE_PREFIX, name)
 }
 
 fn random_name() -> io::Result<String> {
-    use std::fmt::Write as _;
-    let mut bytes = [0u8; PIPE_SUFFIX_LEN / 2];
-    getrandom::fill(&mut bytes).map_err(|err| io::Error::other(err.to_string()))?;
-    Ok(bytes
-        .iter()
-        .fold(String::from(PIPE_PREFIX), |mut name, byte| {
-            // Writing to a `String` cannot fail.
-            let _ = write!(name, "{byte:02x}");
-            name
-        }))
+    crate::pipe_name::random(PIPE_PREFIX)
 }
 
 fn next_instance(name: &str) -> io::Result<NamedPipeServer> {

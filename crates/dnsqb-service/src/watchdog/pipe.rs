@@ -3,9 +3,17 @@
 //! server (longer-lived, always present); `dnsqb-watcher` is the client. Thin
 //! I/O only — the frame codec is [`super::frame`]. `#[cfg(windows)]`; the Unix
 //! domain-socket half is Фаза 6.
+//!
+//! T-308: the name is random per service start and published in
+//! `<app-data>\heartbeat-pipe`, written after the first instance exists, so
+//! another account cannot create the pipe first and answer as the service.
+//! Remote clients are rejected. The pipe keeps its default access list (any
+//! local account may open it for reading); a client that opens it and sends
+//! nothing is dropped after [`READ_TIMEOUT`]. KNOWN-LIMITATIONS.md has the rest.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::windows::named_pipe::{
@@ -14,15 +22,39 @@ use tokio::net::windows::named_pipe::{
 
 use super::frame::{self, Frame, FrameKind, FRAME_LEN};
 
-/// The heartbeat pipe name for the install rooted at `app_data_dir` —
-/// `\\.\pipe\dns-quorum-filter\heartbeat-<h>`, `<h>` the shared app-data-dir
-/// hash (SPEC.md §7.1 #1), so a scratch instance never shares a pipe with a
-/// real one.
-pub(crate) fn pipe_name(app_data_dir: &Path) -> String {
-    format!(
-        r"\\.\pipe\dns-quorum-filter\heartbeat-{}",
-        crate::paths::app_data_dir_hash(app_data_dir)
-    )
+/// The file in the app-data directory that names the current pipe.
+pub(crate) const PIPE_NAME_FILE: &str = "heartbeat-pipe";
+const PIPE_PREFIX: &str = r"\\.\pipe\dns-quorum-filter\heartbeat-";
+/// The watcher pings every 5 s; three missed pings and the client is not one.
+const READ_TIMEOUT: Duration = Duration::from_secs(15);
+
+fn name_file(app_data_dir: &Path) -> PathBuf {
+    app_data_dir.join(PIPE_NAME_FILE)
+}
+
+/// The published pipe name, if it has our shape.
+///
+/// # Errors
+///
+/// Reading the file, or [`io::ErrorKind::InvalidData`] for a name that isn't
+/// ours (a `\\host\pipe\…` from a damaged file would reach another machine).
+fn published_name(app_data_dir: &Path) -> io::Result<String> {
+    let name = std::fs::read_to_string(name_file(app_data_dir))?;
+    if crate::pipe_name::is_valid(PIPE_PREFIX, &name) {
+        Ok(name)
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the heartbeat pipe name file holds no valid name",
+        ))
+    }
+}
+
+fn instance(name: &str, first: bool) -> io::Result<NamedPipeServer> {
+    ServerOptions::new()
+        .first_pipe_instance(first)
+        .reject_remote_clients(true)
+        .create(name)
 }
 
 /// The server half of the heartbeat pipe (owned by `dnsqb-service`).
@@ -32,18 +64,17 @@ pub struct HeartbeatPipeServer {
 }
 
 impl HeartbeatPipeServer {
-    /// Create the pipe and return a server ready to [`accept`](Self::accept)
-    /// its first client.
+    /// Create the pipe under a fresh random name, publish the name, and
+    /// return a server ready to [`accept`](Self::accept) its first client.
     ///
     /// # Errors
     ///
-    /// Propagates the OS error if the pipe name can't be created — e.g.
-    /// another server already owns it.
+    /// The RNG, the pipe creation (a pipe of that name already exists), or
+    /// writing the name file.
     pub fn bind(app_data_dir: &Path) -> io::Result<Self> {
-        let name = pipe_name(app_data_dir);
-        let pipe = ServerOptions::new()
-            .first_pipe_instance(true)
-            .create(&name)?;
+        let name = crate::pipe_name::random(PIPE_PREFIX)?;
+        let pipe = instance(&name, true)?;
+        crate::paths::write_atomic(&name_file(app_data_dir), name.as_bytes())?;
         Ok(Self { name, pipe })
     }
 
@@ -61,10 +92,13 @@ impl HeartbeatPipeServer {
     ///
     /// # Errors
     ///
-    /// An I/O error, or [`io::ErrorKind::InvalidData`] if the bytes don't
+    /// An I/O error, [`io::ErrorKind::TimedOut`] when no frame arrives within
+    /// [`READ_TIMEOUT`], or [`io::ErrorKind::InvalidData`] if the bytes don't
     /// decode as a frame.
     pub async fn respond_once(&mut self, now_millis: u64) -> io::Result<Frame> {
-        let incoming = read_frame(&mut self.pipe).await?;
+        let incoming = tokio::time::timeout(READ_TIMEOUT, read_frame(&mut self.pipe))
+            .await
+            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "no heartbeat frame"))??;
         if incoming.kind == FrameKind::Ping {
             write_frame(&mut self.pipe, &incoming.pong(now_millis)).await?;
         }
@@ -74,15 +108,14 @@ impl HeartbeatPipeServer {
     /// Drop the current client and open the next pipe instance to wait again.
     /// Every instance after the first must be created with
     /// `first_pipe_instance(false)` or the recreate fails (SPEC.md §7.1 #1) —
-    /// this is the path the Батч 3.3 accept loop takes.
+    /// this is the path the Батч 3.3 accept loop takes. The next instance is
+    /// created before the current one is dropped, so the name is never free.
     ///
     /// # Errors
     ///
     /// Propagates the OS error if the next instance can't be created.
     pub fn recreate(&mut self) -> io::Result<()> {
-        self.pipe = ServerOptions::new()
-            .first_pipe_instance(false)
-            .create(&self.name)?;
+        self.pipe = instance(&self.name, false)?;
         Ok(())
     }
 }
@@ -93,13 +126,16 @@ pub struct HeartbeatPipeClient {
 }
 
 impl HeartbeatPipeClient {
-    /// Connect to the heartbeat pipe for the install rooted at `app_data_dir`.
+    /// Connect to the heartbeat pipe the service published for the install
+    /// rooted at `app_data_dir`. Read on every connect: a restarted service
+    /// has a new name.
     ///
     /// # Errors
     ///
-    /// Propagates the OS error if no server pipe is listening.
+    /// No or a malformed name file, or the OS error if no server pipe is
+    /// listening under that name.
     pub fn connect(app_data_dir: &Path) -> io::Result<Self> {
-        let pipe = ClientOptions::new().open(pipe_name(app_data_dir))?;
+        let pipe = ClientOptions::new().open(published_name(app_data_dir)?)?;
         Ok(Self { pipe })
     }
 
@@ -128,8 +164,9 @@ async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> io::Result<Frame> {
 
 #[cfg(test)]
 mod tests {
-    use super::{pipe_name, HeartbeatPipeClient, HeartbeatPipeServer};
+    use super::{HeartbeatPipeClient, HeartbeatPipeServer, PIPE_NAME_FILE, PIPE_PREFIX};
     use crate::watchdog::frame::FrameKind;
+    use std::io::ErrorKind;
 
     fn temp_dir() -> tempfile::TempDir {
         match tempfile::tempdir() {
@@ -138,14 +175,62 @@ mod tests {
         }
     }
 
-    // Boundary / isolation (§7.1 #1): two app-data directories yield two
-    // different pipe names, so a scratch instance never shares a real one's.
-    #[test]
-    fn pipe_name_is_per_install() {
-        let a = temp_dir();
-        let b = temp_dir();
-        assert_ne!(pipe_name(a.path()), pipe_name(b.path()));
-        assert!(pipe_name(a.path()).starts_with(r"\\.\pipe\dns-quorum-filter\heartbeat-"));
+    fn published(dir: &std::path::Path) -> String {
+        std::fs::read_to_string(dir.join(PIPE_NAME_FILE)).unwrap_or_default()
+    }
+
+    // Boundary / isolation (§7.1 #1, T-308): every start draws a new name, so
+    // neither a scratch instance nor another account can guess it in advance.
+    #[tokio::test]
+    async fn every_bind_publishes_a_new_name() {
+        let dir = temp_dir();
+        let first = HeartbeatPipeServer::bind(dir.path()).unwrap_or_else(|err| panic!("{err}"));
+        let first_name = published(dir.path());
+        assert!(crate::pipe_name::is_valid(PIPE_PREFIX, &first_name));
+        drop(first);
+        let _second = HeartbeatPipeServer::bind(dir.path()).unwrap_or_else(|err| panic!("{err}"));
+        assert_ne!(published(dir.path()), first_name);
+    }
+
+    // Misuse / error: no name file, a name that isn't ours, or a name whose
+    // pipe is gone (a stopped service) - an error, never a panic.
+    #[tokio::test]
+    async fn a_missing_foreign_or_stale_name_is_refused() {
+        let dir = temp_dir();
+        let missing = HeartbeatPipeClient::connect(dir.path())
+            .err()
+            .map(|err| err.kind());
+        assert_eq!(missing, Some(ErrorKind::NotFound));
+        let file = dir.path().join(PIPE_NAME_FILE);
+        for foreign in [
+            r"\\otherhost\pipe\dns-quorum-filter\heartbeat-0123456789abcdef0123456789abcdef",
+            r"\\.\pipe\dns-quorum-filter\heartbeat-short",
+        ] {
+            std::fs::write(&file, foreign).unwrap_or_else(|err| panic!("{err}"));
+            let refused = HeartbeatPipeClient::connect(dir.path())
+                .err()
+                .map(|err| err.kind());
+            assert_eq!(refused, Some(ErrorKind::InvalidData), "{foreign}");
+        }
+        let server = HeartbeatPipeServer::bind(dir.path()).unwrap_or_else(|err| panic!("{err}"));
+        drop(server);
+        assert!(HeartbeatPipeClient::connect(dir.path()).is_err());
+    }
+
+    // Security: a client that connects and sends nothing is dropped, so it
+    // cannot hold the only instance and starve the watcher.
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_client_times_out() {
+        let dir = temp_dir();
+        let mut server =
+            HeartbeatPipeServer::bind(dir.path()).unwrap_or_else(|err| panic!("{err}"));
+        let _silent =
+            HeartbeatPipeClient::connect(dir.path()).unwrap_or_else(|err| panic!("{err}"));
+        if let Err(err) = server.accept().await {
+            panic!("accept: {err}");
+        }
+        let err = server.respond_once(1).await.err().map(|err| err.kind());
+        assert_eq!(err, Some(ErrorKind::TimedOut));
     }
 
     // Happy path + Concurrency: a real server/client ping→pong over the pipe,
