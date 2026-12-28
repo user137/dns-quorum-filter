@@ -2561,11 +2561,9 @@ function renderOverrides(data) {
   const input = document.createElement("input");
   input.type = "text";
   input.name = "override-pattern";
-  input.setAttribute("aria-label", t("overrides.patternLabel"));
   input.placeholder = t("overrides.inputPlaceholder");
   const select = document.createElement("select");
   select.name = "override-list";
-  select.setAttribute("aria-label", t("overrides.listLabel"));
   const allowOpt = document.createElement("option");
   allowOpt.value = "allowlist";
   allowOpt.textContent = t("overrides.allowOption");
@@ -2604,8 +2602,8 @@ function renderOverrides(data) {
     }
   });
 
-  addRow.appendChild(input);
-  addRow.appendChild(select);
+  addRow.appendChild(fieldLabel(t("overrides.patternLabel"), input));
+  addRow.appendChild(fieldLabel(t("overrides.listLabel"), select));
   addRow.appendChild(addBtn);
   overridesBody.appendChild(addRow);
   overridesBody.appendChild(errorLine);
@@ -3010,7 +3008,11 @@ function renderCctldBlock(status) {
   input.setAttribute("aria-controls", "cc-code-menu");
   input.setAttribute("aria-autocomplete", "list");
   input.name = "cctld-code";
-  input.setAttribute("aria-label", t("cctldBlock.searchAriaLabel"));
+  input.id = "cctld-code-input";
+  const inputLabel = document.createElement("label");
+  inputLabel.className = "field-label";
+  inputLabel.htmlFor = input.id;
+  inputLabel.textContent = t("cctldBlock.searchAriaLabel");
   input.placeholder = t("cctldBlock.inputPlaceholder");
   const menu = document.createElement("ul");
   menu.className = "rf-menu cc-menu";
@@ -3020,6 +3022,7 @@ function renderCctldBlock(status) {
   menu.hidden = true;
   combo.appendChild(input);
   combo.appendChild(menu);
+  card.appendChild(inputLabel);
   card.appendChild(combo);
 
   const pickedList = document.createElement("ul");
@@ -3475,7 +3478,6 @@ function renderGeoip(data) {
   input.id = "geoip-add-country";
   input.name = "geoip-add-country";
   input.placeholder = "SE";
-  input.setAttribute("aria-label", t("geoip.addCountryAriaLabel"));
   // T-226(a): name-assisted autocomplete via the shared datalist above -
   // typing a country NAME (e.g. "Ukraine") needs more than 2 characters,
   // so the old maxLength=2 (back when only a bare code could be typed) is
@@ -3561,7 +3563,7 @@ function renderGeoip(data) {
     }
   });
 
-  addRow.appendChild(input);
+  addRow.appendChild(fieldLabel(t("geoip.addCountryAriaLabel"), input));
   addRow.appendChild(addBtn);
   addRow.appendChild(cancelBtn);
   addRow.appendChild(geoipCountryDatalist);
@@ -4013,6 +4015,18 @@ function logRows(entries) {
     rows.push([entry]);
   });
   return rows;
+}
+
+// T-298: a visible caption for a form control (a placeholder alone vanishes
+// once something is typed); the <label> also names the control.
+function fieldLabel(text, control) {
+  const label = document.createElement("label");
+  label.className = "field-label";
+  const caption = document.createElement("span");
+  caption.textContent = text;
+  label.appendChild(caption);
+  label.appendChild(control);
+  return label;
 }
 
 // A pair's per-provider answers, one list per record type.

@@ -260,6 +260,11 @@ button.stat-link:hover:not(:disabled) { background: none; color: var(--accent-st
 .override-add-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.4rem; }
 .override-add-row input { flex: 1 1 12rem; min-width: 0; padding: 0.35rem 0.5rem; }
 .override-add-row select { padding: 0.35rem 0.5rem; }
+.override-add-row { align-items: flex-end; }
+.field-label { display: grid; gap: 0.2rem; font-size: var(--fs-sm); color: var(--text-muted); }
+.field-label > input, .field-label > select { font-size: var(--fs-md); color: var(--text); }
+.override-add-row .field-label:first-child { flex: 1 1 12rem; min-width: 0; }
+label.field-label[for] { margin-bottom: 0.25rem; }
 .override-error { color: var(--bad); font-size: var(--fs-sm); margin-bottom: 0.4rem; }
 .override-list { list-style: none; margin: 0 0 0.6rem; padding: 0; }
 .override-item {
