@@ -35,6 +35,7 @@
   --shadow-pop: 0 6px 18px rgba(0, 0, 0, 0.14);
   --fs-xs: 11px;
   --fs-sm: 12px;
+  --fs-body: 13px;
   --fs-md: 14px;
   --fs-lg: 16px;
   --fs-num: 20px;
@@ -74,7 +75,7 @@ body {
   background: var(--paper);
   color: var(--text);
   font-family: "Segoe UI", -apple-system, sans-serif;
-  font-size: 14px;
+  font-size: var(--fs-md);
   line-height: 1.5;
 }
 h1 { font-size: var(--fs-lg); margin: 0; }
@@ -156,12 +157,12 @@ input:not([type]), select {
 .card {
   background: var(--surface-raised);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   padding: 0.85rem 1rem;
   margin-bottom: 0.8rem;
 }
 .card h2 {
-  font-size: 12px; font-weight: 600; color: var(--text-muted);
+  font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted);
   text-transform: uppercase; letter-spacing: 0.03em; margin: 0 0 0.6rem;
 }
 
@@ -195,7 +196,7 @@ input:not([type]), select {
   position: absolute; inset-inline-start: 0; top: calc(100% + 4px); z-index: 6;
   width: min(40em, 100%);
   margin: 0; padding: 0.6rem 0.75rem;
-  font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: normal;
+  font-size: var(--fs-sm); font-weight: 400; text-transform: none; letter-spacing: normal;
   color: var(--text); background: var(--surface-raised);
   border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-pop);
 }
@@ -223,7 +224,7 @@ html[dir="rtl"] .switch input:checked + .track + .thumb { transform: translateX(
 .switch input:disabled + .track { opacity: 0.5; }
 
 .radio-group { display: flex; flex-direction: column; gap: 0.4rem; }
-.radio-opt { display: flex; align-items: flex-start; gap: 0.5rem; font-size: 13px; }
+.radio-opt { display: flex; align-items: flex-start; gap: 0.5rem; font-size: var(--fs-body); }
 .radio-opt input { margin-top: 0.2rem; }
 .baseline-fallback-opt { margin-top: 0.75rem; }
 
@@ -235,17 +236,17 @@ button.stat-link {
 }
 button.stat-link:hover:not(:disabled) { background: none; color: var(--accent-strong); }
 .stat-row { display: flex; flex-wrap: wrap; gap: 1.5rem; }
-.stat-sub { font-size: 12px; color: var(--text-muted); }
+.stat-sub { font-size: var(--fs-sm); color: var(--text-muted); }
 
 .notice {
-  border-radius: 8px; padding: 0.6rem 0.75rem; font-size: 13px;
+  border-radius: 8px; padding: 0.6rem 0.75rem; font-size: var(--fs-body);
   margin-bottom: 0.8rem;
 }
 .notice.warn { background: var(--warn-soft); color: var(--warn); }
 .notice.ok { background: var(--good-soft); color: var(--good); }
 .error-panel {
   background: var(--bad-soft); color: var(--bad);
-  border-radius: 8px; padding: 0.7rem 0.85rem; font-size: 13px;
+  border-radius: 8px; padding: 0.7rem 0.85rem; font-size: var(--fs-body);
 }
 
 /* T-47: override-list editor (#overrides-body, main.js) */
@@ -253,33 +254,33 @@ button.stat-link:hover:not(:disabled) { background: none; color: var(--accent-st
    sub-heading + .override-* row styling. */
 #overrides-body h3,
 #providers-body h3 {
-  font-size: 11px; font-weight: 600; color: var(--text-muted);
+  font-size: var(--fs-xs); font-weight: 600; color: var(--text-muted);
   text-transform: uppercase; letter-spacing: 0.03em; margin: 0.7rem 0 0.4rem;
 }
 .override-add-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.4rem; }
 .override-add-row input { flex: 1 1 12rem; min-width: 0; padding: 0.35rem 0.5rem; }
 .override-add-row select { padding: 0.35rem 0.5rem; }
-.override-error { color: var(--bad); font-size: 12px; margin-bottom: 0.4rem; }
+.override-error { color: var(--bad); font-size: var(--fs-sm); margin-bottom: 0.4rem; }
 .override-list { list-style: none; margin: 0 0 0.6rem; padding: 0; }
 .override-item {
   display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem;
   padding: 0.35rem 0; border-bottom: 1px solid var(--divider);
-  font-size: 13px;
+  font-size: var(--fs-body);
 }
 .override-item:last-child { border-bottom: none; }
 .override-item span:first-child { flex: 1 1 auto; word-break: break-all; }
-.override-item .conflict-note { color: var(--warn); font-size: 12px; }
-.override-item.conflict { background: var(--warn-soft); border-radius: 6px; padding-inline-start: 0.4rem; }
+.override-item .conflict-note { color: var(--warn); font-size: var(--fs-sm); }
+.override-item.conflict { background: var(--warn-soft); border-radius: var(--r-md); padding-inline-start: 0.4rem; }
 
 /* T-78: GeoIP database build-date indicator (#geoip-body, main.js) */
-.geoip-database-status { font-size: 12px; color: var(--text-muted); margin: 0 0 0.6rem; }
+.geoip-database-status { font-size: var(--fs-sm); color: var(--text-muted); margin: 0 0 0.6rem; }
 
 /* T-153: cache TTL/capacity editor (#cache-config-body, main.js) */
-.cache-config-flush-notice { font-size: 12px; color: var(--text-muted); margin: 0 0 0.6rem; }
+.cache-config-flush-notice { font-size: var(--fs-sm); color: var(--text-muted); margin: 0 0 0.6rem; }
 .cache-config-form { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.6rem; }
 .cache-config-row {
   display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
-  font-size: 13px;
+  font-size: var(--fs-body);
 }
 .cache-config-row span { flex: 1 1 auto; }
 .cache-config-row input { width: 8rem; padding: 0.35rem 0.5rem; }
@@ -287,17 +288,17 @@ button.stat-link:hover:not(:disabled) { background: none; color: var(--accent-st
 /* T-46/T-54: query log (#log-body, main.js) */
 .log-filter-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.6rem; }
 .log-filter-row input { flex: 1 1 12rem; min-width: 0; padding: 0.35rem 0.5rem; }
-.log-filter-row select { padding: 0.35rem 0.5rem; font-size: 12px; }
+.log-filter-row select { padding: 0.35rem 0.5rem; font-size: var(--fs-sm); }
 @media (max-width: 480px) {
   .log-filter-row { display: grid; grid-template-columns: 1fr 1fr; }
   .log-filter-row input { grid-column: 1 / -1; }
 }
-.log-empty, .empty-note { color: var(--text-muted); font-size: 13px; }
+.log-empty, .empty-note { color: var(--text-muted); font-size: var(--fs-body); }
 .empty-note { margin: 0.2rem 0 0.4rem; }
-.card-intro { margin: 0 0 0.5rem; font-size: 13px; }
+.card-intro { margin: 0 0 0.5rem; font-size: var(--fs-body); }
 .log-list { list-style: none; margin: 0; padding: 0; }
-.log-pager { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; font-size: 13px; }
-.log-live { color: var(--text-muted); font-size: 13px; margin: 0 0 0.4rem; }
+.log-pager { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; font-size: var(--fs-body); }
+.log-live { color: var(--text-muted); font-size: var(--fs-body); margin: 0 0 0.4rem; }
 /* T-291: the retention choice above the filter row; UX-3: "Clear log" at
    its end, both are about what is kept. */
 .log-manage { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.4rem 0.9rem; margin-bottom: 0.6rem; }
@@ -311,8 +312,8 @@ button.stat-link:hover:not(:disabled) { background: none; color: var(--accent-st
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem;
   border: none; padding: 0; margin: 0 0 0.3rem;
 }
-.log-retention-choice legend { float: inline-start; margin-inline-end: 0.3rem; padding: 0; font-size: 13px; }
-.log-retention-choice label { font-size: 13px; white-space: nowrap; }
+.log-retention-choice legend { float: inline-start; margin-inline-end: 0.3rem; padding: 0; font-size: var(--fs-body); }
+.log-retention-choice label { font-size: var(--fs-body); white-space: nowrap; }
 .log-item { padding: 0.5rem 0; border-bottom: 1px solid var(--divider); }
 .log-item.is-blocked {
   border-inline-start: 3px solid var(--bad); padding-inline-start: var(--s2);
@@ -321,28 +322,31 @@ button.stat-link:hover:not(:disabled) { background: none; color: var(--accent-st
 .log-item:last-child { border-bottom: none; }
 .log-item-row {
   display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem;
-  font-size: 13px;
+  font-size: var(--fs-body);
 }
-.log-item-time { color: var(--text-muted); font-size: 12px; flex-shrink: 0; }
+.log-item-time { color: var(--text-muted); font-size: var(--fs-sm); flex-shrink: 0; }
 .log-item-domain { flex: 1 1 auto; word-break: break-all; font-weight: 600; }
 .log-item-badge {
-  display: inline-block; padding: 0.1rem 0.45rem; border-radius: 999px;
-  font-size: 11px; background: var(--surface-sunken); color: var(--text-muted);
+  display: inline-block; padding: 0.1rem 0.45rem; border-radius: var(--r-pill);
+  font-size: var(--fs-xs); background: var(--surface-sunken); color: var(--text-muted);
 }
 .log-item-decision.good { background: var(--good-soft); color: var(--good); }
 .log-item-decision.bad { background: var(--bad-soft); color: var(--bad); }
 .log-item-decision.warn { background: var(--warn-soft); color: var(--warn); }
-.log-item-source { color: var(--text-muted); font-size: 12px; }
-.log-item-latency { color: var(--text-muted); font-size: 12px; flex-shrink: 0; }
+.log-item-source { color: var(--text-muted); font-size: var(--fs-sm); }
+.log-item-latency { color: var(--text-muted); font-size: var(--fs-sm); flex-shrink: 0; }
 .log-item-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.35rem; }
 .log-item-actions button { padding: 0.2rem 0.55rem; min-height: 26px; }
+@media (pointer: coarse) {
+  .log-item-actions button { min-height: 36px; }
+}
 .log-voter-list {
   list-style: none; margin: 0.4rem 0 0; padding: 0.5rem 0.6rem;
-  background: var(--surface-sunken); border-radius: 6px;
+  background: var(--surface-sunken); border-radius: var(--r-md);
 }
 .log-voter-list li {
   display: flex; justify-content: space-between; gap: 0.6rem;
-  font-size: 12px; padding: 0.15rem 0;
+  font-size: var(--fs-sm); padding: 0.15rem 0;
 }
 .log-voter-provider { color: var(--text-muted); }
 
@@ -352,7 +356,7 @@ button.stat-link:hover:not(:disabled) { background: none; color: var(--accent-st
   padding-top: 0.9rem;
   border-top: 1px solid var(--line);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.5;
 }
 #credits p { margin: 0.3rem 0; }
@@ -379,9 +383,9 @@ button.stat-link:hover:not(:disabled) { background: none; color: var(--accent-st
   width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0;
   display: grid; place-items: center; font-size: 15px; color: var(--paper);
 }
-.hero .hero-state { font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
-.hero .hero-detail { font-size: 12px; margin: 0.4rem 0 0; }
-.hero-subline { font-size: 12px; color: var(--text-muted); margin: -0.4rem 0 0.8rem; padding-inline: 1rem; }
+.hero .hero-state { font-size: var(--fs-xl); font-weight: 700; letter-spacing: -0.01em; }
+.hero .hero-detail { font-size: var(--fs-sm); margin: 0.4rem 0 0; }
+.hero-subline { font-size: var(--fs-sm); color: var(--text-muted); margin: -0.4rem 0 0.8rem; padding-inline: 1rem; }
 .hero-subline.is-warn { color: var(--warn); font-weight: 600; }
 .hero.is-ok { background: var(--good-soft); border-color: var(--good); }
 .hero.is-ok .hero-mark { background: var(--good); }
@@ -403,8 +407,8 @@ button.stat-link:hover:not(:disabled) { background: none; color: var(--accent-st
    .toggle-row / .switch primitives already defined above; these add the
    label column and the "partially enabled" switch state. */
 .toggle-row .toggle-meta { flex: 1 1 auto; min-width: 0; }
-.toggle-row .toggle-name { font-size: 14px; font-weight: 600; }
-.toggle-row .toggle-sub { font-size: 12px; color: var(--text-muted); margin-top: 0.1rem; }
+.toggle-row .toggle-name { font-size: var(--fs-md); font-weight: 600; }
+.toggle-row .toggle-sub { font-size: var(--fs-sm); color: var(--text-muted); margin-top: 0.1rem; }
 .toggle-row.is-master .toggle-name { font-size: 15px; }
 /* Partial: a solid track (the old opacity failed WCAG 1.4.11) plus a dash
    in the centred thumb, so "some on" never reads as "on". */
@@ -418,62 +422,62 @@ html[dir="rtl"] .switch.is-partial .thumb { transform: translateX(-7.5px); }
 /* The fan-out privacy line stays in the basic view (CLAUDE.md: "not
    buried") - a quiet rule-topped line under the toggles. */
 .fanout-note {
-  font-size: 12px; color: var(--text-muted);
+  font-size: var(--fs-sm); color: var(--text-muted);
   margin: 0.7rem 0 0; padding-top: 0.55rem; border-top: 1px dashed var(--line);
 }
 
 /* T-286: the consent line sits right under the card holding the fan-out
    line it answers; empty (no margin) while consent is not given. */
 #consent-control:not(:empty) { margin: -0.4rem 0 1rem; }
-.consent-line { font-size: 12px; color: var(--text-muted); margin: 0; }
-.hero .consent-policy { margin-left: 0.8rem; font-size: 13px; }
+.consent-line { font-size: var(--fs-sm); color: var(--text-muted); margin: 0; }
+.hero .consent-policy { margin-left: 0.8rem; font-size: var(--fs-body); }
 
 /* Browser-setup / onboarding card. */
-#browser-setup-body .setup-intro { font-size: 13px; margin: 0 0 0.5rem; }
+#browser-setup-body .setup-intro { font-size: var(--fs-body); margin: 0 0 0.5rem; }
 .setup-url-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.4rem; }
 .setup-url-row input {
   flex: 1 1 14rem; min-width: 0;
   font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
-  font-size: 12px; padding: 0.35rem 0.5rem;
+  font-size: var(--fs-sm); padding: 0.35rem 0.5rem;
 }
 .setup-steps {
   margin: 0.5rem 0 0; padding-inline-start: 1.4rem;
-  font-size: 12px; color: var(--text);
+  font-size: var(--fs-sm); color: var(--text);
 }
 .setup-steps li { margin: 0.25rem 0; }
-.setup-note { margin: 0.4rem 0 0; font-size: 12px; color: var(--text-muted); }
+.setup-note { margin: 0.4rem 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
 /* `:not([hidden])`: a bare `display` here beats the user-agent `[hidden]` rule (T-227). */
-.setup-connected:not([hidden]) { margin: 0; font-size: 13px; display: flex; flex-wrap: wrap; gap: 0.2rem 0.6rem; align-items: baseline; }
+.setup-connected:not([hidden]) { margin: 0; font-size: var(--fs-body); display: flex; flex-wrap: wrap; gap: 0.2rem 0.6rem; align-items: baseline; }
 /* T-189: inline "code + copy" for a browser settings URL. */
 .setup-copy-row {
   display: inline-flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;
   margin-inline-start: 0.15rem;
 }
 /* T-260: "Instructions for: X" + the manual browser picker. */
-.setup-detected { margin: 0.5rem 0 0.2rem; font-size: 12px; font-weight: 600; }
+.setup-detected { margin: 0.5rem 0 0.2rem; font-size: var(--fs-sm); font-weight: 600; }
 .browser-picker {
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem;
-  font-size: 12px; color: var(--text-muted);
+  font-size: var(--fs-sm); color: var(--text-muted);
 }
 .browser-picker [aria-pressed="true"] { font-weight: 600; text-decoration: none; }
 .setup-verify {
-  margin: 0.6rem 0 0; font-size: 12px; color: var(--text-muted);
+  margin: 0.6rem 0 0; font-size: var(--fs-sm); color: var(--text-muted);
   padding-top: 0.5rem; border-top: 1px dashed var(--line);
 }
 .setup-verify code {
   font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
-  font-size: 11px; background: var(--surface-sunken); padding: 0.05rem 0.3rem; border-radius: 4px;
+  font-size: var(--fs-xs); background: var(--surface-sunken); padding: 0.05rem 0.3rem; border-radius: var(--r-sm);
 }
 .setup-steps code {
   font-family: "Cascadia Code", "Consolas", ui-monospace, monospace;
-  font-size: 11px; background: var(--surface-sunken); padding: 0.05rem 0.3rem; border-radius: 4px;
+  font-size: var(--fs-xs); background: var(--surface-sunken); padding: 0.05rem 0.3rem; border-radius: var(--r-sm);
 }
 
 /* A button that reads as a link - used for "show the steps" and other
    inline reveals. No new colour, just the accent. */
 .link-button {
   background: none; border: none; padding: 0; min-height: 0; cursor: pointer;
-  color: var(--accent); font-size: 12px; text-decoration: underline;
+  color: var(--accent); font-size: var(--fs-sm); text-decoration: underline;
 }
 .link-button:hover:not(:disabled) { background: none; color: var(--accent-strong); }
 
@@ -485,19 +489,20 @@ html[dir="rtl"] .switch.is-partial .thumb { transform: translateX(-7.5px); }
   list-style: none; cursor: pointer;
   display: flex; align-items: center; gap: 0.5rem;
   padding: 0.7rem 0.85rem;
-  border: 1px solid var(--line); border-radius: 10px;
+  border: 1px solid var(--line); border-radius: var(--r-lg);
   background: var(--surface-raised);
-  font-size: 13px; color: var(--text);
+  font-size: var(--fs-body); color: var(--text);
 }
 #advanced-settings > summary::-webkit-details-marker { display: none; }
 #advanced-settings > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #advanced-settings > summary .summary-label { font-weight: 600; }
-#advanced-settings > summary .summary-hint { font-size: 11px; color: var(--text-muted); }
+#advanced-settings > summary .summary-hint { font-size: var(--fs-xs); color: var(--text-muted); }
 #advanced-settings > summary .summary-chevron {
   margin-inline-start: auto; color: var(--text-muted); transition: transform 0.12s;
 }
 html[dir="rtl"] #advanced-settings > summary .summary-chevron { transform: scaleX(-1); }
 #advanced-settings[open] > summary .summary-chevron { transform: rotate(90deg); }
+html[dir="rtl"] #advanced-settings[open] > summary .summary-chevron { transform: rotate(90deg); }
 
 .advanced-inner { padding: 0.8rem 0 0.2rem; }
 .advanced-inner .card:last-child { margin-bottom: 0.6rem; }
@@ -526,10 +531,10 @@ html[dir="rtl"] #advanced-settings > summary .summary-chevron { transform: scale
   background: color-mix(in srgb, var(--accent) 5%, transparent);
 }
 .rf-head { display: flex; align-items: center; gap: 0.5rem; }
-.rf-title { flex: 1 1 auto; font-size: 13px; font-weight: 700; }
-.rf-desc { font-size: 12px; color: var(--text-muted); margin: 0.35rem 0 0; }
+.rf-title { flex: 1 1 auto; font-size: var(--fs-body); font-weight: 700; }
+.rf-desc { font-size: var(--fs-sm); color: var(--text-muted); margin: 0.35rem 0 0; }
 .rf-sub {
-  font-size: 11px; font-weight: 700; text-transform: uppercase;
+  font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase;
   letter-spacing: 0.05em; color: var(--text-muted); margin: 0.75rem 0 0.35rem;
 }
 
@@ -549,7 +554,7 @@ html[dir="rtl"] #advanced-settings > summary .summary-chevron { transform: scale
 }
 .rf-opt {
   display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.6rem;
-  font-size: 13px; border-bottom: 1px solid var(--divider); cursor: pointer;
+  font-size: var(--fs-body); border-bottom: 1px solid var(--divider); cursor: pointer;
 }
 .rf-opt:last-child { border-bottom: none; }
 .rf-opt.active { background: color-mix(in srgb, var(--accent) 12%, transparent); }
@@ -565,7 +570,7 @@ html[dir="rtl"] #advanced-settings > summary .summary-chevron { transform: scale
 }
 .rf-opt .rf-nm { flex: 1 1 auto; }
 .rf-opt .rf-ct {
-  font-size: 11px; color: var(--text-muted);
+  font-size: var(--fs-xs); color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -573,12 +578,12 @@ html[dir="rtl"] #advanced-settings > summary .summary-chevron { transform: scale
 .rf-picked li {
   display: flex; align-items: center; gap: 0.5rem;
   padding: 0.34rem 0.15rem; border-bottom: 1px solid var(--divider);
-  font-size: 13px;
+  font-size: var(--fs-body);
 }
 .rf-picked li:last-child { border-bottom: none; }
 .rf-picked .rf-nm { flex: 1 1 auto; font-weight: 600; }
 .rf-picked .rf-meta {
-  font-size: 11px; color: var(--text-muted);
+  font-size: var(--fs-xs); color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 .rf-picked .rf-meta.loading { color: var(--warn); }
@@ -587,7 +592,7 @@ html[dir="rtl"] #advanced-settings > summary .summary-chevron { transform: scale
   font-size: 15px; line-height: 1; padding: 0; min-width: 24px; min-height: 24px;
 }
 .rf-picked .rf-x:hover { color: var(--bad); }
-.rf-empty { font-size: 12px; color: var(--text-muted); margin: 0.45rem 0 0; }
+.rf-empty { font-size: var(--fs-sm); color: var(--text-muted); margin: 0.45rem 0 0; }
 
 /* T-227: the region-matched suggestion hint — accent-tinted like .rf-card
    itself (a hint, not a warning), shown above the combobox while nothing is
@@ -626,13 +631,13 @@ html[dir="rtl"] #advanced-settings > summary .summary-chevron { transform: scale
    renderRatingFilterBadge). Empty div when the filter is off. */
 .rf-badge {
   display: inline-flex; align-items: center; gap: 0.4rem;
-  font-size: 11px; font-weight: 600; padding: 0.2rem 0.55rem;
-  border-radius: 999px; margin: 0 0 0.55rem;
+  font-size: var(--fs-xs); font-weight: 600; padding: 0.2rem 0.55rem;
+  border-radius: var(--r-pill); margin: 0 0 0.55rem;
 }
 .rf-badge.on { background: var(--good-soft); color: var(--good); }
 .rf-badge.pending { background: var(--warn-soft); color: var(--warn); }
 .rf-badge .rf-dot {
-  width: 7px; height: 7px; border-radius: 999px; background: currentColor;
+  width: 7px; height: 7px; border-radius: var(--r-pill); background: currentColor;
 }
 
 /* Фаза 5, Батч 5.3: #cctld-block-body (T-118) reuses this whole combobox
@@ -658,7 +663,7 @@ html[dir="rtl"] #advanced-settings > summary .summary-chevron { transform: scale
 .bl-list { list-style: none; margin: 0.3rem 0 0; padding: 0; }
 .bl-list li {
   display: flex; align-items: flex-start; gap: 0.5rem;
-  padding: 0.34rem 0.15rem; border-bottom: 1px solid var(--divider); font-size: 12px;
+  padding: 0.34rem 0.15rem; border-bottom: 1px solid var(--divider); font-size: var(--fs-sm);
 }
 .bl-list li:last-child { border-bottom: none; }
 .bl-list input[type="checkbox"] { margin-top: 0.15rem; }
@@ -666,11 +671,11 @@ html[dir="rtl"] #advanced-settings > summary .summary-chevron { transform: scale
 .bl-row-top { display: flex; align-items: baseline; gap: 0.5rem; justify-content: space-between; }
 .bl-list .nm { font-weight: 600; }
 .bl-list .meta {
-  font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums;
+  font-size: var(--fs-xs); color: var(--text-muted); font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .bl-list .meta.stale, .bl-list .meta.loading { color: var(--warn); }
-.bl-list .desc { font-size: 11px; color: var(--text-muted); margin: 0.1rem 0 0; }
+.bl-list .desc { font-size: var(--fs-xs); color: var(--text-muted); margin: 0.1rem 0 0; }
 
 /* Source list collapses behind its own native <details> (no JS, same
    mechanic as details.advanced but lighter-weight - nested one level in,
@@ -679,7 +684,7 @@ html[dir="rtl"] #advanced-settings > summary .summary-chevron { transform: scale
 details.bl-sources { margin-top: 0.6rem; }
 details.bl-sources > summary {
   list-style: none; cursor: pointer; display: flex; align-items: center; gap: 0.4rem;
-  font-size: 11px; font-weight: 600; color: var(--text-muted); padding: 0.15rem 0;
+  font-size: var(--fs-xs); font-weight: 600; color: var(--text-muted); padding: 0.15rem 0;
 }
 details.bl-sources > summary::-webkit-details-marker { display: none; }
 details.bl-sources > summary .chev { margin-inline-start: auto; transition: transform .12s; }
@@ -696,7 +701,7 @@ details.bl-sources[open] > summary .chev { transform: rotate(90deg); }
 .selftest-row.is-fail .selftest-mark { color: var(--bad); }
 .selftest-row.is-warn .selftest-mark { color: var(--warn); }
 .selftest-name { font-weight: 600; }
-.selftest-advice { margin: var(--s1) 0 0 var(--s5); font-size: 13px; }
+.selftest-advice { margin: var(--s1) 0 0 var(--s5); font-size: var(--fs-body); }
 .selftest-detail {
   display: block; margin: var(--s1) 0 0 var(--s5); font-size: var(--fs-sm);
   color: var(--text-muted); overflow-wrap: anywhere;
