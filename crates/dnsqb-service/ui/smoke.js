@@ -218,6 +218,35 @@ if (!/<a href="https:\/\/user137\.github\.io\/dns-quorum-filter\/" target="_blan
   failures++;
   console.log("footer: project-site link missing or without rel=\"noopener noreferrer\"");
 }
+// Text or HTML written into an element replaces its children: no element main.js writes that
+// way may hold an element main.js looks up by id (#app-title once held #app-edition, so
+// every status render threw and the hero said the service was down; the Proxy DOM above
+// cannot see it).
+{
+  const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+  const open = [];
+  const innerIds = {};
+  for (const m of html.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<(\/?)([a-zA-Z][\w-]*)([^>]*)>/g)) {
+    const tag = m[2].toLowerCase();
+    if (m[1]) { while (open.length && open.pop().tag !== tag); continue; }
+    const id = (m[3].match(/\bid="([^"]+)"/) || [])[1];
+    if (id) for (const outer of open) if (outer.id) (innerIds[outer.id] = innerIds[outer.id] || []).push(id);
+    if (!VOID.has(tag) && !m[3].endsWith("/")) open.push({ tag, id });
+  }
+  const looked = new Set([...src.matchAll(/getElementById\("([^"]+)"\)/g)].map((m) => m[1]));
+  const varOf = {};
+  // Top-level handles only: a function-local `line` names a different element in each function.
+  for (const m of src.matchAll(/^(?:const|let)\s+(\w+)\s*=\s*document\.getElementById\("([^"]+)"\)/gm)) varOf[m[2]] = m[1];
+  for (const [outer, inner] of Object.entries(innerIds)) {
+    const lost = inner.filter((id) => looked.has(id));
+    if (!lost.length) continue;
+    const targets = [`getElementById\\("${outer}"\\)\\??`].concat(varOf[outer] ? [`\\b${varOf[outer]}`] : []);
+    if (targets.some((t) => new RegExp(`${t}\\.(textContent|innerHTML)\\s*=(?!=)|${t}\\.replaceChildren\\(`).test(src))) {
+      failures++;
+      console.log(`#${outer}: main.js overwrites its content, which holds #${lost.join(", #")}`);
+    }
+  }
+}
 for (const loc of Object.keys(dicts).sort()) {
   vm.runInContext(`DICT = __dict; CURRENT_LOCALE = ${JSON.stringify(loc)}; regionNamesCacheLocale = null;`, Object.assign(ctx, { __dict: dicts[loc] }));
   for (const [name, code] of calls) {
