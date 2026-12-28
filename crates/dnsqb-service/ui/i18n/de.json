@@ -293,6 +293,8 @@
   "advanced.summaryHint": "für erfahrene Nutzer",
   "danger.heading": "Vollständiges Entfernen",
   "danger.jumpLink": "App deinstallieren…",
+  "desktopAccess.heading": "Einstellungen über den Infobereich öffnen",
+  "desktopAccess.body": "Diese Seite lässt sich nur über das Symbol von DNS Quorum Filter im Infobereich öffnen: Klicken Sie mit der rechten Maustaste darauf und wählen Sie „Einstellungen öffnen“. Der dabei geöffnete Link funktioniert einmal und nur eine Minute lang, sodass andere Konten auf diesem Computer die Einstellungen nicht verwenden können.",
   "signIn.heading": "Anmelden",
   "signIn.noPasswordHeading": "Noch kein Administratorpasswort",
   "signIn.setupHeading": "Administratorpasswort festlegen",

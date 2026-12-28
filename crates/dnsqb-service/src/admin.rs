@@ -2076,6 +2076,23 @@ pub enum AdminClientError {
     /// the expected JSON shape).
     #[error("admin request failed: {0}")]
     Request(#[source] reqwest::Error),
+    /// T-307: the install token could not be read from the credential store.
+    #[error("cannot read the admin token: {0}")]
+    Token(#[source] crate::key_store::KeyStoreError),
+}
+
+/// Where a client's `Authorization` comes from (T-307).
+#[derive(Debug, Clone)]
+enum TokenSource {
+    /// The server edition's local channels: the OS decides who connects.
+    #[cfg(feature = "server")]
+    None,
+    /// The desktop: the install token for this app-data folder, read on
+    /// every request, so a watcher started before the service first minted
+    /// it still gets in.
+    Store(std::path::PathBuf),
+    #[cfg(test)]
+    Fixed(String),
 }
 
 /// A small `reqwest`-based client for `dnsqb-service`'s admin channel,
@@ -2089,6 +2106,7 @@ pub enum AdminClientError {
 pub struct AdminClient {
     client: reqwest::Client,
     base_url: String,
+    token: TokenSource,
 }
 
 impl AdminClient {
@@ -2109,6 +2127,7 @@ impl AdminClient {
         Ok(Self {
             client,
             base_url: String::from("http://localhost"),
+            token: TokenSource::None,
         })
     }
 
@@ -2137,6 +2156,7 @@ impl AdminClient {
         Ok(Self {
             client,
             base_url: String::from("https://127.0.0.1"),
+            token: TokenSource::None,
         })
     }
 
@@ -2167,6 +2187,35 @@ impl AdminClient {
         Ok(Self {
             client,
             base_url: format!("https://127.0.0.1:{port}"),
+            token: TokenSource::Store(app_data_dir.to_owned()),
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_fixed_token(mut self, token: &str) -> Self {
+        self.token = TokenSource::Fixed(token.to_owned());
+        self
+    }
+
+    /// A request carrying the install token, when there is one.
+    fn request(
+        &self,
+        method: reqwest::Method,
+        url: String,
+    ) -> Result<reqwest::RequestBuilder, AdminClientError> {
+        let builder = self.client.request(method, url);
+        let token = match &self.token {
+            #[cfg(feature = "server")]
+            TokenSource::None => None,
+            TokenSource::Store(dir) => {
+                crate::key_store::load_admin_token(dir).map_err(AdminClientError::Token)?
+            }
+            #[cfg(test)]
+            TokenSource::Fixed(token) => Some(zeroize::Zeroizing::new(token.clone())),
+        };
+        Ok(match token {
+            Some(token) => builder.bearer_auth(token.as_str()),
+            None => builder,
         })
     }
 
@@ -2178,8 +2227,10 @@ impl AdminClient {
     /// or the response doesn't decode as [`AdminStatusResponse`].
     pub async fn status(&self) -> Result<AdminStatusResponse, AdminClientError> {
         let response = self
-            .client
-            .get(format!("{}/admin/status", self.base_url))
+            .request(
+                reqwest::Method::GET,
+                format!("{}/admin/status", self.base_url),
+            )?
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
@@ -2188,6 +2239,37 @@ impl AdminClient {
             response.json().await.map_err(AdminClientError::Request)?;
         warn_on_schema_mismatch(status.schema_version);
         Ok(status)
+    }
+
+    /// T-307: a one-time code for opening `/admin/ui` in the browser
+    /// (`#login=<code>`); needs the install token, so only the owner's tray
+    /// gets one.
+    ///
+    /// # Errors
+    ///
+    /// [`AdminClientError::Request`] if the service isn't reachable, refuses
+    /// the token, or answers something else; [`AdminClientError::Token`].
+    pub async fn desktop_login_code(&self) -> Result<String, AdminClientError> {
+        #[derive(serde::Deserialize)]
+        struct Code {
+            code: String,
+        }
+        let response = self
+            .request(
+                reqwest::Method::POST,
+                format!(
+                    "{}{}",
+                    self.base_url,
+                    crate::desktop_auth::ADMIN_DESKTOP_LOGIN_CODE_PATH
+                ),
+            )?
+            .json(&serde_json::json!({}))
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(AdminClientError::Request)?;
+        let Code { code } = response.json().await.map_err(AdminClientError::Request)?;
+        Ok(code)
     }
 
     /// Polls `GET /health` — watchdog channel 3 (SPEC.md §7.1 #10). Uses the
@@ -2200,8 +2282,7 @@ impl AdminClient {
     /// answers non-2xx, or the body doesn't decode as [`HealthResponse`].
     pub async fn health(&self) -> Result<HealthResponse, AdminClientError> {
         let response = self
-            .client
-            .get(format!("{}/health", self.base_url))
+            .request(reqwest::Method::GET, format!("{}/health", self.base_url))?
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
@@ -2230,8 +2311,10 @@ impl AdminClient {
     ) -> Result<Vec<u8>, AdminClientError> {
         const DNS_MESSAGE: &str = "application/dns-message";
         let mut request = self
-            .client
-            .post(format!("{}/dns-query", self.base_url))
+            .request(
+                reqwest::Method::POST,
+                format!("{}/dns-query", self.base_url),
+            )?
             .header(reqwest::header::CONTENT_TYPE, DNS_MESSAGE)
             .header(reqwest::header::ACCEPT, DNS_MESSAGE);
         if let Some(marker) = marker {
@@ -2255,8 +2338,10 @@ impl AdminClient {
     /// body doesn't decode.
     pub async fn overrides(&self) -> Result<OverrideListsResponse, AdminClientError> {
         let response = self
-            .client
-            .get(format!("{}/admin/overrides", self.base_url))
+            .request(
+                reqwest::Method::GET,
+                format!("{}/admin/overrides", self.base_url),
+            )?
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
@@ -2279,11 +2364,13 @@ impl AdminClient {
         let needle: String =
             url::form_urlencoded::byte_serialize(domain_contains.as_bytes()).collect();
         let response = self
-            .client
-            .get(format!(
-                "{}/admin/log?domain_contains={needle}&limit={limit}",
-                self.base_url
-            ))
+            .request(
+                reqwest::Method::GET,
+                format!(
+                    "{}/admin/log?domain_contains={needle}&limit={limit}",
+                    self.base_url
+                ),
+            )?
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
@@ -2304,8 +2391,10 @@ impl AdminClient {
         update: AdminConfigUpdate,
     ) -> Result<AdminStatusResponse, AdminClientError> {
         let response = self
-            .client
-            .post(format!("{}/admin/config", self.base_url))
+            .request(
+                reqwest::Method::POST,
+                format!("{}/admin/config", self.base_url),
+            )?
             .json(&update)
             .send()
             .await
@@ -2328,8 +2417,10 @@ impl AdminClient {
     /// response doesn't decode as [`AdminStatusResponse`].
     pub async fn reset(&self) -> Result<AdminStatusResponse, AdminClientError> {
         let response = self
-            .client
-            .post(format!("{}/admin/reset", self.base_url))
+            .request(
+                reqwest::Method::POST,
+                format!("{}/admin/reset", self.base_url),
+            )?
             .json(&serde_json::json!({}))
             .send()
             .await
@@ -2358,13 +2449,15 @@ impl AdminClient {
     /// no meaningful body (the process may already be exiting), unlike
     /// [`AdminClient::reset`]/[`AdminClient::apply`].
     pub async fn shutdown(&self) -> Result<(), AdminClientError> {
-        self.client
-            .post(format!("{}/admin/shutdown", self.base_url))
-            .json(&serde_json::json!({}))
-            .send()
-            .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(AdminClientError::Request)?;
+        self.request(
+            reqwest::Method::POST,
+            format!("{}/admin/shutdown", self.base_url),
+        )?
+        .json(&serde_json::json!({}))
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(AdminClientError::Request)?;
         Ok(())
     }
 
@@ -2378,8 +2471,10 @@ impl AdminClient {
     /// or the response doesn't decode as [`MaxmindCredentialsView`].
     pub async fn maxmind_credentials(&self) -> Result<MaxmindCredentialsView, AdminClientError> {
         let response = self
-            .client
-            .get(format!("{}/admin/geoip/maxmind", self.base_url))
+            .request(
+                reqwest::Method::GET,
+                format!("{}/admin/geoip/maxmind", self.base_url),
+            )?
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
@@ -2407,8 +2502,10 @@ impl AdminClient {
             license_key: license_key.to_string(),
         };
         let response = self
-            .client
-            .post(format!("{}/admin/geoip/maxmind", self.base_url))
+            .request(
+                reqwest::Method::POST,
+                format!("{}/admin/geoip/maxmind", self.base_url),
+            )?
             .json(&body)
             .send()
             .await
@@ -2428,8 +2525,10 @@ impl AdminClient {
         &self,
     ) -> Result<MaxmindCredentialsView, AdminClientError> {
         let response = self
-            .client
-            .post(format!("{}/admin/geoip/maxmind/clear", self.base_url))
+            .request(
+                reqwest::Method::POST,
+                format!("{}/admin/geoip/maxmind/clear", self.base_url),
+            )?
             .json(&serde_json::json!({}))
             .send()
             .await
@@ -2447,8 +2546,10 @@ impl AdminClient {
     /// response doesn't decode as [`ProvidersResponse`].
     pub async fn providers(&self) -> Result<ProvidersResponse, AdminClientError> {
         let response = self
-            .client
-            .get(format!("{}/admin/providers", self.base_url))
+            .request(
+                reqwest::Method::GET,
+                format!("{}/admin/providers", self.base_url),
+            )?
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
@@ -2468,8 +2569,10 @@ impl AdminClient {
         request: &ProviderAddRequest,
     ) -> Result<ProvidersResponse, AdminClientError> {
         let response = self
-            .client
-            .post(format!("{}/admin/providers/add", self.base_url))
+            .request(
+                reqwest::Method::POST,
+                format!("{}/admin/providers/add", self.base_url),
+            )?
             .json(request)
             .send()
             .await
@@ -2487,8 +2590,10 @@ impl AdminClient {
     /// wasn't a removable custom entry (`400`), or the response doesn't decode.
     pub async fn remove_provider(&self, id: &str) -> Result<ProvidersResponse, AdminClientError> {
         let response = self
-            .client
-            .post(format!("{}/admin/providers/remove", self.base_url))
+            .request(
+                reqwest::Method::POST,
+                format!("{}/admin/providers/remove", self.base_url),
+            )?
             .json(&ProviderRemoveRequest { id: id.to_string() })
             .send()
             .await
@@ -2509,8 +2614,10 @@ impl AdminClient {
         enabled: bool,
     ) -> Result<ProvidersResponse, AdminClientError> {
         let response = self
-            .client
-            .post(format!("{}/admin/providers/set-enabled", self.base_url))
+            .request(
+                reqwest::Method::POST,
+                format!("{}/admin/providers/set-enabled", self.base_url),
+            )?
             .json(&ProviderSetEnabledRequest {
                 id: id.to_string(),
                 enabled,
@@ -2536,11 +2643,10 @@ impl AdminClient {
         enabled: bool,
     ) -> Result<ProvidersResponse, AdminClientError> {
         let response = self
-            .client
-            .post(format!(
-                "{}/admin/providers/set-category-enabled",
-                self.base_url
-            ))
+            .request(
+                reqwest::Method::POST,
+                format!("{}/admin/providers/set-category-enabled", self.base_url),
+            )?
             .json(&SetCategoryEnabledRequest { category, enabled })
             .send()
             .await
@@ -2560,8 +2666,10 @@ impl AdminClient {
     /// install failed (`5xx`), or the response doesn't decode.
     pub async fn install_cert(&self) -> Result<InstallCertResponse, AdminClientError> {
         let response = self
-            .client
-            .post(format!("{}/admin/install-cert", self.base_url))
+            .request(
+                reqwest::Method::POST,
+                format!("{}/admin/install-cert", self.base_url),
+            )?
             .json(&serde_json::json!({}))
             .send()
             .await
@@ -2582,8 +2690,10 @@ impl AdminClient {
         update: &LocalPasswordUpdate,
     ) -> Result<LocalPasswordResponse, AdminClientError> {
         let response = self
-            .client
-            .post(format!("{}{ADMIN_LOCAL_PASSWORD_PATH}", self.base_url))
+            .request(
+                reqwest::Method::POST,
+                format!("{}{ADMIN_LOCAL_PASSWORD_PATH}", self.base_url),
+            )?
             .json(update)
             .send()
             .await
@@ -2604,8 +2714,10 @@ impl AdminClient {
         &self,
     ) -> Result<LocalSetupLinkResponse, AdminClientError> {
         let response = self
-            .client
-            .post(format!("{}{ADMIN_LOCAL_SETUP_LINK_PATH}", self.base_url))
+            .request(
+                reqwest::Method::POST,
+                format!("{}{ADMIN_LOCAL_SETUP_LINK_PATH}", self.base_url),
+            )?
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
@@ -2626,8 +2738,10 @@ impl AdminClient {
         granted: bool,
     ) -> Result<AdminStatusResponse, AdminClientError> {
         let response = self
-            .client
-            .post(format!("{}/admin/consent", self.base_url))
+            .request(
+                reqwest::Method::POST,
+                format!("{}/admin/consent", self.base_url),
+            )?
             .json(&ConsentUpdate { granted })
             .send()
             .await
@@ -2651,8 +2765,10 @@ impl AdminClient {
         lists: Vec<String>,
     ) -> Result<AdminStatusResponse, AdminClientError> {
         let response = self
-            .client
-            .post(format!("{}/admin/rating-filter", self.base_url))
+            .request(
+                reqwest::Method::POST,
+                format!("{}/admin/rating-filter", self.base_url),
+            )?
             .json(&RatingFilterConfigUpdate { enabled, lists })
             .send()
             .await
@@ -2680,8 +2796,10 @@ impl AdminClient {
         sources: Option<Vec<String>>,
     ) -> Result<AdminStatusResponse, AdminClientError> {
         let response = self
-            .client
-            .post(format!("{}/admin/blocklist-bundles", self.base_url))
+            .request(
+                reqwest::Method::POST,
+                format!("{}/admin/blocklist-bundles", self.base_url),
+            )?
             .json(&BlocklistBundlesConfigUpdate { enabled, sources })
             .send()
             .await
@@ -2702,8 +2820,10 @@ impl AdminClient {
         blocked_codes: Vec<String>,
     ) -> Result<AdminStatusResponse, AdminClientError> {
         let response = self
-            .client
-            .post(format!("{}/admin/cctld-block", self.base_url))
+            .request(
+                reqwest::Method::POST,
+                format!("{}/admin/cctld-block", self.base_url),
+            )?
             .json(&CctldBlockConfigUpdate { blocked_codes })
             .send()
             .await
@@ -2724,8 +2844,10 @@ impl AdminClient {
         enabled: bool,
     ) -> Result<AdminStatusResponse, AdminClientError> {
         let response = self
-            .client
-            .post(format!("{}/admin/plain-dns", self.base_url))
+            .request(
+                reqwest::Method::POST,
+                format!("{}/admin/plain-dns", self.base_url),
+            )?
             .json(&PlainDnsConfigUpdate { enabled })
             .send()
             .await
@@ -2744,8 +2866,10 @@ impl AdminClient {
     /// the providers).
     pub async fn selftest(&self) -> Result<SelftestResponse, AdminClientError> {
         let response = self
-            .client
-            .post(format!("{}/admin/selftest", self.base_url))
+            .request(
+                reqwest::Method::POST,
+                format!("{}/admin/selftest", self.base_url),
+            )?
             .json(&serde_json::json!({}))
             .send()
             .await

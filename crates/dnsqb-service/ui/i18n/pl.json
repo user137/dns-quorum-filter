@@ -297,6 +297,8 @@
   "advanced.summaryHint": "dla doświadczonych użytkowników",
   "danger.heading": "Całkowite usunięcie",
   "danger.jumpLink": "Odinstaluj aplikację…",
+  "desktopAccess.heading": "Otwórz ustawienia z obszaru powiadomień",
+  "desktopAccess.body": "Ta strona otwiera się tylko z ikony DNS Quorum Filter w obszarze powiadomień: kliknij ją prawym przyciskiem myszy i wybierz „Otwórz ustawienia”. Otwierany przez nią link działa raz i przez jedną minutę, więc inne konta na tym komputerze nie mogą korzystać z ustawień.",
   "signIn.heading": "Logowanie",
   "signIn.noPasswordHeading": "Nie ustawiono jeszcze hasła administratora",
   "signIn.setupHeading": "Ustaw hasło administratora",

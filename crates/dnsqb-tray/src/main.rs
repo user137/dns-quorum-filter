@@ -691,9 +691,7 @@ fn handle_menu_event(
         return;
     }
     match menu_action_for(id) {
-        MenuAction::OpenSettings => {
-            browser::open_in_default_browser(&format!("https://127.0.0.1:{port}/admin/ui"));
-        }
+        MenuAction::OpenSettings => open_settings(app_data.to_path_buf(), port, locale.to_owned()),
         MenuAction::ResetCacheAndLog => {
             spawn_admin_action(app_data.to_path_buf(), port, "reset", |client| async move {
                 client.reset().await.map(|_response| ())
@@ -847,6 +845,58 @@ where
             }
         });
     });
+}
+
+/// How long "Open settings" waits for the service's one-time code.
+const SETTINGS_CODE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// T-307: the settings page needs a one-time code only this tray can get
+/// (it holds the install token), so the page opens signed in. Off the event
+/// loop: a service that accepts and hangs must not freeze the icon.
+fn open_settings(app_data: PathBuf, port: u16, locale: String) {
+    std::thread::spawn(move || open_settings_now(&app_data, port, &locale));
+}
+
+/// [`open_settings`] on the calling thread, for a caller already off the
+/// event loop (the first-run wizard).
+fn open_settings_now(app_data: &Path, port: u16, locale: &str) {
+    let code = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|err| format!("{err}"))
+        .and_then(|runtime| {
+            let client = AdminClient::new(app_data, port).map_err(|err| err.to_string())?;
+            runtime.block_on(async {
+                match tokio::time::timeout(SETTINGS_CODE_TIMEOUT, client.desktop_login_code()).await
+                {
+                    Ok(Ok(code)) => Ok(code),
+                    Ok(Err(err)) => Err(err.to_string()),
+                    Err(_) => Err(String::from("the service did not answer in time")),
+                }
+            })
+        });
+    match code {
+        Ok(code) => browser::open_in_default_browser(&settings_url(port, &code)),
+        Err(err) => {
+            tracing::warn!("open settings failed: {err}");
+            rfd::MessageDialog::new()
+                .set_title(dialog_title(&i18n::t(locale, "menu.openSettings")))
+                .set_description(i18n::t_args(
+                    locale,
+                    "dialog.failedTemplate",
+                    &[("err", &err)],
+                ))
+                .set_level(rfd::MessageLevel::Error)
+                .set_buttons(rfd::MessageButtons::Ok)
+                .show();
+        }
+    }
+}
+
+/// The page reads the code from the fragment, which the browser never sends
+/// to a server, and drops it from the address bar at once.
+fn settings_url(port: u16, code: &str) -> String {
+    format!("https://127.0.0.1:{port}/admin/ui#login={code}")
 }
 
 /// Every native dialog's title, so a user with several DNS-QF popups open
@@ -1440,7 +1490,7 @@ fn run_setup_wizard(
             Some(true) => {}
         }
         let cert_path = app_data.join("cert.pem");
-        let url = format!("https://127.0.0.1:{port}/admin/ui");
+        let settings_locale = locale.clone();
         spawn_cert_action(
             "onboarding-install",
             dialog_title(&i18n::t(&locale, "menu.installCert")),
@@ -1452,7 +1502,7 @@ fn run_setup_wizard(
                 // `?` above with the marker still unwritten.
                 onboarding::mark_onboarding_seen(&app_data);
                 refresh_service_cert_trust(&app_data, port);
-                browser::open_in_default_browser(&url);
+                open_settings_now(&app_data, port, &settings_locale);
                 Ok(trust_store_outcome_text(outcome, &locale))
             },
         );
@@ -1718,18 +1768,24 @@ fn format_uninstall_report(report: &UninstallReport, locale: &str) -> String {
             report.personal_zone_key,
             locale,
         ),
+        line(
+            &i18n::t(locale, "uninstall.label.adminToken"),
+            report.admin_token,
+            locale,
+        ),
     ]
     .join("\n")
 }
 
-/// Found in live smoke-testing (2026-09-22): the settings-page URL here was a
-/// literal `https://127.0.0.1/admin/ui` with no port at all — following it
+/// Found in live smoke-testing (2026-09-22): the URL here was a literal
+/// `https://127.0.0.1/admin/ui` with no port at all — following it
 /// hits the browser's default port 443, not this instance's actual (possibly
 /// non-default) `DoH` port. `port` was simply never plumbed into this function;
 /// `MenuAction::OpenSettings` right above already has the correct pattern.
 /// Pulled out as its own pure function so the fix has a regression test —
 /// `show_about_dialog` itself calls a real blocking `rfd` dialog and can't be
-/// unit tested directly.
+/// unit tested directly. T-307: it names the `DoH` address now - the settings
+/// page opens only through "Open settings", never from a typed URL.
 fn about_dialog_text(port: u16, locale: &str) -> String {
     i18n::t_args(
         locale,
@@ -1886,8 +1942,8 @@ mod tests {
     fn about_dialog_text_includes_the_actual_port() {
         let text = about_dialog_text(8443, "uk");
         assert!(
-            text.contains("https://127.0.0.1:8443/admin/ui"),
-            "must carry the real port, not a bare https://127.0.0.1/admin/ui: {text:?}"
+            text.contains("https://127.0.0.1:8443/dns-query"),
+            "must carry the real port, not a bare https://127.0.0.1/dns-query: {text:?}"
         );
         let custom = about_dialog_text(9999, "uk");
         assert!(
@@ -1963,19 +2019,21 @@ mod tests {
             persistence_key: outcome,
             maxmind_creds: outcome,
             personal_zone_key: outcome,
+            admin_token: outcome,
         }
     }
 
     #[test]
     fn uninstall_report_has_one_labelled_line_per_artifact() {
         let text = format_uninstall_report(&report_of(ArtifactOutcome::Removed), "uk");
-        assert_eq!(text.lines().count(), 5);
+        assert_eq!(text.lines().count(), 6);
         for label in [
             "Сертифікат",
             "TLS-ключ",
             "Ключ шифрування",
             "Креденшели MaxMind",
             "Ключ особистої зони",
+            "Токен доступу до налаштувань",
         ] {
             assert!(text.contains(label), "missing label {label}");
         }
@@ -2009,6 +2067,7 @@ mod tests {
                 persistence_key: ArtifactOutcome::Failed("secret store error"),
                 maxmind_creds: ArtifactOutcome::Removed,
                 personal_zone_key: ArtifactOutcome::NotPresent,
+                admin_token: ArtifactOutcome::Failed("secret store error"),
             },
             "uk",
         );
@@ -2021,6 +2080,7 @@ mod tests {
                 "Ключ шифрування: НЕ ВДАЛОСЯ видалити",
                 "Креденшели MaxMind: видалено",
                 "Ключ особистої зони: не було встановлено",
+                "Токен доступу до налаштувань: НЕ ВДАЛОСЯ видалити",
             ]
         );
     }
@@ -2039,6 +2099,7 @@ mod tests {
                 "Encryption key: removed",
                 "MaxMind credentials: removed",
                 "Personal-zone key: removed",
+                "Settings access token: removed",
             ]
         );
     }

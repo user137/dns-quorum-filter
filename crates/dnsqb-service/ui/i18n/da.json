@@ -293,6 +293,8 @@
   "advanced.summaryHint": "for erfarne brugere",
   "danger.heading": "Fuld fjernelse",
   "danger.jumpLink": "Afinstaller appen…",
+  "desktopAccess.heading": "Åbn indstillingerne fra meddelelsesområdet",
+  "desktopAccess.body": "Denne side åbnes kun fra DNS Quorum Filter-ikonet i meddelelsesområdet: Højreklik på det, og vælg „Åbn indstillinger“. Linket, det åbner, virker én gang og i ét minut, så andre konti på denne computer kan ikke bruge indstillingerne.",
   "signIn.heading": "Log ind",
   "signIn.noPasswordHeading": "Ingen administratoradgangskode endnu",
   "signIn.setupHeading": "Angiv administratoradgangskoden",

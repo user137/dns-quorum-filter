@@ -291,6 +291,8 @@
   "advanced.summaryHint": "上級ユーザー向け",
   "danger.heading": "完全に削除",
   "danger.jumpLink": "アプリをアンインストール…",
+  "desktopAccess.heading": "設定は通知領域から開いてください",
+  "desktopAccess.body": "このページは、通知領域の DNS Quorum Filter アイコンからのみ開けます。アイコンを右クリックして「設定を開く」を選択してください。開かれるリンクは 1 回限り、1 分間だけ有効なため、このコンピューターの他のアカウントは設定を使用できません。",
   "signIn.heading": "サインイン",
   "signIn.noPasswordHeading": "管理者パスワードがまだ設定されていません",
   "signIn.setupHeading": "管理者パスワードの設定",

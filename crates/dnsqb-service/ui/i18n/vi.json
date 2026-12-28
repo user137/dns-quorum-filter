@@ -291,6 +291,8 @@
   "advanced.summaryHint": "dành cho người dùng có kinh nghiệm",
   "danger.heading": "Xóa hoàn toàn",
   "danger.jumpLink": "Gỡ cài đặt ứng dụng…",
+  "desktopAccess.heading": "Mở cài đặt từ vùng thông báo",
+  "desktopAccess.body": "Trang này chỉ mở được từ biểu tượng DNS Quorum Filter trong vùng thông báo: bấm chuột phải vào biểu tượng và chọn «Mở cài đặt». Liên kết được mở chỉ hoạt động một lần và trong một phút, vì vậy các tài khoản khác trên máy tính này không thể dùng cài đặt.",
   "signIn.heading": "Đăng nhập",
   "signIn.noPasswordHeading": "Chưa có mật khẩu quản trị",
   "signIn.setupHeading": "Đặt mật khẩu quản trị",

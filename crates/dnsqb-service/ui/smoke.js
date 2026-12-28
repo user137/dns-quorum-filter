@@ -867,11 +867,31 @@ for (const [fn, data] of xssCalls) {
     guard("sign-in: request not sent again", sent.length === 2 && response.status === 200);
     guard("sign-in: one dialog", dialogs === 1);
     guard("sign-in: retry without the session", sent[0][1] === null && sent[1][1] === "Bearer tok");
-    guard("sign-in: no edition switch", vm.runInContext("serverEdition()", ctx) === true);
+    guard("sign-in: the header names the server before any status", vm.runInContext("refusalEdition", ctx) === "SERVER");
     ctx.fetch = async () => ({ ok: false, status: 401, headers: { get: () => "text/plain" } });
     const plain = await vm.runInContext(`adminFetch("/admin/status")`, ctx);
     guard("plain 401 opened a sign-in", plain.status === 401 && dialogs === 1);
     run("forgetSession()");
+  }
+
+  // T-307: the desktop's OPEN_FROM_TRAY refusal opens the "from the tray"
+  // panel, and a desktop session is not a server edition.
+  {
+    ctx.fetch = async () => ({ ok: false, status: 401, headers: { get: () => "application/json" }, clone() { return { json: async () => ({ reason: "OPEN_FROM_TRAY" }) }; } });
+    let shown = null;
+    // The stub above finished its dialog synchronously, which leaves the
+    // shared promise settled; a real dialog never does.
+    run("signInPending = null");
+    ctx.showSignInDialog = (body) => { shown = body.reason; };
+    vm.runInContext(`adminFetch("/admin/status")`, ctx);
+    await new Promise((resolve) => setImmediate(resolve));
+    guard("desktop refusal: no tray panel", shown === "OPEN_FROM_TRAY");
+    guard("desktop refusal: header not Desktop", vm.runInContext("refusalEdition", ctx) === "DESKTOP");
+    run(`saveSession({ token: "d", max_lifetime_secs: 43200 }); lastStatus = { edition: "DESKTOP" }; applyEdition()`);
+    guard("desktop session read as the server edition", vm.runInContext("serverEdition()", ctx) === false);
+    guard("desktop session takes the server wording", vm.runInContext(`tEdition("selftest.intro")`, ctx) === vm.runInContext(`t("selftest.intro")`, ctx));
+    guard("desktop session offers sign-out", vm.runInContext("signOutButton.hidden", ctx) === true);
+    run("lastStatus = null; refusalEdition = null; forgetSession()");
   }
 
   // The server's event stream read through fetch: frames split across chunks.

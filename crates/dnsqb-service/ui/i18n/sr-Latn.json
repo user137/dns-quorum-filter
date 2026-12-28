@@ -295,6 +295,8 @@
   "advanced.summaryHint": "za iskusne korisnike",
   "danger.heading": "Potpuno uklanjanje",
   "danger.jumpLink": "Deinstaliraj aplikaciju…",
+  "desktopAccess.heading": "Otvorite podešavanja sa sistemske trake",
+  "desktopAccess.body": "Ova stranica se otvara samo preko ikone DNS Quorum Filter na sistemskoj traci: kliknite desnim tasterom miša na nju i izaberite „Otvori podešavanja“. Veza koju otvara radi jednom i jedan minut, pa drugi nalozi na ovom računaru ne mogu da koriste podešavanja.",
   "signIn.heading": "Prijava",
   "signIn.noPasswordHeading": "Administratorska lozinka još nije postavljena",
   "signIn.setupHeading": "Postavite administratorsku lozinku",

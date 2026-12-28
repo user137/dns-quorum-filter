@@ -293,6 +293,8 @@
   "advanced.summaryHint": "för erfarna användare",
   "danger.heading": "Fullständig borttagning",
   "danger.jumpLink": "Avinstallera appen…",
+  "desktopAccess.heading": "Öppna inställningarna från meddelandefältet",
+  "desktopAccess.body": "Den här sidan öppnas bara från DNS Quorum Filter-ikonen i meddelandefältet: högerklicka på den och välj ”Öppna inställningar”. Länken som den öppnar fungerar en gång och i en minut, så andra konton på den här datorn kan inte använda inställningarna.",
   "signIn.heading": "Logga in",
   "signIn.noPasswordHeading": "Inget administratörslösenord ännu",
   "signIn.setupHeading": "Ange administratörslösenordet",

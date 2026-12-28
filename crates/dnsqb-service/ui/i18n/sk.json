@@ -297,6 +297,8 @@
   "advanced.summaryHint": "pre skúsených používateľov",
   "danger.heading": "Úplné odstránenie",
   "danger.jumpLink": "Odinštalovať aplikáciu…",
+  "desktopAccess.heading": "Otvorte nastavenia z oblasti oznámení",
+  "desktopAccess.body": "Táto stránka sa otvára iba z ikony DNS Quorum Filter v oblasti oznámení: kliknite na ňu pravým tlačidlom myši a vyberte „Otvoriť nastavenia“. Odkaz, ktorý otvorí, funguje raz a jednu minútu, takže ostatné kontá v tomto počítači nemôžu nastavenia používať.",
   "signIn.heading": "Prihlásenie",
   "signIn.noPasswordHeading": "Heslo správcu ešte nie je nastavené",
   "signIn.setupHeading": "Nastavte heslo správcu",

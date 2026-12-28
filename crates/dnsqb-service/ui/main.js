@@ -182,7 +182,10 @@ async function responseError(response) {
 // request goes through adminFetch(): with a session it sends the Bearer token;
 // a 401 that names a sign-in reason opens one sign-in dialog over the page
 // (nothing typed underneath is lost) and the request is sent again once
-// signed in. The desktop never has a token and never gets that 401.
+// signed in.
+// T-307: the desktop has no password. The tray opens this page with a
+// one-time code in the fragment (#login=), traded here for a session; a 401
+// saying OPEN_FROM_TRAY means "open the settings from the tray icon".
 const SESSION_STORAGE_KEY = "dnsqb.session";
 const SESSION_WARN_MS = 2 * 60 * 1000;
 const SIGN_IN_REASONS = [
@@ -191,13 +194,18 @@ const SIGN_IN_REASONS = [
 // Read once, then dropped from the address bar and history: the token sets
 // the password, so it must not stay where a screenshot or a bookmark keeps it.
 let setupToken = null;
+let loginCode = null;
+if (window.location.hash.startsWith("#login=")) {
+  loginCode = window.location.hash.slice("#login=".length) || null;
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+}
 if (window.location.hash.startsWith("#setup=")) {
   setupToken = window.location.hash.slice("#setup=".length) || null;
   window.history.replaceState(null, "", window.location.pathname + window.location.search);
 }
 // The link pasted into a tab that is already open changes only the fragment.
 window.addEventListener("hashchange", () => {
-  if (window.location.hash.startsWith("#setup=")) {
+  if (window.location.hash.startsWith("#setup=") || window.location.hash.startsWith("#login=")) {
     window.location.reload();
   }
 });
@@ -222,9 +230,12 @@ function storeSession() {
 
 function saveSession(answer) {
   const now = Date.now();
+  // A desktop session has no idle limit and no password to sign in again.
+  const desktop = typeof answer.idle_timeout_secs !== "number";
   currentSession = {
     token: answer.token,
-    idleMs: answer.idle_timeout_secs * 1000,
+    desktop,
+    idleMs: desktop ? null : answer.idle_timeout_secs * 1000,
     endsAt: now + answer.max_lifetime_secs * 1000,
     lastWrite: now,
   };
@@ -251,8 +262,8 @@ function forgetSession() {
 // A setup link sets a new password, which ends every session anyway: this
 // tab's is dropped so the first request asks for the setup form. (Not
 // `forgetSession()`: the header controls it renders do not exist yet.)
-let currentSession = setupToken ? null : loadSession();
-if (setupToken) {
+let currentSession = setupToken || loginCode ? null : loadSession();
+if (setupToken || loginCode) {
   try {
     sessionStorage.removeItem(SESSION_STORAGE_KEY);
   } catch (_err) {
@@ -260,8 +271,9 @@ if (setupToken) {
   }
 }
 
+// From the status only: a session no longer tells the editions apart (T-307).
 function serverEdition() {
-  return currentSession !== null || (lastStatus !== null && lastStatus.edition === "SERVER");
+  return lastStatus !== null && lastStatus.edition === "SERVER";
 }
 
 // T-316: the edition's name, after the app's in the header and the tab
@@ -269,11 +281,12 @@ function serverEdition() {
 // EditionView has one (admin_ui's test); a page this service serves never
 // meets another.
 const EDITION_NAMES = { DESKTOP: "Desktop", SERVER: "Server" };
-// Only the server edition asks for a sign-in.
-let signInAsked = false;
+// Before the first status, a sign-in refusal names the edition: only the
+// desktop says OPEN_FROM_TRAY.
+let refusalEdition = null;
 
 function renderEditionName() {
-  const edition = lastStatus?.edition ?? (serverEdition() || signInAsked ? "SERVER" : null);
+  const edition = lastStatus?.edition ?? refusalEdition;
   const name = edition === null ? "" : (EDITION_NAMES[edition] ?? "");
   document.getElementById("app-edition").textContent = name;
   document.title = name ? `DNS Quorum Filter ${name}` : "DNS Quorum Filter";
@@ -294,7 +307,9 @@ async function signInRequiredBody(response) {
       return null;
     }
     const body = await response.clone().json();
-    return body && SIGN_IN_REASONS.includes(body.reason) ? body : null;
+    return body && (SIGN_IN_REASONS.includes(body.reason) || body.reason === OPEN_FROM_TRAY)
+      ? body
+      : null;
   } catch (_err) {
     // Not the sign-in body: the caller sees the plain 401.
     return null;
@@ -304,6 +319,9 @@ async function signInRequiredBody(response) {
 // `signInOnRefusal: false` returns a sign-in 401 instead of asking for a
 // sign-in (signing out of a session that already ended).
 async function adminFetch(url, init = {}, { signInOnRefusal = true } = {}) {
+  if (desktopLogin) {
+    await desktopLogin;
+  }
   const method = (init.method || "GET").toUpperCase();
   // Loops only after a sign-in the user completed, or once a newer session
   // replaced the one a refused request carried.
@@ -336,11 +354,35 @@ async function adminFetch(url, init = {}, { signInOnRefusal = true } = {}) {
     if (!signInOnRefusal) {
       return response;
     }
-    signInAsked = true;
+    refusalEdition = body.reason === OPEN_FROM_TRAY ? "DESKTOP" : "SERVER";
     renderEditionName();
     await signIn(body);
   }
 }
+
+const OPEN_FROM_TRAY = "OPEN_FROM_TRAY";
+const DESKTOP_LOGIN_URL = "/admin/desktop/login";
+
+// T-307: trades the tray's one-time code for a session before any other
+// request. A used or expired code just leaves no session: the first request
+// then shows the "open from the tray" panel.
+async function exchangeLoginCode(code) {
+  try {
+    const response = await fetch(DESKTOP_LOGIN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    if (response.ok) {
+      saveSession(await response.json());
+    }
+  } catch (_err) {
+    // Service unreachable: the first request says so.
+  }
+}
+
+const desktopLogin = loginCode ? exchangeLoginCode(loginCode) : null;
+loginCode = null;
 
 // One dialog for every request waiting on a sign-in.
 let signInPending = null;
@@ -406,7 +448,12 @@ function showSignInDialog(body, done) {
   const host = typeof body.hostname === "string" && body.hostname ? body.hostname : "";
   const username = host ? `dnsqb@${host}` : "dnsqb";
 
-  if (setupToken) {
+  if (body.reason === OPEN_FROM_TRAY) {
+    // Nothing here can sign in: only the tray holds what opens this page.
+    // The dialog stays; requests waiting on it never resume.
+    heading.textContent = t("desktopAccess.heading");
+    message.textContent = t("desktopAccess.body");
+  } else if (setupToken) {
     heading.textContent = t("signIn.setupHeading");
     message.textContent = t("signIn.setupIntro");
     const form = document.createElement("form");
@@ -537,8 +584,10 @@ const sessionNotice = document.getElementById("session-notice");
 const signOutButton = document.getElementById("sign-out-btn");
 
 function renderSessionControls() {
-  signOutButton.hidden = currentSession === null;
-  if (!currentSession) {
+  // A desktop session ends with the service or after 12 hours; the tray
+  // opens a new one, so there is nothing to sign out of or extend.
+  signOutButton.hidden = currentSession === null || currentSession.desktop === true;
+  if (!currentSession || currentSession.desktop === true) {
     sessionNotice.hidden = true;
     return;
   }
@@ -595,7 +644,7 @@ signOutButton.addEventListener("click", async () => {
   window.location.reload();
 });
 
-// The server edition's event stream: EventSource cannot send the token, so
+// The event stream with a session: EventSource cannot send the token, so
 // the same `text/event-stream` is read with fetch. Same surface as the
 // EventSource connectEvents() uses (addEventListener, close, readyState).
 const STREAM_BUFFER_MAX = 1024 * 1024;
@@ -676,7 +725,7 @@ class FetchEventSource {
 }
 
 function openEventStream(url) {
-  return serverEdition() ? new FetchEventSource(url) : new EventSource(url);
+  return currentSession !== null ? new FetchEventSource(url) : new EventSource(url);
 }
 
 // The server edition has no tray and no removal route: its card and link go;
@@ -2327,7 +2376,7 @@ function connectEvents() {
 }
 
 function startLiveUpdates() {
-  if (serverEdition() || typeof EventSource === "function") {
+  if (currentSession !== null || typeof EventSource === "function") {
     connectEvents();
   } else {
     startPolling();

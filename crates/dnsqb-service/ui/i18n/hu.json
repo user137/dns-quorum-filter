@@ -293,6 +293,8 @@
   "advanced.summaryHint": "tapasztalt felhasználóknak",
   "danger.heading": "Teljes eltávolítás",
   "danger.jumpLink": "Az alkalmazás eltávolítása…",
+  "desktopAccess.heading": "Nyissa meg a beállításokat az értesítési területről",
+  "desktopAccess.body": "Ez az oldal csak az értesítési területen lévő DNS Quorum Filter ikonról nyitható meg: kattintson rá a jobb gombbal, és válassza a „Beállítások megnyitása“ lehetőséget. Az általa megnyitott hivatkozás egyszer és egy percig működik, így a számítógép más fiókjai nem használhatják a beállításokat.",
   "signIn.heading": "Bejelentkezés",
   "signIn.noPasswordHeading": "Még nincs rendszergazdai jelszó",
   "signIn.setupHeading": "Állítsa be a rendszergazdai jelszót",

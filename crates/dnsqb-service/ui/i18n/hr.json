@@ -295,6 +295,8 @@
   "advanced.summaryHint": "za iskusne korisnike",
   "danger.heading": "Potpuno uklanjanje",
   "danger.jumpLink": "Deinstaliraj aplikaciju…",
+  "desktopAccess.heading": "Otvorite postavke iz područja obavijesti",
+  "desktopAccess.body": "Ova se stranica otvara samo s ikone DNS Quorum Filter u području obavijesti: desnom tipkom miša kliknite na nju i odaberite „Otvori postavke“. Veza koju otvara radi jednom i jednu minutu, pa drugi računi na ovom računalu ne mogu koristiti postavke.",
   "signIn.heading": "Prijava",
   "signIn.noPasswordHeading": "Lozinka administratora još nije postavljena",
   "signIn.setupHeading": "Postavite lozinku administratora",

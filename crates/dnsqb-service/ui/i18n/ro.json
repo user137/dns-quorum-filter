@@ -295,6 +295,8 @@
   "advanced.summaryHint": "pentru utilizatori experimentați",
   "danger.heading": "Eliminare completă",
   "danger.jumpLink": "Dezinstalează aplicația…",
+  "desktopAccess.heading": "Deschideți setările din zona de notificare",
+  "desktopAccess.body": "Această pagină se deschide doar din pictograma DNS Quorum Filter din zona de notificare: faceți clic dreapta pe ea și alegeți «Deschide setările». Linkul pe care îl deschide funcționează o singură dată și timp de un minut, așa că alte conturi de pe acest computer nu pot folosi setările.",
   "signIn.heading": "Conectare",
   "signIn.noPasswordHeading": "Nu există încă o parolă de administrator",
   "signIn.setupHeading": "Setați parola de administrator",

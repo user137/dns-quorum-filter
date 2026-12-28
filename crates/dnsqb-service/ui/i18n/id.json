@@ -291,6 +291,8 @@
   "advanced.summaryHint": "untuk pengguna berpengalaman",
   "danger.heading": "Penghapusan penuh",
   "danger.jumpLink": "Copot pemasangan aplikasi…",
+  "desktopAccess.heading": "Buka pengaturan dari area pemberitahuan",
+  "desktopAccess.body": "Halaman ini hanya terbuka dari ikon DNS Quorum Filter di area pemberitahuan: klik kanan ikon tersebut lalu pilih «Buka pengaturan». Tautan yang dibukanya hanya berfungsi sekali dan selama satu menit, sehingga akun lain di komputer ini tidak dapat menggunakan pengaturan.",
   "signIn.heading": "Masuk",
   "signIn.noPasswordHeading": "Belum ada kata sandi administrator",
   "signIn.setupHeading": "Atur kata sandi administrator",

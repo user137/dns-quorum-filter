@@ -159,6 +159,7 @@ impl Drop for StoreTestDir {
             maxmind_credentials_entry(self.path()),
             persistence_key_entry(self.path()),
             personal_zone_key_entry(self.path()),
+            admin_token_entry(self.path()),
         ] {
             // Best-effort: a panic here would mask the real test failure.
             let _ = delete_secret(&entry);
@@ -391,6 +392,59 @@ pub(crate) fn persistence_key_entry(app_data_dir: &Path) -> String {
 /// [`persistence_key_entry`] — see the module docs.
 pub(crate) fn personal_zone_key_entry(app_data_dir: &Path) -> String {
     entry_name("personal-zone-key", app_data_dir)
+}
+
+/// Credential-store entry holding the desktop's install token (T-307): 32
+/// random bytes the tray and the watcher send to reach `/admin/*`. In the
+/// owner's credential store, not a file: the app-data folder can inherit
+/// read access for other accounts. The server edition has none — its admin
+/// channels authenticate otherwise.
+pub(crate) fn admin_token_entry(app_data_dir: &Path) -> String {
+    entry_name("admin-token", app_data_dir)
+}
+
+/// The install token as sent (base64url, 43 characters), minting and storing
+/// one when there is none. A stored value of the wrong length is replaced:
+/// the token is re-mintable (a holder of the old one only fails until it
+/// reads the new one), unlike a key that seals data.
+///
+/// # Errors
+///
+/// [`KeyStoreError::Rng`], or the store's own error from [`load_secret`] /
+/// [`store_secret`].
+pub(crate) fn load_or_create_admin_token(
+    app_data_dir: &Path,
+) -> Result<Zeroizing<String>, KeyStoreError> {
+    let entry = admin_token_entry(app_data_dir);
+    if let Some(existing) = load_secret(&entry)? {
+        if let Ok(bytes) = <[u8; 32]>::try_from(existing.as_slice()) {
+            let bytes = Zeroizing::new(bytes);
+            return Ok(crate::admin_session::encode_token(&bytes));
+        }
+        tracing::warn!("the stored admin token is malformed; replacing it");
+    }
+    let mut bytes = Zeroizing::new([0u8; 32]);
+    getrandom::fill(bytes.as_mut_slice()).map_err(|_| KeyStoreError::Rng)?;
+    store_secret(&entry, bytes.as_slice())?;
+    Ok(crate::admin_session::encode_token(&bytes))
+}
+
+/// The install token for a client, without minting one: `None` before the
+/// service first ran, and where there is no credential store (the server
+/// edition, which needs none).
+///
+/// # Errors
+///
+/// The store's own error from [`load_secret`].
+pub(crate) fn load_admin_token(
+    app_data_dir: &Path,
+) -> Result<Option<Zeroizing<String>>, KeyStoreError> {
+    let Some(existing) = load_secret(&admin_token_entry(app_data_dir))? else {
+        return Ok(None);
+    };
+    Ok(<[u8; 32]>::try_from(existing.as_slice())
+        .ok()
+        .map(|bytes| crate::admin_session::encode_token(&Zeroizing::new(bytes))))
 }
 
 /// The persistence key plus a one-shot signal for a key/ciphertext mismatch.

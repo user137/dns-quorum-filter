@@ -297,6 +297,8 @@
   "advanced.summaryHint": "za izkušene uporabnike",
   "danger.heading": "Popolna odstranitev",
   "danger.jumpLink": "Odstrani aplikacijo…",
+  "desktopAccess.heading": "Nastavitve odprite iz območja za obvestila",
+  "desktopAccess.body": "Ta stran se odpre samo z ikone DNS Quorum Filter v območju za obvestila: z desno tipko miške kliknite nanjo in izberite »Odpri nastavitve«. Povezava, ki jo odpre, deluje enkrat in eno minuto, zato drugi računi v tem računalniku ne morejo uporabljati nastavitev.",
   "signIn.heading": "Prijava",
   "signIn.noPasswordHeading": "Skrbniško geslo še ni nastavljeno",
   "signIn.setupHeading": "Nastavite skrbniško geslo",

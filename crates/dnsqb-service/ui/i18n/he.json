@@ -295,6 +295,8 @@
   "advanced.summaryHint": "למשתמשים מנוסים",
   "danger.heading": "הסרה מלאה",
   "danger.jumpLink": "הסרת האפליקציה…",
+  "desktopAccess.heading": "פתחו את ההגדרות מאזור ההודעות",
+  "desktopAccess.body": "דף זה נפתח רק מהסמל של DNS Quorum Filter באזור ההודעות: לחצו עליו באמצעות לחצן העכבר הימני ובחרו «פתיחת הגדרות». הקישור שהוא פותח פועל פעם אחת ולמשך דקה אחת, ולכן חשבונות אחרים במחשב זה אינם יכולים להשתמש בהגדרות.",
   "signIn.heading": "כניסה",
   "signIn.noPasswordHeading": "עדיין לא הוגדרה סיסמת מנהל",
   "signIn.setupHeading": "הגדרת סיסמת מנהל",

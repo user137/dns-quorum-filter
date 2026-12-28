@@ -295,6 +295,8 @@
   "advanced.summaryHint": "pour les utilisateurs expérimentés",
   "danger.heading": "Suppression complète",
   "danger.jumpLink": "Désinstaller l'application…",
+  "desktopAccess.heading": "Ouvrez les paramètres depuis la zone de notification",
+  "desktopAccess.body": "Cette page s'ouvre uniquement depuis l'icône de DNS Quorum Filter dans la zone de notification : cliquez dessus avec le bouton droit et choisissez « Ouvrir les paramètres ». Le lien qu'elle ouvre fonctionne une seule fois et pendant une minute, donc les autres comptes de cet ordinateur ne peuvent pas utiliser les paramètres.",
   "signIn.heading": "Connexion",
   "signIn.noPasswordHeading": "Pas encore de mot de passe administrateur",
   "signIn.setupHeading": "Définir le mot de passe administrateur",

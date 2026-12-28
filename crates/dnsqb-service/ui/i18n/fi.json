@@ -293,6 +293,8 @@
   "advanced.summaryHint": "kokeneille käyttäjille",
   "danger.heading": "Täydellinen poisto",
   "danger.jumpLink": "Poista sovelluksen asennus…",
+  "desktopAccess.heading": "Avaa asetukset ilmoitusalueelta",
+  "desktopAccess.body": "Tämä sivu avautuu vain ilmoitusalueen DNS Quorum Filter -kuvakkeesta: napsauta sitä hiiren kakkospainikkeella ja valitse ”Avaa asetukset”. Sen avaama linkki toimii kerran ja yhden minuutin ajan, joten tämän tietokoneen muut tilit eivät voi käyttää asetuksia.",
   "signIn.heading": "Kirjautuminen",
   "signIn.noPasswordHeading": "Ylläpitäjän salasanaa ei ole vielä asetettu",
   "signIn.setupHeading": "Aseta ylläpitäjän salasana",

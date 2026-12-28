@@ -297,6 +297,8 @@
   "advanced.summaryHint": "patyrusiems naudotojams",
   "danger.heading": "Visiškas pašalinimas",
   "danger.jumpLink": "Pašalinti programą…",
+  "desktopAccess.heading": "Atidarykite nustatymus iš pranešimų srities",
+  "desktopAccess.body": "Šis puslapis atidaromas tik iš DNS Quorum Filter piktogramos pranešimų srityje: spustelėkite ją dešiniuoju pelės mygtuku ir pasirinkite „Atidaryti nustatymus“. Jos atidaroma nuoroda veikia vieną kartą ir vieną minutę, todėl kitos šio kompiuterio paskyros negali naudotis nustatymais.",
   "signIn.heading": "Prisijungimas",
   "signIn.noPasswordHeading": "Administratoriaus slaptažodis dar nenustatytas",
   "signIn.setupHeading": "Nustatykite administratoriaus slaptažodį",

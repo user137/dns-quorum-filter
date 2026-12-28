@@ -293,6 +293,8 @@
   "advanced.summaryHint": "for experienced users",
   "danger.heading": "Full removal",
   "danger.jumpLink": "Uninstall the app…",
+  "desktopAccess.heading": "Open the settings from the tray",
+  "desktopAccess.body": "This page opens only from the DNS Quorum Filter icon in the notification area: right-click it and choose \"Open settings\". The link it opens works once and for one minute, so other accounts on this computer cannot use the settings.",
   "signIn.heading": "Sign in",
   "signIn.noPasswordHeading": "No admin password yet",
   "signIn.setupHeading": "Set the admin password",

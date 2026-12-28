@@ -293,6 +293,8 @@
   "advanced.summaryHint": "voor ervaren gebruikers",
   "danger.heading": "Volledig verwijderen",
   "danger.jumpLink": "De app verwijderen…",
+  "desktopAccess.heading": "Open de instellingen vanuit het systeemvak",
+  "desktopAccess.body": "Deze pagina opent alleen via het pictogram van DNS Quorum Filter in het systeemvak: klik er met de rechtermuisknop op en kies „Instellingen openen“. De koppeling die daarmee wordt geopend, werkt één keer en één minuut lang, zodat andere accounts op deze computer de instellingen niet kunnen gebruiken.",
   "signIn.heading": "Aanmelden",
   "signIn.noPasswordHeading": "Nog geen beheerderswachtwoord",
   "signIn.setupHeading": "Beheerderswachtwoord instellen",

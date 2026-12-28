@@ -21,15 +21,13 @@ use std::time::Duration;
 
 use argon2::password_hash::phc::PasswordHash;
 use argon2::{Algorithm, Argon2, Params, PasswordHasher, PasswordVerifier, Version};
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use base64::Engine;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use zeroize::Zeroizing;
 
+use crate::admin_session::{digest, new_token, SessionKey, TokenDigest};
 use crate::paths::write_private_atomic;
 
 /// The password file's name inside the data directory.
@@ -111,50 +109,6 @@ fn is_repeated_pattern(password: &str) -> bool {
             .skip(unit)
             .all(|(i, c)| chars.get(i - unit) == Some(c))
     })
-}
-
-/// SHA-256 of a token: the only form a session or setup token is kept in.
-type TokenDigest = [u8; 32];
-
-fn digest(token: &str) -> TokenDigest {
-    Sha256::digest(token.as_bytes()).into()
-}
-
-/// The first 8 hex digits of a session's digest: enough to tell sessions
-/// apart in the audit log, useless for signing in.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct SessionTag(String);
-
-impl SessionTag {
-    fn of(digest: &TokenDigest) -> Self {
-        use std::fmt::Write as _;
-        Self(digest.iter().take(4).fold(String::new(), |mut hex, byte| {
-            // Writing to a `String` cannot fail.
-            let _ = write!(hex, "{byte:02x}");
-            hex
-        }))
-    }
-
-    pub(crate) fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-/// A live session's identity, for ending its event stream when it ends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SessionKey(TokenDigest);
-
-impl SessionKey {
-    pub(crate) fn tag(&self) -> SessionTag {
-        SessionTag::of(&self.0)
-    }
-}
-
-/// A random 32-byte token, base64url without padding (43 characters).
-fn new_token() -> Result<Zeroizing<String>, AuthError> {
-    let mut bytes = Zeroizing::new([0u8; 32]);
-    getrandom::fill(bytes.as_mut()).map_err(|_| AuthError::Rng)?;
-    Ok(Zeroizing::new(URL_SAFE_NO_PAD.encode(bytes.as_ref())))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -476,7 +430,7 @@ impl AdminAuth {
             .lock()
             .sessions
             .check(&key, now, touch)
-            .then_some(SessionKey(key))
+            .then_some(SessionKey::from_digest(key))
     }
 
     /// Whether a session is still alive, without counting as activity.
@@ -484,11 +438,11 @@ impl AdminAuth {
         self.state
             .lock()
             .sessions
-            .check(&key.0, Instant::now(), false)
+            .check(key.digest(), Instant::now(), false)
     }
 
     pub(crate) fn logout(&self, key: SessionKey) {
-        self.state.lock().sessions.live.remove(&key.0);
+        self.state.lock().sessions.live.remove(key.digest());
     }
 
     /// Browser sign-in. Waits and a running hash answer at once, without
@@ -516,7 +470,7 @@ impl AdminAuth {
             };
             match verify_blocking(&stored, &password) {
                 Ok(true) => {
-                    let token = match new_token() {
+                    let token = match new_token().map_err(|_| AuthError::Rng) {
                         Ok(token) => token,
                         Err(err) => return LoginOutcome::Failed(err),
                     };
@@ -539,7 +493,7 @@ impl AdminAuth {
     /// A new setup link token, replacing any earlier one. Local socket only.
     #[cfg_attr(not(unix), allow(dead_code))]
     pub(crate) fn issue_setup_token(&self) -> Result<Zeroizing<String>, AuthError> {
-        let token = new_token()?;
+        let token = new_token().map_err(|_| AuthError::Rng)?;
         self.state.lock().setup = Some(SetupToken {
             digest: digest(&token),
             expires: Instant::now() + SETUP_TOKEN_LIFETIME,
@@ -694,7 +648,7 @@ fn setup_token_valid(state: &mut State, wanted: &TokenDigest) -> bool {
 /// nothing. Runs under the hashing permit (see [`AdminAuth::exclusive`]).
 fn store_blocking(state: &Mutex<State>, file: &Path, new: &str, sign_in: bool) -> SetOutcome {
     let token = if sign_in {
-        match new_token() {
+        match new_token().map_err(|_| AuthError::Rng) {
             Ok(token) => Some(token),
             Err(err) => return SetOutcome::Failed(err),
         }

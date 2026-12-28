@@ -128,6 +128,7 @@ mod admin_gate;
 mod admin_local;
 #[cfg(all(windows, feature = "server"))]
 mod admin_pipe;
+mod admin_session;
 #[cfg(all(unix, feature = "server"))]
 mod admin_socket;
 mod admin_ui;
@@ -146,6 +147,7 @@ mod cert_watch;
 mod change_bus;
 mod cli_help;
 mod config;
+mod desktop_auth;
 mod dispatch;
 mod encrypted_file;
 mod events;
@@ -182,6 +184,7 @@ mod quorum;
 mod rating_filter;
 mod reachability;
 mod refresh_schedule;
+mod request_gate;
 mod run_mode;
 mod selftest;
 #[cfg(feature = "server")]

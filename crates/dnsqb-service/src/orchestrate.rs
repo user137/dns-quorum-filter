@@ -47,7 +47,7 @@ use crate::dispatch::{
     AppState, CacheState, GeoipInit, GeoipState, OverridesState, PersistPaths, PersistTarget,
     RuntimeInit,
 };
-use crate::events::{run_status_sampler, serve_streaming};
+use crate::events::run_status_sampler;
 use crate::geoip::GeoipReader;
 use crate::geoip_credentials::{load as load_maxmind_credentials, migrate_legacy_credentials_file};
 use crate::geoip_updater::{run_geoip_updater, GeoipSource};
@@ -322,8 +322,9 @@ pub(crate) async fn run_with(mode: RunMode, hooks: Option<ServiceHooks>) {
 /// Which listener a connection came in on, so the right gate serves it.
 #[derive(Clone)]
 enum Channel {
-    /// The desktop app's one listener: `DoH` and `/admin/*` on one port.
-    Desktop,
+    /// The desktop app's one listener: `DoH` and `/admin/*` on one port,
+    /// `/admin/*` for the owner only (T-307).
+    Desktop(Arc<crate::desktop_auth::DesktopAuth>),
     /// The server edition's `DoH` port: `/dns-query` and `/health` only.
     #[cfg(feature = "server")]
     ServerDns,
@@ -338,7 +339,7 @@ async fn serve_on(
     state: Arc<AppState<ReqwestDohClient>>,
 ) -> Result<hyper::Response<crate::events::EventBody>, std::convert::Infallible> {
     match channel {
-        Channel::Desktop => serve_streaming(req, state).await,
+        Channel::Desktop(auth) => crate::desktop_auth::serve_desktop(req, state, auth).await,
         #[cfg(feature = "server")]
         Channel::ServerDns => crate::admin_gate::serve_dns(req, state).await,
         #[cfg(feature = "server")]
@@ -523,7 +524,17 @@ async fn serve_listeners(
     limits: LimitsConfig,
 ) {
     let Some(admin) = admin else {
-        serve_until_shutdown(listener, acceptor, state, limits, Channel::Desktop, None).await;
+        let app_data = state.app_data_dir();
+        let auth = Arc::new(crate::desktop_auth::DesktopAuth::load(app_data.as_deref()));
+        serve_until_shutdown(
+            listener,
+            acceptor,
+            state,
+            limits,
+            Channel::Desktop(auth),
+            None,
+        )
+        .await;
         return;
     };
     #[cfg(feature = "server")]

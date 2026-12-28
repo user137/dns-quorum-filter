@@ -293,6 +293,8 @@
   "advanced.summaryHint": "kogenud kasutajatele",
   "danger.heading": "Täielik eemaldamine",
   "danger.jumpLink": "Desinstalli rakendus…",
+  "desktopAccess.heading": "Avage seaded teavitusalast",
+  "desktopAccess.body": "See leht avaneb ainult teavitusalal oleva DNS Quorum Filteri ikooni kaudu: paremklõpsake seda ja valige „Ava seaded“. Selle avatav link töötab üks kord ja ühe minuti jooksul, seega ei saa selle arvuti teised kontod seadeid kasutada.",
   "signIn.heading": "Sisselogimine",
   "signIn.noPasswordHeading": "Administraatori parool on veel määramata",
   "signIn.setupHeading": "Määrake administraatori parool",

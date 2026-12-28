@@ -295,6 +295,8 @@
   "advanced.summaryHint": "pieredzējušiem lietotājiem",
   "danger.heading": "Pilnīga noņemšana",
   "danger.jumpLink": "Atinstalēt lietotni…",
+  "desktopAccess.heading": "Atveriet iestatījumus no paziņojumu apgabala",
+  "desktopAccess.body": "Šī lapa atveras tikai no DNS Quorum Filter ikonas paziņojumu apgabalā: noklikšķiniet uz tās ar peles labo pogu un izvēlieties „Atvērt iestatījumus“. Saite, ko tā atver, darbojas vienreiz un vienu minūti, tāpēc citi šī datora konti nevar izmantot iestatījumus.",
   "signIn.heading": "Pieteikšanās",
   "signIn.noPasswordHeading": "Administratora parole vēl nav iestatīta",
   "signIn.setupHeading": "Iestatiet administratora paroli",

@@ -293,6 +293,8 @@
   "advanced.summaryHint": "for erfarne brukere",
   "danger.heading": "Full fjerning",
   "danger.jumpLink": "Avinstaller appen…",
+  "desktopAccess.heading": "Åpne innstillingene fra systemstatusfeltet",
+  "desktopAccess.body": "Denne siden åpnes bare fra DNS Quorum Filter-ikonet i systemstatusfeltet: Høyreklikk på det og velg «Åpne innstillinger». Koblingen den åpner, virker én gang og i ett minutt, så andre kontoer på denne datamaskinen kan ikke bruke innstillingene.",
   "signIn.heading": "Pålogging",
   "signIn.noPasswordHeading": "Ingen administratorpassord ennå",
   "signIn.setupHeading": "Angi administratorpassordet",

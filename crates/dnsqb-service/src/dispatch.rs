@@ -2045,6 +2045,11 @@ impl<C: DohClient + Sync> AppState<C> {
         let _ = self.plain_dns_resolve.set(resolve);
     }
 
+    /// The app-data directory, when the service has one.
+    pub(crate) fn app_data_dir(&self) -> Option<PathBuf> {
+        self.persist.paths.as_ref().map(PersistPaths::app_data_dir)
+    }
+
     /// T-305 batch 5b — whether this process is the server edition.
     pub(crate) fn set_server_edition(&self, server: bool) {
         self.server_edition

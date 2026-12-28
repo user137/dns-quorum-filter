@@ -291,6 +291,8 @@
   "advanced.summaryHint": "面向有经验的用户",
   "danger.heading": "完全删除",
   "danger.jumpLink": "卸载应用…",
+  "desktopAccess.heading": "请从通知区域打开设置",
+  "desktopAccess.body": "此页面只能从通知区域中的 DNS Quorum Filter 图标打开：右键单击该图标并选择“打开设置”。它打开的链接仅可使用一次，且只在一分钟内有效，因此这台计算机上的其他帐户无法使用设置。",
   "signIn.heading": "登录",
   "signIn.noPasswordHeading": "尚未设置管理员密码",
   "signIn.setupHeading": "设置管理员密码",

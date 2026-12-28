@@ -293,6 +293,8 @@
   "advanced.summaryHint": "kwa watumiaji wenye uzoefu",
   "danger.heading": "Kuondoa kabisa",
   "danger.jumpLink": "Ondoa programu…",
+  "desktopAccess.heading": "Fungua mipangilio kutoka eneo la arifa",
+  "desktopAccess.body": "Ukurasa huu unafunguka tu kutoka kwa aikoni ya DNS Quorum Filter katika eneo la arifa: bofya kulia juu yake na uchague «Fungua mipangilio». Kiungo kinachofunguliwa hufanya kazi mara moja tu na kwa dakika moja, kwa hiyo akaunti nyingine kwenye kompyuta hii haziwezi kutumia mipangilio.",
   "signIn.heading": "Ingia",
   "signIn.noPasswordHeading": "Bado hakuna nenosiri la msimamizi",
   "signIn.setupHeading": "Weka nenosiri la msimamizi",

@@ -10,6 +10,8 @@ Read-only apart from rolled-back mutations: POST /admin/config with the current 
 an install without consent (T-286) POST /admin/consent granted, then withdrawn again; after each,
 resolver_config.toml is byte-identical (or absent) again. Never calls /admin/shutdown,
 /admin/install-cert or /admin/request-remove-all, and never prints a /admin/log body.
+/admin/* is called with the install token read from Credential Manager (T-307); a few reads
+without it must be refused.
 Exit code: 0 when every check passes, 1 otherwise.
 
 .PARAMETER InjectFailure
@@ -69,12 +71,36 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Linq;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 public static class DqfSmokeHttp {
     public static HttpClient Create(byte[] pinned) {
         var handler = new HttpClientHandler();
         handler.ServerCertificateCustomValidationCallback =
             (message, cert, chain, errors) => cert != null && cert.RawData.SequenceEqual(pinned);
         return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct Credential {
+        public int Flags; public int Type; public string TargetName; public string Comment;
+        public long LastWritten; public int BlobSize; public IntPtr Blob; public int Persist;
+        public int AttributeCount; public IntPtr Attributes; public string TargetAlias; public string UserName;
+    }
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CredReadW(string target, int type, int flags, out IntPtr credential);
+    [DllImport("advapi32.dll")]
+    static extern void CredFree(IntPtr buffer);
+
+    // T-307: a generic credential's blob, or null when there is none.
+    public static byte[] ReadGenericBlob(string target) {
+        IntPtr ptr;
+        if (!CredReadW(target, 1, 0, out ptr)) { return null; }
+        try {
+            var cred = Marshal.PtrToStructure<Credential>(ptr);
+            var blob = new byte[cred.BlobSize];
+            Marshal.Copy(cred.Blob, blob, 0, cred.BlobSize);
+            return blob;
+        } finally { CredFree(ptr); }
     }
 }
 '@
@@ -83,8 +109,21 @@ $der = [Convert]::FromBase64String(($pem -replace '-----[^-]+-----', '' -replace
 $client = [DqfSmokeHttp]::Create($der)
 $base = "https://127.0.0.1:$port"
 
-function Invoke-Route([string]$Method, [string]$Path, [byte[]]$Body = $null, [string]$ContentType = $null) {
+# T-307: /admin/* answers the owner only - the install token from this account's Credential
+# Manager, the entry key_store::admin_token_entry names (SHA-1 of the lower-cased app-data path
+# the service sees, first 8 bytes, hex).
+$dirForHash = (Join-Path $env:LOCALAPPDATA 'dns-quorum-filter').ToLowerInvariant().TrimEnd('\', '/')
+$sha1 = [System.Security.Cryptography.SHA1]::HashData([Text.Encoding]::UTF8.GetBytes($dirForHash))
+$dirHash = -join ($sha1[0..7] | ForEach-Object { $_.ToString('x2') })
+$tokenBytes = [DqfSmokeHttp]::ReadGenericBlob("admin-token:$dirHash.dns-quorum-filter")
+$script:Token = if ($tokenBytes -and $tokenBytes.Length -eq 32) {
+    [Convert]::ToBase64String($tokenBytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+} else { $null }
+Check 'admin token in Credential Manager' ($null -ne $script:Token) "entry=admin-token:$dirHash"
+
+function Invoke-Route([string]$Method, [string]$Path, [byte[]]$Body = $null, [string]$ContentType = $null, [switch]$NoToken) {
     $msg = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::new($Method), "$base$Path")
+    if ($script:Token -and -not $NoToken) { $msg.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $script:Token) }
     if ($null -ne $Body) {
         $msg.Content = [System.Net.Http.ByteArrayContent]::new($Body)
         $msg.Content.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse($ContentType)
@@ -180,6 +219,15 @@ if ($consentStatus -and $consentStatus.domain_sharing_consent -eq 'not_given') {
 # --- unknown route stays closed ------------------------------------------------------------
 $r = Invoke-Route GET '/admin/does-not-exist'
 Check 'GET unknown route' ($r.Status -eq 404) "status=$($r.Status)"
+
+# --- T-307: without the install token every admin route is refused ------------------------
+foreach ($path in '/admin/status', '/admin/log', '/admin/does-not-exist') {
+    $r = Invoke-Route GET $path -NoToken
+    $reason = (Read-Json $r).reason
+    Check "GET $path without the token refused" ($r.Status -eq 401 -and $reason -eq 'OPEN_FROM_TRAY') "status=$($r.Status) reason=$reason"
+}
+$r = Invoke-Route GET '/health' -NoToken
+Check 'GET /health without the token still answers' ($r.Status -eq 200) "status=$($r.Status)"
 if ($InjectFailure) {
     Check 'injected failure (unknown route must be 200)' ($r.Status -eq 200) "status=$($r.Status)"
 }

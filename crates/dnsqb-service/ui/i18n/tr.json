@@ -293,6 +293,8 @@
   "advanced.summaryHint": "deneyimli kullanıcılar için",
   "danger.heading": "Tamamen kaldır",
   "danger.jumpLink": "Uygulamayı kaldır…",
+  "desktopAccess.heading": "Ayarları bildirim alanından açın",
+  "desktopAccess.body": "Bu sayfa yalnızca bildirim alanındaki DNS Quorum Filter simgesinden açılır: simgeye sağ tıklayın ve «Ayarları aç» öğesini seçin. Açtığı bağlantı yalnızca bir kez ve bir dakika boyunca çalışır, bu nedenle bu bilgisayardaki diğer hesaplar ayarları kullanamaz.",
   "signIn.heading": "Oturum açma",
   "signIn.noPasswordHeading": "Henüz yönetici parolası yok",
   "signIn.setupHeading": "Yönetici parolasını belirleyin",

@@ -295,6 +295,8 @@
   "advanced.summaryHint": "per utenti esperti",
   "danger.heading": "Rimozione completa",
   "danger.jumpLink": "Disinstalla l'app…",
+  "desktopAccess.heading": "Apri le impostazioni dall'area di notifica",
+  "desktopAccess.body": "Questa pagina si apre solo dall'icona di DNS Quorum Filter nell'area di notifica: fai clic destro su di essa e scegli «Apri impostazioni». Il link che apre funziona una sola volta e per un minuto, quindi gli altri account di questo computer non possono usare le impostazioni.",
   "signIn.heading": "Accesso",
   "signIn.noPasswordHeading": "Nessuna password di amministratore impostata",
   "signIn.setupHeading": "Imposta la password di amministratore",

@@ -295,6 +295,8 @@
   "advanced.summaryHint": "para usuarios avanzados",
   "danger.heading": "Eliminación completa",
   "danger.jumpLink": "Desinstalar la aplicación…",
+  "desktopAccess.heading": "Abra la configuración desde el área de notificación",
+  "desktopAccess.body": "Esta página solo se abre desde el icono de DNS Quorum Filter en el área de notificación: haga clic con el botón derecho en él y elija «Abrir configuración». El enlace que abre funciona una sola vez y durante un minuto, por lo que otras cuentas de este equipo no pueden usar la configuración.",
   "signIn.heading": "Iniciar sesión",
   "signIn.noPasswordHeading": "Aún no hay contraseña de administrador",
   "signIn.setupHeading": "Establezca la contraseña de administrador",
