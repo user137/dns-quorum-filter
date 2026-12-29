@@ -158,16 +158,16 @@ if [ -n "$lan_ip" ]; then
     step "LAN DoT on $lan_ip:853 and DoH on $lan_ip:443, trusting lan-cert.pem only"
     ca="$data/lan-cert.pem"
     [ -f "$ca" ] || fail "no lan-cert.pem"
-    # On a failure, what dig and OpenSSL said: +short hides the TLS error.
-    tls_diag() {
-        dig +time=5 +tries=1 "$@" "@$lan_ip" "$blocked" A || true
-        echo | openssl s_client -connect "$lan_ip:853" -alpn dot -CAfile "$ca" -verify_ip "$lan_ip" \
-            -verify_return_error -brief 2>&1 | head -20 || true
-    }
-    [ "$(answer "$lan_ip" "$blocked" +tls +tls-ca="$ca" -p 853)" = 0.0.0.0 ] \
-        || { tls_diag +tls +tls-ca="$ca" -p 853; fail "DoT: no verified answer"; }
-    [ "$(answer "$lan_ip" "$blocked" +https +tls-ca="$ca" -p 443)" = 0.0.0.0 ] \
-        || { tls_diag +https +tls-ca="$ca" -p 443; fail "DoH: no verified answer"; }
+    # The certificate by OpenSSL (dig 9.18 can't verify an IP: "TLS context cannot be
+    # created"), the answers by dig over the same ports.
+    for alpn_port in dot:853 h2:443; do
+        said=$(echo | openssl s_client -connect "$lan_ip:${alpn_port#*:}" -alpn "${alpn_port%%:*}" \
+            -CAfile "$ca" -verify_ip "$lan_ip" -verify_return_error -brief 2>&1) || true
+        echo "$said" | grep -q '^Verification: OK' \
+            || { echo "$said"; fail "port ${alpn_port#*:}: lan-cert.pem does not verify for $lan_ip"; }
+    done
+    [ "$(answer "$lan_ip" "$blocked" +tls -p 853)" = 0.0.0.0 ] || fail "DoT: no answer"
+    [ "$(answer "$lan_ip" "$blocked" +https -p 443)" = 0.0.0.0 ] || fail "DoH: no answer"
     code=$(curl -s -o /dev/null -w '%{http_code}' --cacert "$ca" "https://$lan_ip/health")
     [ "$code" = 404 ] || fail "LAN DoH serves /health ($code)"
     "$cli" status --data-dir "$data" | grep -q "LAN DoH port 443, DoT port 853" \

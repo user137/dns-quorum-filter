@@ -9312,8 +9312,9 @@ TASKS.md); переклади 35 локалей — машинні, без на�
   (DoT не в публічному API), не `tests/conformance`; попередження про строк — текстом у `status`/`selftest`, без
   нової причини `selftest` (вона потребувала б 37 перекладів). Мутації: без дедлайну простою тест «PING без запитів»
   падає; без `flush()` падає тест з `BufWriter` над `duplex` (TLS-тести його не ловили: tokio-rustls пише записи
-  одразу). Windows-смоук перевіряє порти й статус, TLS-відповіді — Linux-смоук (`dig +tls/+https +tls-ca`).
-  Закриття рев'ю (opus): приклад `curl --cacert … --doh-url` у README не міг пройти → `dig +https +tls-ca`; «перевірено
+  одразу). Windows-смоук перевіряє порти й статус, TLS — Linux-смоук: сертифікат `openssl s_client -verify_ip`
+  на обох портах, відповіді `dig +tls/+https` (`dig` 9.18 з `+tls-ca` на IP — «TLS context cannot be created», CI 52469680096).
+  Закриття рев'ю (opus): приклад `curl --cacert … --doh-url` у README не міг пройти → `openssl s_client` + `dig`; «перевірено
   curl/kdig» → те, що справді перевіряє; DoT теж живе ≤ 10 хв (`DOT_MAX_AGE`); поріг 30 днів — одна константа
   `admin::LAN_CERT_RENEW_DAYS`; unit `After=time-sync.target`; SPEC §2 — примітка про другий leaf; iOS і годинник
   без батареї — KNOWN-LIMITATIONS. Наявний пробіл (не виправлено, названо): на `Desktop`/`ServerDns`/`ServerAdmin`

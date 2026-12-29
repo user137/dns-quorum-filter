@@ -494,7 +494,7 @@ dot_port = 853   # необов'язково: DoT (RFC 7858)
 сертифікат (Windows: `certutil -addstore Root lan-cert.pem` від адміністратора або «Довірені кореневі центри» в
 `certmgr.msc`; Linux: `/usr/local/share/ca-certificates/…crt` + `update-ca-certificates`; Firefox — власне сховище,
 «Налаштування → Сертифікати → Імпорт»). Перевіряють тести з rustls-клієнтом, що довіряє лише `lan-cert.pem`, і
-смоук пакета Linux (`dig +tls`/`+https` з `+tls-ca=lan-cert.pem`); iOS, macOS, Android «Приватний DNS» і вбудований
+смоук пакета Linux (`openssl s_client -alpn dot|h2 -CAfile lan-cert.pem -verify_ip`, відповіді — `dig +tls`/`+https`); iOS, macOS, Android «Приватний DNS» і вбудований
 DoH Windows 11 — не перевірено (KNOWN-LIMITATIONS.md). Брандмауер:
 відкрийте ці порти для `allow_from` так само, як 53.
 

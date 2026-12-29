@@ -67,7 +67,9 @@ tables (`[admin]`, `[plain_dns]`, `[lan]`, `[local_forwarder]`).
   `listen`, or the last 30 days of its 824, makes a new one at the next start, which clients must trust
   again. Open the ports too, for example `sudo firewall-cmd --permanent --add-service=dns-over-tls
   --add-service=https` or `sudo ufw allow from 192.168.1.0/24 to any port 853 proto tcp`. Test from a
-  client: `dig +https +tls-ca=lan-cert.pem -p 443 @192.168.1.10 example.com` (DoT: `+tls -p 853`).
+  client: `openssl s_client -connect 192.168.1.10:853 -alpn dot -CAfile lan-cert.pem -verify_ip 192.168.1.10 -brief`
+  must say `Verification: OK`; then `dig +tls -p 853 @192.168.1.10 example.com` (DoH: `+https -p 443`). `dig` 9.18
+  cannot check a certificate for an IP address itself (`+tls-ca` fails with "TLS context cannot be created").
 - DoH: `https://127.0.0.1:8443/dns-query`.
 - Settings page: `127.0.0.1:8444`, over `ssh -L 8444:127.0.0.1:8444`; the first password via
   `sudo dnsqb-service admin setup-link --data-dir /var/lib/dns-quorum-filter`.

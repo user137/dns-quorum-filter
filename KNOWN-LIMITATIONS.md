@@ -195,7 +195,7 @@ TASKS-DONE.md, never here.
   from the file rather than the running service, and its test queries stay in the query log (and the cache).
   LAN DoH/DoT (T-312): the certificate is self-signed with IP SANs only — no host name, no public CA, so
   Android "Private DNS" (needs a host name and a public CA) can't use it; checked with rustls test clients and
-  `dig +tls`/`+https` only — iOS/macOS profiles and Windows 11's built-in DoH are not verified, and iOS likely can't
+  `openssl s_client` (certificate) and `dig +tls`/`+https` (answers) only — iOS/macOS profiles and Windows 11's built-in DoH are not verified, and iOS likely can't
   trust it at all (its trust toggle lists CA certificates; this leaf is `cA=FALSE`, T-319). The certificate is dated
   from the clock at start: a machine without a battery-backed clock that starts before NTP (and without
   `systemd-time-wait-sync`) can issue one clients reject until the next re-issue. DoT answers one query at a
