@@ -1476,10 +1476,11 @@ mod tests {
         use super::publish;
         use parking_lot::RwLock;
 
-        let current = RwLock::new(TrayStatus::Unreachable);
+        let current = RwLock::new(None);
+        assert!(publish(&current, TrayStatus::Unreachable));
         assert!(!publish(&current, TrayStatus::Unreachable));
         assert!(publish(&current, TrayStatus::Paused));
-        assert_eq!(*current.read(), TrayStatus::Paused);
+        assert_eq!(*current.read(), Some(TrayStatus::Paused));
         assert!(!publish(&current, TrayStatus::Paused));
     }
 
@@ -1526,14 +1527,15 @@ mod tests {
 /// pass; it never blocks and never itself talks to `dnsqb-service`.
 #[derive(Clone)]
 pub struct StatusHandle {
-    current: Arc<RwLock<TrayStatus>>,
+    current: Arc<RwLock<Option<TrayStatus>>>,
 }
 
 impl StatusHandle {
-    /// The most recently observed status. Starts as [`TrayStatus::Unreachable`]
-    /// until the background thread's first poll completes.
+    /// The most recently observed status; `None` until the background
+    /// thread's first poll completes (T-322: the icon shows "starting", not a
+    /// red "unreachable" it has not observed).
     #[must_use]
-    pub fn current(&self) -> TrayStatus {
+    pub fn current(&self) -> Option<TrayStatus> {
         *self.current.read()
     }
 }
@@ -1581,10 +1583,10 @@ pub fn plain_dns_enabled() -> bool {
     PLAIN_DNS_ENABLED.load(Ordering::Relaxed)
 }
 
-fn publish(current: &RwLock<TrayStatus>, status: TrayStatus) -> bool {
+fn publish(current: &RwLock<Option<TrayStatus>>, status: TrayStatus) -> bool {
     let mut slot = current.write();
-    let changed = *slot != status;
-    *slot = status;
+    let changed = *slot != Some(status);
+    *slot = Some(status);
     changed
 }
 
@@ -1609,7 +1611,7 @@ fn service_cert_changed(
 /// (`main.rs`, at startup) — this never re-resolves either.
 #[must_use]
 pub fn spawn(app_data_dir: PathBuf, port: u16, trust: TrustState) -> StatusHandle {
-    let current = Arc::new(RwLock::new(TrayStatus::Unreachable));
+    let current = Arc::new(RwLock::new(None));
     let handle = StatusHandle {
         current: Arc::clone(&current),
     };

@@ -158,13 +158,51 @@ TRAY_GLYPH_COLOURS = {
 }
 
 
-def make_tray_glyph(size: int, colour) -> Image.Image:
-    """Wireframe hexagon in `colour` on a fully transparent background. A filled
-    square would read as a clumsy block on a (usually dark) Windows taskbar next
-    to the other transparent tray glyphs — so, unlike make_tile, no fill."""
+# T-322: colour alone is the only state signal a colour-blind user would not
+# get (WCAG 1.4.1), so each colour also carries its own mark in a corner badge.
+TRAY_GLYPH_MARKS = {"green": "check", "amber": "bang", "grey": "dash", "red": "cross"}
+BADGE_INK = (0x14, 0x16, 0x1A)
+BADGE_SUPERSAMPLE = 8
+
+
+def draw_badge(size: int, colour, mark: str) -> Image.Image:
+    """A filled `colour` disc with a dark `mark` and a dark ring that keeps it
+    apart from the hexagon, drawn supersampled and scaled down (the 32 px
+    hexagon itself stays pixel-aligned, as before)."""
+    k = BADGE_SUPERSAMPLE
+    big = Image.new("RGBA", (size * k, size * k), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(big)
+    cx = cy = size * 0.76 * k
+    r = size * 0.24 * k
+    ring = size * 0.05 * k
+    draw.ellipse([cx - r - ring, cy - r - ring, cx + r + ring, cy + r + ring], fill=(*BADGE_INK, 255))
+    draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(*colour, 255))
+    w = round(size * 0.075 * k)
+    u = r * 0.5
+    if mark == "check":
+        draw.line([(cx - u, cy), (cx - u * 0.25, cy + u * 0.7), (cx + u, cy - u * 0.65)], fill=(*BADGE_INK, 255), width=w, joint="curve")
+    elif mark == "cross":
+        draw.line([(cx - u * 0.75, cy - u * 0.75), (cx + u * 0.75, cy + u * 0.75)], fill=(*BADGE_INK, 255), width=w)
+        draw.line([(cx - u * 0.75, cy + u * 0.75), (cx + u * 0.75, cy - u * 0.75)], fill=(*BADGE_INK, 255), width=w)
+    elif mark == "bang":
+        draw.line([(cx, cy - u), (cx, cy + u * 0.25)], fill=(*BADGE_INK, 255), width=w)
+        d = w * 0.6
+        draw.ellipse([cx - d, cy + u * 0.75 - d, cx + d, cy + u * 0.75 + d], fill=(*BADGE_INK, 255))
+    elif mark == "dash":
+        draw.line([(cx - u * 0.8, cy), (cx + u * 0.8, cy)], fill=(*BADGE_INK, 255), width=w)
+    else:
+        raise ValueError(mark)
+    return big.resize((size, size), Image.LANCZOS)
+
+
+def make_tray_glyph(size: int, colour, mark: str) -> Image.Image:
+    """Wireframe hexagon in `colour` on a fully transparent background, with
+    the state's badge. A filled square would read as a clumsy block on a
+    (usually dark) Windows taskbar next to the other transparent tray glyphs —
+    so, unlike make_tile, no fill."""
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    draw_hex_shield(ImageDraw.Draw(img), size / 2, size / 2, size * 0.36, colour)
-    return img
+    draw_hex_shield(ImageDraw.Draw(img), size * 0.42, size * 0.42, size * 0.34, colour)
+    return Image.alpha_composite(img, draw_badge(size, colour, mark))
 
 
 # T-229 (2026-09-13): a small, borderless, auto-dismissing popup near the
@@ -296,7 +334,7 @@ def main() -> None:
 
     TRAY_RGBA_DIR.mkdir(parents=True, exist_ok=True)
     for name, rgb in TRAY_GLYPH_COLOURS.items():
-        blob = make_tray_glyph(TRAY_ICON_SIZE, rgb).tobytes()
+        blob = make_tray_glyph(TRAY_ICON_SIZE, rgb, TRAY_GLYPH_MARKS[name]).tobytes()
         path = TRAY_RGBA_DIR / f"tray-32-{name}-rgba.bin"
         path.write_bytes(blob)
         print(

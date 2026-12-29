@@ -45,6 +45,7 @@ mod browser_nudge;
 mod i18n;
 mod nudge_popup;
 mod onboarding;
+mod protection_alert;
 mod self_uninstall;
 mod status;
 mod top_dialog;
@@ -320,11 +321,7 @@ fn main() {
     let (tray_icon, icons, menu_items) = build_tray_icon(&app_data, locale);
     let mut last_recovery = (false, false);
 
-    let mut refresh_state = TrayRefreshState {
-        status: TrayStatus::Unreachable,
-        trusted: trust.is_trusted(),
-        colour: IconColour::Red,
-    };
+    let mut refresh_state = TrayRefreshState::starting(trust.is_trusted());
     let mut last_paused = stop_flag_is_set(&app_data);
     let mut last_flag_check = Instant::now();
     let mut onboarding = OnboardingOffer {
@@ -355,35 +352,38 @@ fn main() {
         }
 
         top_dialog::drain(&mut dialog_owners, target);
-        let observed = status_handle.current();
-        let trusted = trust.is_trusted();
-        menu_items.sync_recovery(observed, &mut last_recovery);
-        refresh_tray(
-            &tray_icon,
-            &icons,
-            observed,
-            trusted,
-            locale,
-            &mut refresh_state,
-        );
-        maybe_offer_onboarding(
-            &mut onboarding,
-            &app_data,
-            port,
-            &trust,
-            OnboardingReadings::new(trusted, observed),
-            locale,
-            target,
-        );
-        drive_browser_nudge(
-            &mut browser_nudge,
-            &app_data,
-            observed,
-            target,
-            &tray_icon,
-            &event,
-            &mut browser_nudge_popup,
-        );
+        // T-322: until the first poll the icon stays on its neutral
+        // "starting" frame instead of claiming a red "unreachable".
+        if let Some(observed) = status_handle.current() {
+            let trusted = trust.is_trusted();
+            menu_items.sync_recovery(observed, &mut last_recovery);
+            refresh_tray(
+                &tray_icon,
+                &icons,
+                observed,
+                &trust,
+                locale,
+                &mut refresh_state,
+            );
+            maybe_offer_onboarding(
+                &mut onboarding,
+                &app_data,
+                port,
+                &trust,
+                OnboardingReadings::new(trusted, observed),
+                locale,
+                target,
+            );
+            drive_browser_nudge(
+                &mut browser_nudge,
+                &app_data,
+                observed,
+                target,
+                &tray_icon,
+                &event,
+                &mut browser_nudge_popup,
+            );
+        }
 
         // T-185: flip the pause/resume label when `stop.flag` appears or is
         // removed (by this menu, or by a fresh watcher launch clearing it) —
@@ -414,9 +414,22 @@ fn main() {
 /// `too_many_arguments`, fixed structurally per this project's own
 /// convention, not `#[allow]`) rather than three separate `&mut` parameters.
 struct TrayRefreshState {
-    status: TrayStatus,
+    status: Option<TrayStatus>,
     trusted: bool,
     colour: IconColour,
+    alert: protection_alert::AlertLatch,
+}
+
+impl TrayRefreshState {
+    /// The grey "starting" frame [`build_tray_icon`] shows before any poll.
+    fn starting(trusted: bool) -> Self {
+        Self {
+            status: None,
+            trusted,
+            colour: IconColour::Grey,
+            alert: protection_alert::AlertLatch::default(),
+        }
+    }
 }
 
 /// Tooltip + icon refresh on one event-loop tick (T-191). The tooltip is
@@ -427,20 +440,28 @@ struct TrayRefreshState {
 /// `last_status`/`last_trusted` commit unconditionally; `last_colour` commits
 /// **only on `set_icon` success**, or one transient failure would make the
 /// `colour != *last_colour` guard read equal forever and pin the wrong colour.
+/// Also the one place the T-322 "protection is off" dialog is decided.
 fn refresh_tray(
     tray_icon: &TrayIcon,
     icons: &TrayIcons,
     observed: TrayStatus,
-    trusted: bool,
+    trust: &TrustState,
     locale: &str,
     state: &mut TrayRefreshState,
 ) {
-    if observed != state.status || trusted != state.trusted {
+    let trusted = trust.is_trusted();
+    let removing = REMOVAL_IN_PROGRESS.load(Ordering::SeqCst)
+        || REMOVE_ALL_PROMPT_ACTIVE.load(Ordering::SeqCst);
+    let trust_reading = trust.is_confirmed().then_some(trusted);
+    if let Some(alert) = state.alert.observe(observed, trust_reading, removing) {
+        show_protection_alert(alert, observed, trusted, locale);
+    }
+    if Some(observed) != state.status || trusted != state.trusted {
         let tooltip = status::compose_tooltip(observed, trusted, locale);
         if let Err(err) = tray_icon.set_tooltip(Some(tooltip)) {
             tracing::warn!("failed to update tray tooltip: {err}");
         }
-        state.status = observed;
+        state.status = Some(observed);
         state.trusted = trusted;
     }
 
@@ -466,23 +487,19 @@ fn build_tray_icon(app_data: &Path, locale: &str) -> (TrayIcon, TrayIcons, MenuI
         std::process::exit(1);
     };
     let (menu, menu_items) = build_menu(app_data, locale);
-    // Start on red, matching the initial `TrayStatus::Unreachable` tooltip
-    // below — icon and tooltip agree from the first frame. The tooltip is set
+    // T-322: start on the neutral grey "starting" frame — the first poll
+    // replaces it within a second or two, and nothing has failed yet. The tooltip is set
     // after `build`, not with `with_tooltip` (T-264): Explorer keeps the text
     // registered at `NIM_ADD` as a permanent prefix of the icon's UIA name, so
     // a screen reader announced "service unreachable" before every later
     // status (verified live: no add-time text → no stale prefix).
     let tray_icon = match TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_icon(icons.get(IconColour::Red))
+        .with_icon(icons.get(IconColour::Grey))
         .build()
     {
         Ok(tray_icon) => {
-            if let Err(err) = tray_icon.set_tooltip(Some(status::compose_tooltip(
-                TrayStatus::Unreachable,
-                true,
-                locale,
-            ))) {
+            if let Err(err) = tray_icon.set_tooltip(Some(i18n::t(locale, "tooltip.starting"))) {
                 tracing::warn!("could not set the initial tray tooltip: {err}");
             }
             tray_icon
@@ -913,6 +930,35 @@ fn settings_url(port: u16, code: &str) -> String {
 /// sites the way the ten literal titles it replaced already had (`"dns-
 /// quorum-filter"` lowercase-hyphenated on the About dialog vs `"DNS Quorum
 /// Filter"` everywhere else).
+/// T-322: the one-off "protection is off" dialog. Its own thread — the event
+/// loop must keep running to show it (`top_dialog`) and to keep the icon live.
+fn show_protection_alert(
+    alert: protection_alert::ProtectionAlert,
+    observed: TrayStatus,
+    trusted: bool,
+    locale: &str,
+) {
+    use protection_alert::ProtectionAlert;
+    let description = match alert {
+        ProtectionAlert::ServiceStopped => format!(
+            "{}\n\n{}",
+            i18n::t(locale, "alert.stopped"),
+            status::compose_tooltip(observed, trusted, locale)
+        ),
+        ProtectionAlert::CertNoLongerTrusted => i18n::t(locale, "alert.certUntrusted"),
+    };
+    let title = dialog_title(&i18n::t(locale, "alert.title"));
+    std::thread::spawn(move || {
+        top_dialog::show(
+            rfd::MessageDialog::new()
+                .set_title(title)
+                .set_description(description)
+                .set_level(rfd::MessageLevel::Warning)
+                .set_buttons(rfd::MessageButtons::Ok),
+        );
+    });
+}
+
 fn dialog_title(action: &str) -> String {
     format!("DNS Quorum Filter {} — {action}", env!("CARGO_PKG_VERSION"))
 }
@@ -1028,6 +1074,7 @@ fn spawn_cert_action<F, E>(
     E: std::fmt::Display,
 {
     let trust = trust.clone();
+    protection_alert::note_user_cert_change();
     spawn_trust_store_action(action_name, dialog_title, locale, move || {
         let outcome = action();
         trust.request_recheck();
@@ -1516,7 +1563,11 @@ fn run_setup_wizard(
                 // Its own thread: this closure holds the trust-store lock, and
                 // the code request (up to 5 s) or its error dialog must not.
                 open_settings(app_data.clone(), port, settings_locale);
-                Ok(trust_store_outcome_text(outcome, &locale))
+                Ok(format!(
+                    "{}\n\n{}",
+                    trust_store_outcome_text(outcome, &locale),
+                    i18n::t(&locale, "onboarding.pinHint")
+                ))
             },
         );
     });

@@ -190,7 +190,7 @@ before the new cert is served. Also takes the `Tray` single-instance guard + wri
 startup, and runs `ensure_sibling_running(Watcher)` as a safety net if launched standalone.
 
 Tray runtime icon: four colour blobs `crates/dnsqb-tray/icons/tray-32-{green,amber,grey,red}-rgba.bin`
-(`gen-icon.py`, below). `status::icon_colour(TrayStatus,
+(`gen-icon.py`, each with its own corner mark; grey "starting" before the first poll; T-322 `protection_alert` dialog: SERVICES.md). `status::icon_colour(TrayStatus,
 cert_trusted) -> IconColour` picks one:
 🟢 `Filtering` (incl. a partial degraded count — a recovered blip is not an alarm) · 🟡
 `Filtering` when **every** recent quorum query degraded (`degraded_events == degraded_window`),
@@ -204,7 +204,7 @@ states as a `status::cert_warning` tooltip suffix (`compose_tooltip`), not a red
 seeds `true` so "unknown" ≠ "untrusted", but the poll *cadence* (`next_delay`) keys on a
 **confirmed `Ok(true)`** — an `Err` first poll before `cert.pem` exists takes the 2→5→15→60→300s
 back-off ladder, not the 300s slow branch, or a fresh install shows green for 5 min; `request_recheck()`
-triggers: SERVICES.md). `refresh_tray` commits `last_colour` only on `set_icon` success.
+triggers: SERVICES.md).
 
 **First-run onboarding** (`onboarding`, SERVICES.md): two independently-latched steps, consent
 (T-286, `check_consent_offer` on the first status reading, `consent-offer.seen`) then cert
