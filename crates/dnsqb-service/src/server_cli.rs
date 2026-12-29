@@ -340,10 +340,45 @@ async fn status(command: &CliCommand, json: bool) -> ExitCode {
             }
         }
     }
+    if !json {
+        if let Some(advice) = status_advice(status.hero_state) {
+            say(&format!("next: {advice}"));
+        }
+    }
     if is_protected(status.hero_state) {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(EXIT_NEGATIVE)
+    }
+}
+
+/// T-323: one next step for each state that needs one, in the CLI's own terms.
+/// Exhaustive on purpose: a new hero state has to be placed here.
+fn status_advice(state: HeroStateView) -> Option<&'static str> {
+    match state {
+        HeroStateView::Protected => None,
+        HeroStateView::WatchdogGaveUp | HeroStateView::WatchdogRestarting => {
+            Some("the service keeps restarting; see its log (journalctl -u dnsqb-service)")
+        }
+        HeroStateView::ConsentRequired => {
+            Some("nothing is filtered until you allow it: dnsqb-service consent grant --data-dir <dir>")
+        }
+        HeroStateView::Offline => {
+            Some("the service sees no internet; check this machine's network, firewall or proxy")
+        }
+        HeroStateView::Paused => Some("filtering is paused; turn it back on on the admin page"),
+        HeroStateView::NoProviders => {
+            Some("no filtering provider is on, so queries go out unfiltered; turn one on on the admin page")
+        }
+        HeroStateView::PlainDnsBindFailed => {
+            Some("port 53 could not be opened; see what holds it: sudo ss -lunp 'sport = :53'")
+        }
+        HeroStateView::CertNotTrusted | HeroStateView::CertUnknown => {
+            Some("clients must trust this service's certificate; compare the SHA-256 above")
+        }
+        HeroStateView::FiltersDegraded => {
+            Some("filtering providers are not answering; run dnsqb-service selftest --data-dir <dir>")
+        }
     }
 }
 
@@ -593,7 +628,7 @@ fn consent_text() -> Result<String, ExitCode> {
     crate::admin_ui::i18n_dict("en")
         .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())
         .and_then(|dict| {
-            dict.get("hero.CONSENT_REQUIRED.detail")
+            dict.get("hero.CONSENT_REQUIRED.detail.server")
                 .and_then(serde_json::Value::as_str)
                 .map(|detail| format!("{detail}\n\nPrivacy policy: {PRIVACY_POLICY_URL}"))
         })
@@ -618,9 +653,15 @@ fn ask_yes(text: &str) -> bool {
     let _ = out.flush();
     let mut answer = String::new();
     match stdin.lock().read_line(&mut answer) {
-        Ok(read) if read > 0 => answer.trim() == "yes",
+        Ok(read) if read > 0 => is_yes(&answer),
         _ => false,
     }
+}
+
+/// T-323: `yes` or `y`, in any case — what a terminal user types.
+fn is_yes(answer: &str) -> bool {
+    let answer = answer.trim();
+    answer.eq_ignore_ascii_case("yes") || answer.eq_ignore_ascii_case("y")
 }
 
 fn say(text: &str) {
@@ -652,7 +693,39 @@ mod tests {
             panic!("consent text");
         };
         assert!(text.contains("unfiltered reference DNS"), "{text}");
+        assert!(text.contains("devices that use this server"), "{text}");
+        assert!(!text.contains("browser"), "{text}");
         assert!(text.contains("/privacy.html"), "{text}");
+    }
+
+    #[test]
+    fn yes_and_y_in_any_case_are_consent_anything_else_is_not() {
+        for answer in ["yes", "YES", "Yes\n", " y ", "Y\r\n"] {
+            assert!(super::is_yes(answer), "{answer:?}");
+        }
+        for answer in ["", "no", "n", "yess", "ye", "yes please", "так"] {
+            assert!(!super::is_yes(answer), "{answer:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_protected_state_has_no_advice() {
+        use HeroStateView as H;
+        for state in [
+            H::WatchdogGaveUp,
+            H::WatchdogRestarting,
+            H::ConsentRequired,
+            H::Offline,
+            H::Paused,
+            H::NoProviders,
+            H::PlainDnsBindFailed,
+            H::CertNotTrusted,
+            H::FiltersDegraded,
+            H::CertUnknown,
+        ] {
+            assert!(super::status_advice(state).is_some(), "{state:?}");
+        }
+        assert_eq!(super::status_advice(H::Protected), None);
     }
 
     #[test]

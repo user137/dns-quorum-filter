@@ -176,13 +176,30 @@ where
     ) {
         return false;
     }
-    // A closed stdout means nobody is left to read the text; nothing to recover.
-    let _ = writeln!(out, "{}", help_text(binary));
+    // T-323: the server build's dnsqb-service is not started by a watcher;
+    // its help is the server's own, in English like the rest of its CLI.
     #[cfg(feature = "server")]
-    if binary == Binary::Service {
-        let _ = writeln!(out, "\n{SERVER_USAGE}");
-    }
+    let text = if binary == Binary::Service {
+        server_help_text()
+    } else {
+        help_text(binary)
+    };
+    #[cfg(not(feature = "server"))]
+    let text = help_text(binary);
+    // A closed stdout means nobody is left to read the text; nothing to recover.
+    let _ = writeln!(out, "{text}");
     true
+}
+
+#[cfg(feature = "server")]
+fn server_help_text() -> String {
+    format!(
+        "dnsqb-service {} (DNS Quorum Filter Server)\n\n\
+         DNS filter for this machine or a network: asks several filtering DNS providers and \
+         blocks what any of them blocks. Runs under systemd or the Windows service manager.\n\n\
+         {SERVER_USAGE}",
+        env!("CARGO_PKG_VERSION")
+    )
 }
 
 /// The server edition's commands (T-305 batch 5), English only until it ships.
@@ -214,9 +231,9 @@ dnsqb-personal-zone-key, dnsqb-maxmind-credentials.";
 
 #[cfg(test)]
 mod tests {
-    #[cfg(feature = "server")]
-    use super::SERVER_USAGE;
     use super::{dict, help_text, wants_help, write_help_if_requested, Binary, I18N_DICTS};
+    #[cfg(feature = "server")]
+    use super::{server_help_text, SERVER_USAGE};
     use std::ffi::OsString;
     use std::io;
 
@@ -359,8 +376,20 @@ mod tests {
         #[cfg(not(feature = "server"))]
         let expected = format!("{}\n", help_text(Binary::Service));
         #[cfg(feature = "server")]
-        let expected = format!("{}\n\n{SERVER_USAGE}\n", help_text(Binary::Service));
+        let expected = format!("{}\n", server_help_text());
         assert_eq!(out, expected.into_bytes());
+    }
+
+    // T-323: the server's help is about the server, not the desktop's
+    // watcher-started service.
+    #[cfg(feature = "server")]
+    #[test]
+    fn the_server_help_names_the_server_and_lists_its_commands() {
+        let text = server_help_text();
+        assert!(text.contains("DNS Quorum Filter Server"), "{text}");
+        assert!(text.contains(env!("CARGO_PKG_VERSION")), "{text}");
+        assert!(text.contains(SERVER_USAGE), "{text}");
+        assert!(!text.contains("dnsqb-watcher"), "{text}");
     }
 
     #[test]

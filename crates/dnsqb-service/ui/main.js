@@ -273,9 +273,11 @@ if (setupToken || loginCode) {
   }
 }
 
-// From the status only: a session no longer tells the editions apart (T-307).
+// From the status, or before it from a sign-in refusal (T-323: so the sign-in
+// screen does not show desktop cards) - a session alone no longer tells the
+// editions apart (T-307).
 function serverEdition() {
-  return lastStatus !== null && lastStatus.edition === "SERVER";
+  return (lastStatus?.edition ?? refusalEdition) === "SERVER";
 }
 
 // T-316: the edition's name, after the app's in the header and the tab
@@ -357,7 +359,7 @@ async function adminFetch(url, init = {}, { signInOnRefusal = true } = {}) {
       return response;
     }
     refusalEdition = body.reason === OPEN_FROM_TRAY ? "DESKTOP" : "SERVER";
-    renderEditionName();
+    applyEdition();
     await signIn(body);
   }
 }
@@ -466,6 +468,8 @@ function showSignInDialog(body, done) {
     user.value = username;
     user.readOnly = true;
     const first = authPasswordInput("new-password", "new-password");
+    // The user field is a read-only hint for password managers.
+    first.autofocus = true;
     const second = authPasswordInput("new-password", "repeat-password");
     const submit = document.createElement("button");
     submit.type = "submit";
@@ -514,12 +518,11 @@ function showSignInDialog(body, done) {
   } else if (body.reason === "NO_PASSWORD" || body.reason === "PASSWORD_FILE_INVALID") {
     heading.textContent = t("signIn.noPasswordHeading");
     message.textContent = t(`signIn.reason.${body.reason}`);
-    const command = document.createElement("code");
-    command.className = "sign-in-command";
-    command.textContent = "dnsqb-service admin setup-link --data-dir <dir>";
+    const command = setupLinkCommands();
     const again = document.createElement("button");
     again.type = "button";
     again.textContent = t("signIn.checkAgain");
+    again.autofocus = true;
     again.addEventListener("click", () => {
       dialog.close();
       dialog.remove();
@@ -537,6 +540,7 @@ function showSignInDialog(body, done) {
     user.value = username;
     user.readOnly = true;
     const password = authPasswordInput("current-password", "password");
+    password.autofocus = true;
     const submit = document.createElement("button");
     submit.type = "submit";
     submit.textContent = t("signIn.submit");
@@ -575,6 +579,36 @@ function showSignInDialog(body, done) {
   }
   document.body.appendChild(dialog);
   dialog.showModal();
+}
+
+// T-323: the page can't know the data folder, so it names the packages' own.
+const SETUP_LINK_COMMANDS = [
+  ["signIn.commandLinux", "sudo dnsqb-service admin setup-link --data-dir /var/lib/dns-quorum-filter"],
+  ["signIn.commandWindows", '& "$env:ProgramFiles\\DNS Quorum Filter Server\\dnsqb-service.exe" admin setup-link --data-dir "$env:ProgramData\\dns-quorum-filter"'],
+];
+
+function syncAccessCommands() {
+  const slot = document.getElementById("access-setup-commands");
+  if (slot && slot.dataset.locale !== CURRENT_LOCALE) {
+    slot.dataset.locale = CURRENT_LOCALE;
+    slot.replaceChildren(setupLinkCommands());
+  }
+}
+
+function setupLinkCommands() {
+  const box = document.createElement("div");
+  box.className = "sign-in-commands";
+  SETUP_LINK_COMMANDS.forEach(([labelKey, text]) => {
+    const label = document.createElement("p");
+    label.textContent = t(labelKey);
+    const command = document.createElement("code");
+    command.className = "sign-in-command";
+    command.translate = false;
+    command.dir = "ltr";
+    command.textContent = text;
+    box.append(label, command);
+  });
+  return box;
 }
 
 const ADMIN_LOGIN_URL = "/admin/login";
@@ -739,6 +773,7 @@ function applyEdition() {
   document.getElementById("danger-zone-body").hidden = server;
   document.getElementById("uninstall-jump-row").hidden = server;
   document.getElementById("access-body").hidden = !server;
+  syncAccessCommands();
   syncSelftest();
   renderEditionName();
 }
@@ -952,6 +987,7 @@ function applyStaticTranslations() {
   });
   syncBrowserSetupToggleLabel();
   syncBrowserSetupFold();
+  syncAccessCommands();
   syncBrowserFamilyLabel();
   syncUninstallButtonLabel();
   syncSelftest();
@@ -1286,7 +1322,7 @@ let lastQueryUnixMs;
 
 function lastQueryText(unixMs) {
   if (unixMs === null) {
-    return t("hero.lastQuery.none");
+    return tEdition("hero.lastQuery.none");
   }
   const minutes = Math.max(0, Math.floor((Date.now() - unixMs) / 60000));
   const rtf = new Intl.RelativeTimeFormat(CURRENT_LOCALE, { numeric: "auto" });
@@ -1298,7 +1334,7 @@ function lastQueryText(unixMs) {
   } else {
     when = rtf.format(-Math.floor(minutes / 1440), "day");
   }
-  return t("hero.lastQuery.template", { when });
+  return tEdition("hero.lastQuery.template", { when });
 }
 
 // T-305 batch 3c: "the browser is connected" counts DoH only - with port 53
@@ -1308,6 +1344,10 @@ const DOH_STATS_SINCE_SCHEMA = 13;
 function browserLastQuery(status) {
   if (!status.stats) {
     return null;
+  }
+  // T-323: a server's clients are the network's devices, mostly on port 53.
+  if (status.edition === "SERVER") {
+    return status.stats.last_query_unix_ms ?? null;
   }
   const field =
     (status.schema_version || 0) >= DOH_STATS_SINCE_SCHEMA
@@ -1638,8 +1678,8 @@ function buildConsentControl(given, unsaved) {
   withdraw.addEventListener("click", () => {
     // Read at click time: port 53 may have been switched on after this control was built.
     notice.textContent = plainDnsOn()
-      ? `${t("consent.withdrawConfirm")} ${t("plainDns.consentNote")}`
-      : t("consent.withdrawConfirm");
+      ? `${tEdition("consent.withdrawConfirm")} ${t("plainDns.consentNote")}`
+      : tEdition("consent.withdrawConfirm");
     confirm.hidden = false;
     consentConfirmOpen = true;
     announceConfirm(notice);
@@ -1957,7 +1997,7 @@ function plainDnsParagraph(key, params, className) {
   if (className) {
     p.className = className;
   }
-  p.textContent = t(key, params);
+  p.textContent = tEdition(key, params);
   return p;
 }
 
@@ -1986,13 +2026,14 @@ function buildPlainDnsConfirm(fields, enableButton) {
   [
     "plainDns.confirm.noOsChange",
     "plainDns.confirm.stopMeansNoDns",
-    "plainDns.confirm.captivePortal",
+    // A hotel Wi-Fi sign-in page is a laptop's problem, not a server's.
+    ...(serverEdition() ? [] : ["plainDns.confirm.captivePortal"]),
     "plainDns.confirm.allPrograms",
     "plainDns.confirm.noFallbackDns",
     "plainDns.confirm.localNames",
   ].forEach((key) => {
     const item = document.createElement("li");
-    item.textContent = t(key);
+    item.textContent = tEdition(key);
     list.appendChild(item);
   });
   notice.appendChild(list);
@@ -2088,7 +2129,7 @@ function renderPlainDns(status) {
     const steps = document.createElement("ol");
     ["plainDns.step1", "plainDns.step2", "plainDns.step3"].forEach((key) => {
       const item = document.createElement("li");
-      item.textContent = t(key);
+      item.textContent = tEdition(key);
       steps.appendChild(item);
     });
     fields.appendChild(steps);
@@ -2128,7 +2169,7 @@ function renderPlainDns(status) {
 function buildPlainDnsHeading() {
   plainDnsConfirmOpen = false;
   plainDnsBody.textContent = "";
-  plainDnsBody.appendChild(cardHeading(t("plainDns.heading"), "plainDns"));
+  plainDnsBody.appendChild(cardHeading(tEdition("plainDns.heading"), "plainDns"));
   const fields = document.createElement("div");
   fields.id = "plain-dns-fields";
   plainDnsBody.appendChild(fields);
@@ -2250,6 +2291,9 @@ function renderError(err) {
   renderProtectionHero(heroPresentation("SERVICE_UNREACHABLE"));
   renderLastQuery(undefined);
   renderStartupTask("UNKNOWN");
+  // T-321: no consent note without the hero's allow button above it.
+  filterControlsBody.classList.remove("is-pending-consent");
+  document.getElementById("filter-consent-pending").hidden = true;
   appBody.textContent = "";
   delete appBody.dataset.rendered;
   const panel = document.createElement("div");
