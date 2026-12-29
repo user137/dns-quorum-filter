@@ -215,7 +215,9 @@ TASKS-DONE.md, never here.
   Linux package (batch 7a): in the release from T-313 (with `SHA256SUMS` and build provenance) and, from 1.0.0, in
   the signed apt/dnf repository (`packaging/linux/README.md`). Its key has no expiry and no subkey: a rotated or
   revoked key does not reach installed machines (an admin fetches `key.asc` again; no keyring package yet), and
-  `Release` has no `Valid-Until`, so a replayed old signed index is not detected (HTTPS to GitHub Pages prevents it);
+  neither apt's `Release` (no `Valid-Until`) nor dnf's `repomd.xml` expires, so a replayed old signed index is not
+  detected (HTTPS to GitHub Pages prevents it); a repository update restarts a running service, and no test yet starts
+  the new version on the previous version's data directory;
   the `.deb`/`.rpm` themselves are not reproducible (file times). The
   admin socket sits in the 0700 data directory, so the CLI needs `sudo` (no `dnsqb-admin` group). Keys come in
   through `ImportCredential=`, which needs systemd 254 (older: no keys, persistence refused with a reason). The
