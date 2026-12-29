@@ -51,7 +51,7 @@ flowchart TD
 
     SetLatch --> Dialog{"rfd MessageDialog<br/>«Встановити сертифікат зараз?»<br/>[Пізніше] (типова) / [Встановити сертифікат]<br/>T-325: X/Esc = Пізніше; з меню — пропуск, якщо вже довірений"}
     Dialog -->|Пізніше| MarkSeen1["mark_onboarding_seen()<br/>(пункт меню «Майстер налаштування» — ручна повторна точка входу)"]
-    Dialog -->|Так| Install["spawn_cert_action(«onboarding-install»)<br/>ensure_installed(cert.pem)  [certutil -addstore -user Root]"]
+    Dialog -->|Встановити сертифікат| Install["spawn_cert_action(«onboarding-install»)<br/>ensure_installed(cert.pem)  [certutil -addstore -user Root]"]
 
     Install --> Ok{"Ok?"}
     Ok -->|Err| DlgErr["rfd діалог «Не вдалося: {err}»<br/>marker НЕ записано → майстер повторить наступний запуск"]

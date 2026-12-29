@@ -59,7 +59,8 @@ use dnsqb_service::{
 };
 use dnsqb_service::{
     ensure_installed, remove_all_local_state, rotate_certificate,
-    uninstall as uninstall_trust_store, ArtifactOutcome, TrustStoreOutcome, UninstallReport,
+    uninstall as uninstall_trust_store, ArtifactOutcome, RotationError, TrustStoreError,
+    TrustStoreOutcome, UninstallReport,
 };
 use onboarding::OfferCheck;
 use status::{IconColour, TrayStatus, TrustState};
@@ -565,10 +566,12 @@ impl MenuItems {
     /// Status line, recovery items and top copies for this tick.
     fn sync(&self, status: TrayStatus, trust: &TrustState, locale: &str) {
         let trusted = trust.is_trusted();
-        let mut shown = self.shown.borrow_mut();
+        let Ok(mut shown) = self.shown.try_borrow_mut() else {
+            return;
+        };
         if shown.status != Some((status, trusted)) {
             self.status_line
-                .set_text(status::compose_tooltip(status, trusted, locale));
+                .set_text(status::status_line(status, trusted, locale));
             let (retry, reset_config) = status::recovery_actions(status);
             self.retry.set_enabled(retry);
             self.reset_config.set_enabled(reset_config);
@@ -593,10 +596,11 @@ impl MenuItems {
             .filter(|(on, _)| *on)
             .map(|(_, item)| item as &dyn tray_icon::menu::IsMenuItem)
             .collect();
-            if let Err(err) = self.menu.insert_items(&items, TOP_ACTIONS_POSITION) {
-                tracing::warn!("could not update the top of the tray menu: {err}");
+            match self.menu.insert_items(&items, TOP_ACTIONS_POSITION) {
+                Ok(()) => shown.top = wanted,
+                // Left unrecorded, so the next tick tries again.
+                Err(err) => tracing::warn!("could not update the top of the tray menu: {err}"),
             }
-            shown.top = wanted;
         }
     }
 }
@@ -826,8 +830,17 @@ fn handle_menu_event(
                         // Built before the rotation: it pins the certificate
                         // the running service still serves.
                         let old_cert_client = AdminClient::new(&app_data, port);
-                        rotate_certificate().map(|report| {
+                        let rotated = rotate_certificate();
+                        // A new pair reached the disk (also when persisting or
+                        // installing failed): the service must restart to
+                        // serve it or regenerate a mismatched one.
+                        if matches!(
+                            rotated,
+                            Ok(_) | Err(RotationError::Persist(_) | RotationError::Install(_))
+                        ) {
                             restart_after_rotation(app_data, old_cert_client, locale.clone());
+                        }
+                        rotated.map(|report| {
                             i18n::t_args(
                                 &locale,
                                 "certOutcome.rotateSuccessTemplate",
@@ -1193,7 +1206,7 @@ fn trust_store_outcome_text(outcome: TrustStoreOutcome, locale: &str) -> String 
 }
 
 /// Runs one trust-store action (`install`/`uninstall`) on its own throwaway
-/// OS thread — unlike [`spawn_admin_action`], this is a synchronous local
+/// OS thread — unlike [`admin_call`], this is a synchronous local
 /// `certutil` call, not an admin-HTTP-channel round trip, so no `tokio`
 /// runtime is needed at all. Reports the outcome **both** ways: logged (as
 /// every other action here does) and via a native dialog on this same
@@ -1211,7 +1224,7 @@ fn spawn_trust_store_action<F, E>(
     action: F,
 ) where
     F: FnOnce() -> Result<String, E> + Send + 'static,
-    E: std::fmt::Display,
+    E: CertFailure,
 {
     std::thread::spawn(move || {
         // T-303: one trust-store change at a time, and none once a full removal
@@ -1232,7 +1245,28 @@ fn spawn_trust_store_action<F, E>(
 /// Serialises every tray trust-store change with «Повністю видалити» (T-303).
 static TRUST_STORE_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
-fn show_trust_store_result<E: std::fmt::Display>(
+/// T-325: which words lead a failed certificate action. Only a trust-store
+/// step can be a declined Windows prompt.
+trait CertFailure: std::fmt::Display {
+    fn lead_key(&self) -> &'static str;
+}
+
+impl CertFailure for TrustStoreError {
+    fn lead_key(&self) -> &'static str {
+        "dialog.certFailedTemplate"
+    }
+}
+
+impl CertFailure for RotationError {
+    fn lead_key(&self) -> &'static str {
+        match self {
+            Self::TrustStoreClear(_) | Self::Install(_) => "dialog.certFailedTemplate",
+            Self::Generate(_) | Self::Persist(_) => "dialog.reason.otherTemplate",
+        }
+    }
+}
+
+fn show_trust_store_result<E: CertFailure>(
     action_name: &str,
     dialog_title: String,
     locale: &str,
@@ -1254,16 +1288,13 @@ fn show_trust_store_result<E: std::fmt::Display>(
             );
         }
         Err(err) => {
+            let lead = err.lead_key();
             let err = err.to_string();
             tracing::warn!("{action_name} failed: {err}");
             top_dialog::show(
                 rfd::MessageDialog::new()
                     .set_title(dialog_title)
-                    .set_description(i18n::t_args(
-                        locale,
-                        "dialog.certFailedTemplate",
-                        &[("detail", &err)],
-                    ))
+                    .set_description(i18n::t_args(locale, lead, &[("detail", &err)]))
                     .set_level(rfd::MessageLevel::Error)
                     .set_buttons(rfd::MessageButtons::Ok),
             );
@@ -1284,7 +1315,7 @@ fn spawn_cert_action<F, E>(
     action: F,
 ) where
     F: FnOnce() -> Result<String, E> + Send + 'static,
-    E: std::fmt::Display,
+    E: CertFailure,
 {
     let trust = trust.clone();
     protection_alert::note_user_cert_change();
@@ -1763,10 +1794,19 @@ fn run_setup_wizard(
         let consent = consent_dialog.map_or(ConsentStep::NotAsked, |dialog| {
             ask_for_consent(&app_data, port, dialog, &locale)
         });
-        if consent == ConsentStep::AlreadyGiven {
-            if let Some(dialog) = all_set {
-                dialog.show();
+        match consent {
+            ConsentStep::AlreadyGiven => {
+                if let Some(dialog) = all_set {
+                    dialog.show();
+                }
             }
+            // Re-run from the menu with nothing to show: say why, not nothing.
+            ConsentStep::Unavailable if all_set.is_some() => show_message(
+                &i18n::t(&locale, "menu.setupWizard"),
+                &i18n::t(&locale, "dialog.reason.notRunning"),
+                rfd::MessageLevel::Error,
+            ),
+            _ => {}
         }
         let cert_key = if matches!(consent, ConsentStep::Declined | ConsentStep::Later) {
             "onboarding.descriptionNoConsent"
@@ -1929,13 +1969,10 @@ fn ask_for_consent(app_data: &Path, port: u16, dialog: Confirm, locale: &str) ->
             ("privacyUrl", privacy_policy_url(locale)),
         ],
     );
-    match dialog.set_description(description).answer() {
-        Answer::Confirmed => {}
-        Answer::Declined => {
-            onboarding::mark_consent_offer_seen(app_data);
-            return ConsentStep::Declined;
-        }
-        Answer::Dismissed => return ConsentStep::Later,
+    if let Some(step) =
+        consent_without_grant(app_data, dialog.set_description(description).answer())
+    {
+        return step;
     }
     // A fresh client, not `client`: while the dialog was open nothing drove
     // this current-thread runtime, so the pooled connection never saw the
@@ -1956,6 +1993,20 @@ fn ask_for_consent(app_data: &Path, port: u16, dialog: Confirm, locale: &str) ->
         ),
     }
     ConsentStep::Granted
+}
+
+/// T-325: the consent answers that grant nothing. Only «Don't allow» is a
+/// decision (the marker stops the offer); closing the dialog asks again on
+/// the next launch.
+fn consent_without_grant(app_data: &Path, answer: Answer) -> Option<ConsentStep> {
+    match answer {
+        Answer::Confirmed => None,
+        Answer::Declined => {
+            onboarding::mark_consent_offer_seen(app_data);
+            Some(ConsentStep::Declined)
+        }
+        Answer::Dismissed => Some(ConsentStep::Later),
+    }
 }
 
 /// T-325: what a [`Confirm`] dialog ended with. `Dismissed` is Esc, X or
@@ -2288,6 +2339,51 @@ mod tests {
             None,
         );
         assert!(bad_config.retry && bad_config.reset_config);
+    }
+
+    #[test]
+    fn closing_the_consent_dialog_asks_again_and_declining_does_not() {
+        let Ok(dir) = tempfile::tempdir() else {
+            panic!("temp dir");
+        };
+        assert_eq!(
+            super::consent_without_grant(dir.path(), super::Answer::Dismissed),
+            Some(super::ConsentStep::Later)
+        );
+        assert!(!crate::onboarding::consent_offer_seen(dir.path()));
+        assert_eq!(
+            super::consent_without_grant(dir.path(), super::Answer::Confirmed),
+            None
+        );
+        assert!(!crate::onboarding::consent_offer_seen(dir.path()));
+        assert_eq!(
+            super::consent_without_grant(dir.path(), super::Answer::Declined),
+            Some(super::ConsentStep::Declined)
+        );
+        assert!(crate::onboarding::consent_offer_seen(dir.path()));
+    }
+
+    #[test]
+    fn failures_read_as_a_reason_with_a_next_step() {
+        for (locale, _) in crate::i18n::I18N_DICTS {
+            let no_answer = super::failure_text(&super::CallFailure::NoAnswer, locale);
+            assert_eq!(no_answer, crate::i18n::t(locale, "dialog.reason.noAnswer"));
+            let other = super::failure_text(
+                &super::CallFailure::Runtime(std::io::Error::other("boom")),
+                locale,
+            );
+            assert!(other.contains("boom"), "{locale}: {other}");
+        }
+        let Ok(dir) = tempfile::tempdir() else {
+            panic!("temp dir");
+        };
+        let Err(missing_cert) = dnsqb_service::AdminClient::new(dir.path(), 8443) else {
+            panic!("no cert.pem must fail");
+        };
+        assert_eq!(
+            super::failure_text(&super::CallFailure::Client(missing_cert), "en"),
+            crate::i18n::t("en", "dialog.reason.notRunning")
+        );
     }
 
     // T-325: only the verb button confirms; the safe button declines; X,

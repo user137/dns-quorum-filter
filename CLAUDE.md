@@ -171,10 +171,10 @@ false`" under "Recurring patterns" below is the client-visible symptom of the sa
 discipline lapsing.
 
 `dnsqb-tray` — tray icon (`tray-icon` / `tao` / `rfd`), polls `/admin/status` on its own OS thread.
-Menu (lifecycle group at the bottom): "Відкрити налаштування" (browser → `/admin/ui`) · "Скинути
-кеш і лог" (soft `/admin/reset`) · "Про програму" · "Майстер налаштування" (manual re-entry to the
-first-run wizard) · cert group ("Встановити"/"Видалити"/"Перевипустити сертифікат") · "Повністю
-видалити" (T-303: writes `removing.flag`+`quit.flag`, waits ≤15 s for service+watcher to exit, clears
+Menu (T-325, SERVICES.md): status line · recovery/install-cert items on top only while they apply ·
+pause · "Відкрити налаштування" (browser → `/admin/ui`) · "Усунення проблем ▸" (retry, reset settings,
+watchdog, "Скинути кеш і лог" (soft `/admin/reset`), wizard, "Сертифікат ▸") · about · hide · quit · "Повністю
+видалити" last (T-303: writes `removing.flag`+`quit.flag`, waits ≤15 s for service+watcher to exit, clears
 cert+secrets under `TRUST_STORE_LOCK` (serialises every tray trust action), shows the report, spawns a hidden `powershell` (`self_uninstall.rs`) that waits for
 this session's DNS-QF processes, then wipes all of `%LOCALAPPDATA%\dns-quorum-filter`, opens `ms-settings:appsfeatures` via
 `explorer.exe`, then sets `QUIT_REQUESTED` so the event loop exits) ·

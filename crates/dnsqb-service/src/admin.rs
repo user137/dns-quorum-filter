@@ -2532,13 +2532,11 @@ impl AdminClient {
 
     /// Requests a graceful shutdown of the whole `dnsqb-service` process
     /// (T-149) — the highest blast-radius call on this channel: after this
-    /// returns `Ok`, `dnsqb-service` is draining and will exit, and DNS
-    /// resolution for the whole machine stops until it's manually restarted
-    /// (SPEC.md §7 leaves full process supervision to `dnsqb-watcher`, not
-    /// this channel). The only caller is `dnsqb-tray`'s "Зупинити
-    /// фільтрацію" menu item, behind a confirm dialog naming that
-    /// consequence — never call this without an equivalent, explicit
-    /// user confirmation.
+    /// returns `Ok`, `dnsqb-service` is draining and will exit, and nothing
+    /// restarts it unless the caller arranges it. Callers: `dnsqb-watcher`
+    /// on `quit.flag` (the user quit) and `dnsqb-tray` after a certificate
+    /// reissue, which restarts it through `retry.flag` (T-325) — both behind
+    /// a user's confirmed action; never call this without one.
     ///
     /// # Errors
     ///

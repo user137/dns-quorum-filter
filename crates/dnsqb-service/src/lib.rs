@@ -223,7 +223,7 @@ pub use baseline_selector::BASELINE_CHAIN;
 pub use bootstrap::{ResolverMode, PINNED_BASELINE};
 pub use cache::{Cache, CacheConfig};
 pub use cert::generate_self_signed_cert;
-pub use cert_rotation::rotate_certificate;
+pub use cert_rotation::{rotate_certificate, RotationError};
 pub use cli_help::{print_help_if_requested, Binary as CliHelpBinary};
 pub use config::{
     AdminConfig, DomainSharingConsent, LanConfig, LimitsConfig, LocalForwarderConfig,

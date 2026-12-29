@@ -496,6 +496,22 @@ pub fn compose_tooltip(status: TrayStatus, cert_trusted: bool, locale: &str) -> 
     fit_tooltip(&head, &segments)
 }
 
+/// T-325: the menu's status line — the tooltip without the product name the
+/// menu already belongs to.
+#[must_use]
+pub fn status_line(status: TrayStatus, cert_trusted: bool, locale: &str) -> String {
+    let full = compose_tooltip(status, cert_trusted, locale);
+    without_product_name(&full).to_owned()
+}
+
+const PRODUCT_NAME: &str = "DNS Quorum Filter";
+
+fn without_product_name(text: &str) -> &str {
+    text.strip_prefix(PRODUCT_NAME).map_or(text, |rest| {
+        rest.trim_start_matches(|c: char| c == ':' || c == '\u{ff1a}' || c.is_whitespace())
+    })
+}
+
 /// Longest tooltip the shell can show: `NOTIFYICONDATAW.szTip` holds 128
 /// UTF-16 units including the NUL, and `tray-icon` copies up to 128 units
 /// without adding one, so one unit stays free for it (T-253).
@@ -541,6 +557,25 @@ mod tests {
     };
     use crate::i18n::I18N_DICTS;
     use dnsqb_service::{StartupFailure, STARTUP_ERROR_FILE_NAME};
+
+    #[test]
+    fn the_status_line_drops_the_product_name_in_every_locale() {
+        for (locale, _) in I18N_DICTS {
+            for status in [
+                TrayStatus::Unreachable,
+                TrayStatus::Paused,
+                TrayStatus::ServiceGaveUp,
+                TrayStatus::ServiceStartupFailed(StartupFailure::ConfigInvalid),
+            ] {
+                let line = super::status_line(status, true, locale);
+                assert!(!line.is_empty(), "{locale} {status:?}");
+                assert!(
+                    !line.contains(super::PRODUCT_NAME),
+                    "{locale} {status:?}: {line}"
+                );
+            }
+        }
+    }
 
     const EVERY_FAILURE: [StartupFailure; 7] = [
         StartupFailure::PortInUse { port: 65535 },
@@ -1686,7 +1721,7 @@ pub fn spawn(app_data_dir: PathBuf, port: u16, trust: TrustState) -> StatusHandl
                     // that case would pin this thread to a dead cert
                     // forever - every later poll fails, the tooltip
                     // reads "Unreachable" permanently, while
-                    // `spawn_admin_action`'s own per-click fresh clients
+                    // the per-click fresh clients (`admin_call`)
                     // in `main.rs` keep working fine. Dropping the
                     // client here means the next tick re-reads
                     // `cert.pem` and rebuilds - a real cost only while
@@ -1813,8 +1848,8 @@ fn record_trust(trusted: &AtomicBool, confirmed: &AtomicBool, now_trusted: bool)
 /// slow, self-scheduling check through a 2 s loop that already
 /// early-`continue`s on `stop.flag` / `watchdog_override` is tangled and risks
 /// skipping the seed when the app starts paused. This matches what the crate
-/// already does twice for synchronous work (`spawn_trust_store_action`,
-/// `spawn_admin_action`). The thread is never joined — like [`spawn`], process
+/// already does for synchronous work (`spawn_trust_store_action`,
+/// `admin_call`). The thread is never joined — like [`spawn`], process
 /// exit (the `tao` loop never returns) reclaims it.
 #[must_use]
 pub fn spawn_trust_watch(cert_path: PathBuf) -> TrustState {
