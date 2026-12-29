@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: başlatılıyor…",
   "alert.title": "Koruma kapalı",
   "alert.stopped": "DNS Quorum Filter filtrelemeyi durdurdu ve kendi kendine yeniden başlayamadı. Yeniden çalışana kadar, güvenli DNS'i otomatik modda olan bir tarayıcı sessizce sistem DNS'ini kullanır (siteler açılır ama filtrelenmez), bu uygulamanın adresine sıkı biçimde ayarlanmış bir tarayıcı ise siteleri açamaz.",
-  "alert.certUntrusted": "Yerel DNS Quorum Filter sertifikası artık güvenilir değil — Windows'un güvenilir sertifikalarından kaldırıldı. Yeniden yüklenene kadar tarayıcılar filtreyi kullanamaz: güvenli DNS'i otomatik modda olan bir tarayıcı sessizce sistem DNS'ini kullanır, bu uygulamaya sıkı biçimde ayarlanmış bir tarayıcı ise siteleri açamaz. Düzeltmek için: görev çubuğundaki simgenin menüsü → «Sertifikayı yükle».",
+  "alert.certUntrusted": "Yerel DNS Quorum Filter sertifikası artık Windows tarafından güvenilir kabul edilmiyor. Yeniden yüklenene kadar tarayıcılar filtreyi kullanamaz: güvenli DNS'i otomatik modda olan bir tarayıcı sessizce sistem DNS'ini kullanır, bu uygulamaya sıkı biçimde ayarlanmış bir tarayıcı ise siteleri açamaz. Düzeltmek için: görev çubuğundaki simgenin menüsü → «Sertifikayı yükle».",
   "tooltip.restarting": "DNS Quorum Filter: hizmet yeniden başlatılıyor…",
   "tooltip.gaveUp": "Hizmet durdu. Menü → «Yeniden dene»",
   "tooltip.paused": "DNS Quorum Filter: filtreleme duraklatıldı — menüden açın",

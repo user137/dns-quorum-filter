@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: uruchamianie…",
   "alert.title": "Ochrona jest wyłączona",
   "alert.stopped": "DNS Quorum Filter przestał filtrować i nie zdołał sam uruchomić się ponownie. Dopóki znów nie zadziała, przeglądarka z bezpiecznym DNS w trybie automatycznym po cichu korzysta z systemowego DNS (strony się otwierają, ale bez filtrowania), a przeglądarka ustawiona na sztywno na adres tej aplikacji przestaje otwierać strony.",
-  "alert.certUntrusted": "Lokalny certyfikat DNS Quorum Filter nie jest już zaufany — został usunięty z zaufanych certyfikatów systemu Windows. Dopóki nie zostanie ponownie zainstalowany, przeglądarki nie mogą korzystać z filtra: przeglądarka z bezpiecznym DNS w trybie automatycznym po cichu korzysta z systemowego DNS, a przeglądarka ustawiona na sztywno na tę aplikację przestaje otwierać strony. Jak to naprawić: menu ikony na pasku zadań → „Zainstaluj certyfikat”.",
+  "alert.certUntrusted": "Lokalny certyfikat DNS Quorum Filter nie jest już zaufany w systemie Windows. Dopóki nie zostanie ponownie zainstalowany, przeglądarki nie mogą korzystać z filtra: przeglądarka z bezpiecznym DNS w trybie automatycznym po cichu korzysta z systemowego DNS, a przeglądarka ustawiona na sztywno na tę aplikację przestaje otwierać strony. Jak to naprawić: menu ikony na pasku zadań → „Zainstaluj certyfikat”.",
   "tooltip.restarting": "DNS Quorum Filter: usługa jest uruchamiana ponownie…",
   "tooltip.gaveUp": "Usługa zatrzymana. Menu → „Spróbuj ponownie”",
   "tooltip.paused": "DNS Quorum Filter: filtrowanie jest wstrzymane — włącz je w menu",

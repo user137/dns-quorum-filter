@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: zaganjanje…",
   "alert.title": "Zaščita je izklopljena",
   "alert.stopped": "DNS Quorum Filter je prenehal filtrirati in se ni mogel sam znova zagnati. Dokler znova ne bo deloval, brskalnik z varnim DNS v samodejnem načinu tiho uporablja sistemski DNS (spletna mesta se odpirajo, a brez filtriranja), brskalnik, strogo nastavljen na naslov te aplikacije, pa neha odpirati spletna mesta.",
-  "alert.certUntrusted": "Lokalno potrdilo DNS Quorum Filter ni več zaupanja vredno — odstranjeno je bilo iz zaupanja vrednih potrdil sistema Windows. Dokler ga znova ne namestite, brskalniki ne morejo uporabljati filtra: brskalnik z varnim DNS v samodejnem načinu tiho uporablja sistemski DNS, brskalnik, strogo nastavljen na to aplikacijo, pa neha odpirati spletna mesta. Kako popraviti: meni ikone v opravilni vrstici → »Namesti potrdilo«.",
+  "alert.certUntrusted": "Sistem Windows lokalnemu potrdilu DNS Quorum Filter ne zaupa več. Dokler ga znova ne namestite, brskalniki ne morejo uporabljati filtra: brskalnik z varnim DNS v samodejnem načinu tiho uporablja sistemski DNS, brskalnik, strogo nastavljen na to aplikacijo, pa neha odpirati spletna mesta. Kako popraviti: meni ikone v opravilni vrstici → »Namesti potrdilo«.",
   "tooltip.restarting": "DNS Quorum Filter: storitev se ponovno zaganja…",
   "tooltip.gaveUp": "Storitev se je ustavila. Meni → »Poskusi znova«",
   "tooltip.paused": "DNS Quorum Filter: filtriranje je začasno ustavljeno — vklopite ga v meniju",

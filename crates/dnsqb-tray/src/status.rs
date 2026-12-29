@@ -1622,6 +1622,8 @@ pub fn spawn(app_data_dir: PathBuf, port: u16, trust: TrustState) -> StatusHandl
             .build()
         else {
             tracing::error!("tray status thread failed to start its own tokio runtime");
+            // Not "starting" forever: nothing will ever be polled.
+            publish(&current, TrayStatus::Unreachable);
             return;
         };
         runtime.block_on(async move {
@@ -1777,6 +1779,16 @@ impl TrustState {
         self.confirmed.load(Ordering::Relaxed)
     }
 
+    /// T-322: one consistent reading — `None` until `certutil` has answered,
+    /// never the optimistic seed mistaken for an answer (two separate loads
+    /// could pair the seed with a confirmation that just landed).
+    #[must_use]
+    pub fn reading(&self) -> Option<bool> {
+        self.confirmed
+            .load(Ordering::Acquire)
+            .then(|| self.trusted.load(Ordering::Relaxed))
+    }
+
     /// A cert menu action just ran — re-poll `certutil` promptly instead of
     /// waiting out the current back-off sleep.
     pub fn request_recheck(&self) {
@@ -1789,7 +1801,9 @@ impl TrustState {
 /// confirmation (the onboarding offer keys on it) — ARCH-19 b.
 fn record_trust(trusted: &AtomicBool, confirmed: &AtomicBool, now_trusted: bool) -> bool {
     let flipped = trusted.swap(now_trusted, Ordering::Relaxed) != now_trusted;
-    let first_confirmation = !confirmed.swap(true, Ordering::Relaxed);
+    // Release pairs with `TrustState::reading`: a reader that sees the
+    // confirmation also sees the answer it confirms.
+    let first_confirmation = !confirmed.swap(true, Ordering::Release);
     flipped || first_confirmation
 }
 

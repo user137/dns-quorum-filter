@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: startar…",
   "alert.title": "Skyddet är av",
   "alert.stopped": "DNS Quorum Filter har slutat filtrera och kunde inte starta om av sig själv. Tills det körs igen använder en webbläsare med säker DNS i automatiskt läge tyst systemets DNS (webbplatser öppnas, men ofiltrerat), och en webbläsare som är låst till den här appens adress slutar öppna webbplatser.",
-  "alert.certUntrusted": "Det lokala DNS Quorum Filter-certifikatet är inte längre betrott — det har tagits bort från Windows betrodda certifikat. Tills det installeras på nytt kan webbläsare inte använda filtret: en webbläsare med säker DNS i automatiskt läge använder tyst systemets DNS, och en webbläsare som är låst till den här appen slutar öppna webbplatser. Så åtgärdar du det: ikonens meny i aktivitetsfältet → ”Installera certifikat”.",
+  "alert.certUntrusted": "Det lokala DNS Quorum Filter-certifikatet är inte längre betrott av Windows. Tills det installeras på nytt kan webbläsare inte använda filtret: en webbläsare med säker DNS i automatiskt läge använder tyst systemets DNS, och en webbläsare som är låst till den här appen slutar öppna webbplatser. Så åtgärdar du det: ikonens meny i aktivitetsfältet → ”Installera certifikat”.",
   "tooltip.restarting": "DNS Quorum Filter: tjänsten startar om…",
   "tooltip.gaveUp": "Tjänsten har stoppats. Meny → ”Försök igen”",
   "tooltip.paused": "DNS Quorum Filter: filtrering är pausad — slå på den via menyn",

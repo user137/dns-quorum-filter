@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: tiek palaists…",
   "alert.title": "Aizsardzība ir izslēgta",
   "alert.stopped": "DNS Quorum Filter pārtrauca filtrēšanu un nespēja pats restartēties. Kamēr tas atkal nedarbosies, pārlūks ar drošo DNS automātiskajā režīmā klusi izmanto sistēmas DNS (vietnes atveras, bet nefiltrētas), bet pārlūks, kas stingri iestatīts uz šīs lietotnes adresi, pārstāj atvērt vietnes.",
-  "alert.certUntrusted": "Lokālais DNS Quorum Filter sertifikāts vairs nav uzticams — tas tika noņemts no Windows uzticamajiem sertifikātiem. Kamēr tas netiks instalēts atkārtoti, pārlūkprogrammas nevarēs izmantot filtru: pārlūks ar drošo DNS automātiskajā režīmā klusi izmanto sistēmas DNS, bet pārlūks, kas stingri iestatīts uz šo lietotni, pārstāj atvērt vietnes. Kā novērst: ikonas izvēlne uzdevumjoslā → „Instalēt sertifikātu“.",
+  "alert.certUntrusted": "Windows vairs neuzskata lokālo DNS Quorum Filter sertifikātu par uzticamu. Kamēr tas netiks instalēts atkārtoti, pārlūkprogrammas nevarēs izmantot filtru: pārlūks ar drošo DNS automātiskajā režīmā klusi izmanto sistēmas DNS, bet pārlūks, kas stingri iestatīts uz šo lietotni, pārstāj atvērt vietnes. Kā novērst: ikonas izvēlne uzdevumjoslā → „Instalēt sertifikātu“.",
   "tooltip.restarting": "DNS Quorum Filter: pakalpojums tiek restartēts…",
   "tooltip.gaveUp": "Pakalpojums apturēts. Izvēlne → „Mēģināt vēlreiz“",
   "tooltip.paused": "DNS Quorum Filter: filtrēšana ir pauzēta — ieslēdziet to izvēlnē",

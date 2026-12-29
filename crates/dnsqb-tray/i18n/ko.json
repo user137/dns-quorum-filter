@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: 시작하는 중…",
   "alert.title": "보호 꺼짐",
   "alert.stopped": "DNS Quorum Filter가 필터링을 중지했으며 스스로 다시 시작하지 못했습니다. 다시 실행될 때까지 보안 DNS가 자동 모드인 브라우저는 알림 없이 시스템 DNS를 사용하고(사이트는 열리지만 필터링되지 않음), 이 앱의 주소로 엄격하게 설정된 브라우저는 사이트를 열 수 없게 됩니다.",
-  "alert.certUntrusted": "로컬 DNS Quorum Filter 인증서를 더 이상 신뢰할 수 없습니다 — Windows의 신뢰할 수 있는 인증서에서 제거되었습니다. 다시 설치할 때까지 브라우저는 필터를 사용할 수 없습니다: 보안 DNS가 자동 모드인 브라우저는 알림 없이 시스템 DNS를 사용하고, 이 앱으로 엄격하게 설정된 브라우저는 사이트를 열 수 없게 됩니다. 해결 방법: 작업 표시줄의 아이콘 메뉴 → «인증서 설치».",
+  "alert.certUntrusted": "로컬 DNS Quorum Filter 인증서를 Windows에서 더 이상 신뢰하지 않습니다. 다시 설치할 때까지 브라우저는 필터를 사용할 수 없습니다: 보안 DNS가 자동 모드인 브라우저는 알림 없이 시스템 DNS를 사용하고, 이 앱으로 엄격하게 설정된 브라우저는 사이트를 열 수 없게 됩니다. 해결 방법: 작업 표시줄의 아이콘 메뉴 → «인증서 설치».",
   "tooltip.restarting": "DNS Quorum Filter: 서비스를 다시 시작하는 중…",
   "tooltip.gaveUp": "서비스가 중지됨. 메뉴 → «다시 시도»",
   "tooltip.paused": "DNS Quorum Filter: 필터링이 일시 중지되었습니다 — 메뉴에서 켜세요",

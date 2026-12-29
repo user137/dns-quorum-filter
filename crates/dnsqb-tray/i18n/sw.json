@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: inaanzishwa…",
   "alert.title": "Ulinzi umezimwa",
   "alert.stopped": "DNS Quorum Filter imeacha kuchuja na haikuweza kujianzisha upya yenyewe. Hadi itakapofanya kazi tena, kivinjari chenye DNS salama katika hali ya kiotomatiki kinatumia kimyakimya DNS ya mfumo (tovuti zinafunguka, lakini bila kuchujwa), na kivinjari kilichowekwa kwa uthabiti kwenye anwani ya programu hii kinaacha kufungua tovuti.",
-  "alert.certUntrusted": "Cheti cha ndani cha DNS Quorum Filter hakiaminiki tena — kimeondolewa kwenye vyeti vinavyoaminika vya Windows. Hadi kisakinishwe tena, vivinjari haviwezi kutumia kichujio: kivinjari chenye DNS salama katika hali ya kiotomatiki kinatumia kimyakimya DNS ya mfumo, na kivinjari kilichowekwa kwa uthabiti kwenye programu hii kinaacha kufungua tovuti. Jinsi ya kurekebisha: menyu ya aikoni kwenye upau wa kazi → «Sakinisha cheti».",
+  "alert.certUntrusted": "Cheti cha ndani cha DNS Quorum Filter hakiaminiwi tena na Windows. Hadi kisakinishwe tena, vivinjari haviwezi kutumia kichujio: kivinjari chenye DNS salama katika hali ya kiotomatiki kinatumia kimyakimya DNS ya mfumo, na kivinjari kilichowekwa kwa uthabiti kwenye programu hii kinaacha kufungua tovuti. Jinsi ya kurekebisha: menyu ya aikoni kwenye upau wa kazi → «Sakinisha cheti».",
   "tooltip.restarting": "DNS Quorum Filter: huduma inaanzishwa upya…",
   "tooltip.gaveUp": "Huduma imesimama. Menyu → «Jaribu tena»",
   "tooltip.paused": "DNS Quorum Filter: uchujaji umesimamishwa — washa kupitia menyu",

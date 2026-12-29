@@ -452,8 +452,7 @@ fn refresh_tray(
     let trusted = trust.is_trusted();
     let removing = REMOVAL_IN_PROGRESS.load(Ordering::SeqCst)
         || REMOVE_ALL_PROMPT_ACTIVE.load(Ordering::SeqCst);
-    let trust_reading = trust.is_confirmed().then_some(trusted);
-    if let Some(alert) = state.alert.observe(observed, trust_reading, removing) {
+    if let Some(alert) = state.alert.observe(observed, trust.reading(), removing) {
         show_protection_alert(alert, observed, trusted, locale);
     }
     if Some(observed) != state.status || trusted != state.trusted {
@@ -474,8 +473,8 @@ fn refresh_tray(
     }
 }
 
-/// Builds the tray icon (all four colour variants + the initial red/
-/// unreachable frame) and its menu — extracted only to keep `main` under
+/// Builds the tray icon (all four colour variants + the initial grey
+/// "starting" frame) and its menu — extracted only to keep `main` under
 /// clippy's line-count lint (same "cohesive extracted helper" discipline as
 /// [`bootstrap`]), not a behaviour change. Exits the process on any
 /// unrecoverable failure, exactly as this code did inline.
@@ -923,13 +922,6 @@ fn settings_url(port: u16, code: &str) -> String {
     format!("https://127.0.0.1:{port}/admin/ui#login={code}")
 }
 
-/// Every native dialog's title, so a user with several DNS-QF popups open
-/// (or a screenshot shared for support) can always see which app and which
-/// build it came from at a glance (user request, 2026-09-22 v0.5.0 smoke
-/// test) - one shared function so the format can't drift between call
-/// sites the way the ten literal titles it replaced already had (`"dns-
-/// quorum-filter"` lowercase-hyphenated on the About dialog vs `"DNS Quorum
-/// Filter"` everywhere else).
 /// T-322: the one-off "protection is off" dialog. Its own thread — the event
 /// loop must keep running to show it (`top_dialog`) and to keep the icon live.
 fn show_protection_alert(
@@ -959,6 +951,13 @@ fn show_protection_alert(
     });
 }
 
+/// Every native dialog's title, so a user with several DNS-QF popups open
+/// (or a screenshot shared for support) can always see which app and which
+/// build it came from at a glance (user request, 2026-09-22 v0.5.0 smoke
+/// test) - one shared function so the format can't drift between call
+/// sites the way the ten literal titles it replaced already had (`"dns-
+/// quorum-filter"` lowercase-hyphenated on the About dialog vs `"DNS Quorum
+/// Filter"` everywhere else).
 fn dialog_title(action: &str) -> String {
     format!("DNS Quorum Filter {} — {action}", env!("CARGO_PKG_VERSION"))
 }

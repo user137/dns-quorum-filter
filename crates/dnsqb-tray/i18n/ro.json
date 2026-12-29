@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: se pornește…",
   "alert.title": "Protecția este oprită",
   "alert.stopped": "DNS Quorum Filter a încetat să filtreze și nu a putut reporni singur. Până când funcționează din nou, un browser cu DNS securizat în mod automat folosește discret DNS-ul sistemului (site-urile se deschid, dar nefiltrat), iar un browser setat strict pe adresa acestei aplicații nu mai deschide site-uri.",
-  "alert.certUntrusted": "Certificatul local DNS Quorum Filter nu mai este de încredere — a fost eliminat din certificatele de încredere ale Windows. Până când este reinstalat, browserele nu pot folosi filtrul: un browser cu DNS securizat în mod automat folosește discret DNS-ul sistemului, iar un browser setat strict pe această aplicație nu mai deschide site-uri. Cum se remediază: meniul pictogramei din bara de activități → «Instalează certificatul».",
+  "alert.certUntrusted": "Certificatul local DNS Quorum Filter nu mai este de încredere pentru Windows. Până când este reinstalat, browserele nu pot folosi filtrul: un browser cu DNS securizat în mod automat folosește discret DNS-ul sistemului, iar un browser setat strict pe această aplicație nu mai deschide site-uri. Cum se remediază: meniul pictogramei din bara de activități → «Instalează certificatul».",
   "tooltip.restarting": "DNS Quorum Filter: serviciul se repornește…",
   "tooltip.gaveUp": "Serviciul s-a oprit. Meniu → «Încearcă din nou»",
   "tooltip.paused": "DNS Quorum Filter: filtrarea este în pauză — activați-o din meniu",

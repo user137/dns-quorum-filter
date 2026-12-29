@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: käivitub…",
   "alert.title": "Kaitse on väljas",
   "alert.stopped": "DNS Quorum Filter lõpetas filtreerimise ega suutnud end ise taaskäivitada. Kuni see uuesti tööle hakkab, kasutab automaatrežiimis turvalise DNS-iga brauser vaikselt süsteemi DNS-i (saidid avanevad, kuid filtreerimata) ning selle rakenduse aadressile rangelt seadistatud brauser lõpetab saitide avamise.",
-  "alert.certUntrusted": "Kohalik DNS Quorum Filteri sertifikaat pole enam usaldusväärne — see eemaldati Windowsi usaldusväärsete sertifikaatide hulgast. Kuni see uuesti installitakse, ei saa brauserid filtrit kasutada: automaatrežiimis turvalise DNS-iga brauser kasutab vaikselt süsteemi DNS-i ning sellele rakendusele rangelt seadistatud brauser lõpetab saitide avamise. Parandamiseks: ikooni menüü tegumiribal → „Installi sertifikaat“.",
+  "alert.certUntrusted": "Windows ei usalda enam kohalikku DNS Quorum Filteri sertifikaati. Kuni see uuesti installitakse, ei saa brauserid filtrit kasutada: automaatrežiimis turvalise DNS-iga brauser kasutab vaikselt süsteemi DNS-i ning sellele rakendusele rangelt seadistatud brauser lõpetab saitide avamise. Parandamiseks: ikooni menüü tegumiribal → „Installi sertifikaat“.",
   "tooltip.restarting": "DNS Quorum Filter: teenus taaskäivitub…",
   "tooltip.gaveUp": "Teenus peatus. Menüü → „Proovi uuesti“",
   "tooltip.paused": "DNS Quorum Filter: filtreerimine on peatatud — lülitage see menüüst sisse",

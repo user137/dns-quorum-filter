@@ -19,6 +19,12 @@ pub enum ProtectionAlert {
 /// untrusted reading is taken as theirs.
 const USER_CERT_CHANGE_WINDOW: Duration = Duration::from_secs(600);
 
+/// A stopped reading must last this long before it alerts: a click on the
+/// Start tile while the service is given up asks the watcher to retry, and
+/// the watcher acts only on its next 5 s tick — until then the tray still
+/// reads the old "gave up" state.
+const STOPPED_DWELL: Duration = Duration::from_secs(12);
+
 static USER_CERT_CHANGE_AT: parking_lot::Mutex<Option<Instant>> = parking_lot::Mutex::new(None);
 
 /// Called when a tray certificate action starts.
@@ -33,6 +39,7 @@ fn user_cert_change_at() -> Option<Instant> {
 /// The event loop's memory of what it already alerted about.
 #[derive(Debug, Default)]
 pub struct AlertLatch {
+    stopped_since: Option<Instant>,
     stopped_shown: bool,
     seen_trusted: bool,
     cert_episode_done: bool,
@@ -68,7 +75,13 @@ impl AlertLatch {
             status,
             TrayStatus::ServiceGaveUp | TrayStatus::ServiceStartupFailed(_)
         );
-        if !stopped {
+        // `Unreachable` neither ends nor starts an episode: a stale watchdog
+        // file (after sleep, a starved watcher) shows a given-up service as
+        // merely unreachable for a poll or two.
+        if stopped {
+            self.stopped_since.get_or_insert(now);
+        } else if status != TrayStatus::Unreachable {
+            self.stopped_since = None;
             self.stopped_shown = false;
         }
         match trust {
@@ -88,7 +101,10 @@ impl AlertLatch {
             }
             Some(false) | None => {}
         }
-        if stopped && !self.stopped_shown && !removing {
+        let dwelt = self
+            .stopped_since
+            .is_some_and(|since| now.saturating_duration_since(since) >= STOPPED_DWELL);
+        if stopped && dwelt && !self.stopped_shown && !removing {
             self.stopped_shown = true;
             return Some(ProtectionAlert::ServiceStopped);
         }
@@ -109,38 +125,99 @@ mod tests {
         latch.observe_at(status, trust, false, Instant::now(), None)
     }
 
+    /// Stopped for longer than the dwell: the first tick starts the clock,
+    /// the second is past it.
+    fn stopped_for_long(
+        latch: &mut AlertLatch,
+        status: TrayStatus,
+        start: Instant,
+    ) -> Option<ProtectionAlert> {
+        assert_eq!(
+            latch.observe_at(status, Some(true), false, start, None),
+            None
+        );
+        latch.observe_at(status, Some(true), false, start + STOPPED_DWELL, None)
+    }
+
     #[test]
     fn a_stopped_service_alerts_once_per_episode() {
         let mut latch = AlertLatch::default();
+        let t0 = Instant::now();
         assert_eq!(tick(&mut latch, TrayStatus::Unreachable, Some(true)), None);
         assert_eq!(
-            tick(&mut latch, TrayStatus::ServiceGaveUp, Some(true)),
+            stopped_for_long(&mut latch, TrayStatus::ServiceGaveUp, t0),
             Some(ProtectionAlert::ServiceStopped)
         );
+        let t1 = t0 + STOPPED_DWELL * 2;
         assert_eq!(
-            tick(&mut latch, TrayStatus::ServiceGaveUp, Some(true)),
+            latch.observe_at(TrayStatus::ServiceGaveUp, Some(true), false, t1, None),
             None
         );
         assert_eq!(
-            tick(&mut latch, TrayStatus::ServiceRestarting, Some(true)),
+            latch.observe_at(TrayStatus::ServiceRestarting, Some(true), false, t1, None),
             None
         );
+        let failed = TrayStatus::ServiceStartupFailed(StartupFailure::ConfigInvalid);
         assert_eq!(
-            tick(
-                &mut latch,
-                TrayStatus::ServiceStartupFailed(StartupFailure::ConfigInvalid),
-                Some(true)
-            ),
+            stopped_for_long(&mut latch, failed, t1),
             Some(ProtectionAlert::ServiceStopped)
         );
     }
 
     #[test]
-    fn a_tray_started_after_the_service_gave_up_still_alerts() {
+    fn a_tray_started_after_the_service_gave_up_alerts_once_the_dwell_passes() {
         let mut latch = AlertLatch::default();
         assert_eq!(
-            tick(&mut latch, TrayStatus::ServiceGaveUp, None),
+            stopped_for_long(&mut latch, TrayStatus::ServiceGaveUp, Instant::now()),
             Some(ProtectionAlert::ServiceStopped)
+        );
+    }
+
+    // Review: the Start-tile retry — the tray starts, still reads "gave up",
+    // and the watcher's retry begins within one 5 s tick.
+    #[test]
+    fn a_retry_that_starts_within_the_dwell_never_alerts() {
+        let mut latch = AlertLatch::default();
+        let t0 = Instant::now();
+        let soon = t0 + Duration::from_secs(5);
+        let later = t0 + STOPPED_DWELL * 2;
+        assert_eq!(
+            latch.observe_at(TrayStatus::ServiceGaveUp, None, false, t0, None),
+            None
+        );
+        assert_eq!(
+            latch.observe_at(TrayStatus::ServiceGaveUp, None, false, soon, None),
+            None
+        );
+        assert_eq!(
+            latch.observe_at(TrayStatus::ServiceRestarting, None, false, soon, None),
+            None
+        );
+        assert_eq!(
+            latch.observe_at(TrayStatus::Paused, None, false, later, None),
+            None
+        );
+    }
+
+    // Review: a stale watchdog file reads as `Unreachable` between two
+    // "gave up" readings; that is the same episode.
+    #[test]
+    fn unreachable_between_gave_up_readings_does_not_alert_again() {
+        let mut latch = AlertLatch::default();
+        let t0 = Instant::now();
+        assert_eq!(
+            stopped_for_long(&mut latch, TrayStatus::ServiceGaveUp, t0),
+            Some(ProtectionAlert::ServiceStopped)
+        );
+        let t1 = t0 + STOPPED_DWELL * 2;
+        assert_eq!(
+            latch.observe_at(TrayStatus::Unreachable, Some(true), false, t1, None),
+            None
+        );
+        let t2 = t1 + STOPPED_DWELL;
+        assert_eq!(
+            latch.observe_at(TrayStatus::ServiceGaveUp, Some(true), false, t2, None),
+            None
         );
     }
 
@@ -217,18 +294,15 @@ mod tests {
     #[test]
     fn nothing_alerts_while_everything_is_being_removed() {
         let mut latch = AlertLatch::default();
+        let t0 = Instant::now();
+        let gave_up = TrayStatus::ServiceGaveUp;
         assert_eq!(
-            latch.observe_at(TrayStatus::Paused, Some(true), true, Instant::now(), None),
+            latch.observe_at(TrayStatus::Paused, Some(true), true, t0, None),
             None
         );
+        assert_eq!(latch.observe_at(gave_up, Some(false), true, t0, None), None);
         assert_eq!(
-            latch.observe_at(
-                TrayStatus::ServiceGaveUp,
-                Some(false),
-                true,
-                Instant::now(),
-                None
-            ),
+            latch.observe_at(gave_up, Some(false), true, t0 + STOPPED_DWELL, None),
             None
         );
     }

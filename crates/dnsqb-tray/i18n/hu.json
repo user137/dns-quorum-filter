@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: indítás…",
   "alert.title": "A védelem ki van kapcsolva",
   "alert.stopped": "A DNS Quorum Filter leállította a szűrést, és nem tudott magától újraindulni. Amíg újra el nem indul, az automatikus módú biztonságos DNS-sel futó böngésző csendben a rendszer DNS-ét használja (a webhelyek megnyílnak, de szűretlenül), az ennek az alkalmazásnak a címére szigorúan beállított böngésző pedig nem nyit meg több webhelyet.",
-  "alert.certUntrusted": "A helyi DNS Quorum Filter-tanúsítvány már nem megbízható — eltávolították a Windows megbízható tanúsítványai közül. Amíg újra nem telepítik, a böngészők nem tudják használni a szűrőt: az automatikus módú biztonságos DNS-sel futó böngésző csendben a rendszer DNS-ét használja, az erre az alkalmazásra szigorúan beállított böngésző pedig nem nyit meg több webhelyet. Javítás: az ikon menüje a tálcán → „Tanúsítvány telepítése“.",
+  "alert.certUntrusted": "A helyi DNS Quorum Filter-tanúsítványt a Windows már nem tekinti megbízhatónak. Amíg újra nem telepítik, a böngészők nem tudják használni a szűrőt: az automatikus módú biztonságos DNS-sel futó böngésző csendben a rendszer DNS-ét használja, az erre az alkalmazásra szigorúan beállított böngésző pedig nem nyit meg több webhelyet. Javítás: az ikon menüje a tálcán → „Tanúsítvány telepítése“.",
   "tooltip.restarting": "DNS Quorum Filter: a szolgáltatás újraindul…",
   "tooltip.gaveUp": "A szolgáltatás leállt. Menü → „Újrapróbálás“",
   "tooltip.paused": "DNS Quorum Filter: a szűrés szüneteltetve van — kapcsolja be a menüből",

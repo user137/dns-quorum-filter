@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: memulai…",
   "alert.title": "Perlindungan nonaktif",
   "alert.stopped": "DNS Quorum Filter berhenti memfilter dan tidak dapat memulai ulang sendiri. Hingga berjalan kembali, browser dengan DNS aman dalam mode otomatis diam-diam memakai DNS sistem (situs tetap terbuka, tetapi tanpa filter), sedangkan browser yang diatur ketat ke alamat aplikasi ini berhenti membuka situs.",
-  "alert.certUntrusted": "Sertifikat DNS Quorum Filter lokal tidak lagi tepercaya — sertifikat ini telah dihapus dari sertifikat tepercaya Windows. Hingga dipasang kembali, browser tidak dapat menggunakan filter: browser dengan DNS aman dalam mode otomatis diam-diam memakai DNS sistem, sedangkan browser yang diatur ketat ke aplikasi ini berhenti membuka situs. Cara memperbaikinya: menu ikon di bilah tugas → «Instal sertifikat».",
+  "alert.certUntrusted": "Sertifikat DNS Quorum Filter lokal tidak lagi dipercaya oleh Windows. Hingga dipasang kembali, browser tidak dapat menggunakan filter: browser dengan DNS aman dalam mode otomatis diam-diam memakai DNS sistem, sedangkan browser yang diatur ketat ke aplikasi ini berhenti membuka situs. Cara memperbaikinya: menu ikon di bilah tugas → «Instal sertifikat».",
   "tooltip.restarting": "DNS Quorum Filter: layanan sedang dimulai ulang…",
   "tooltip.gaveUp": "Layanan berhenti. Menu → «Coba lagi»",
   "tooltip.paused": "DNS Quorum Filter: pemfilteran dijeda — aktifkan dari menu",

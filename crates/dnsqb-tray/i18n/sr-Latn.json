@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: pokretanje…",
   "alert.title": "Zaštita je isključena",
   "alert.stopped": "DNS Quorum Filter je prestao da filtrira i nije uspeo sam da se ponovo pokrene. Dok ponovo ne proradi, pregledač sa bezbednim DNS-om u automatskom režimu tiho koristi sistemski DNS (sajtovi se otvaraju, ali bez filtriranja), a pregledač strogo podešen na adresu ove aplikacije prestaje da otvara sajtove.",
-  "alert.certUntrusted": "Lokalni sertifikat DNS Quorum Filter više nije pouzdan — uklonjen je iz pouzdanih sertifikata sistema Windows. Dok se ponovo ne instalira, pregledači ne mogu da koriste filter: pregledač sa bezbednim DNS-om u automatskom režimu tiho koristi sistemski DNS, a pregledač strogo podešen na ovu aplikaciju prestaje da otvara sajtove. Kako da popravite: meni ikone na traci zadataka → „Instaliraj sertifikat“.",
+  "alert.certUntrusted": "Windows više ne smatra pouzdanim lokalni sertifikat DNS Quorum Filter. Dok se ponovo ne instalira, pregledači ne mogu da koriste filter: pregledač sa bezbednim DNS-om u automatskom režimu tiho koristi sistemski DNS, a pregledač strogo podešen na ovu aplikaciju prestaje da otvara sajtove. Kako da popravite: meni ikone na traci zadataka → „Instaliraj sertifikat“.",
   "tooltip.restarting": "DNS Quorum Filter: usluga se ponovo pokreće…",
   "tooltip.gaveUp": "Usluga je zaustavljena. Meni → „Pokušaj ponovo“",
   "tooltip.paused": "DNS Quorum Filter: filtriranje je pauzirano — uključite ga putem menija",

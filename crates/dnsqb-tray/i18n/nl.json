@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: wordt gestart…",
   "alert.title": "Bescherming staat uit",
   "alert.stopped": "DNS Quorum Filter is gestopt met filteren en kon niet vanzelf opnieuw starten. Totdat het weer draait, gebruikt een browser met beveiligde DNS in automatische modus stilletjes de systeem-DNS (sites openen, maar ongefilterd), en een browser die strikt op het adres van deze app is ingesteld, opent geen sites meer.",
-  "alert.certUntrusted": "Het lokale DNS Quorum Filter-certificaat wordt niet meer vertrouwd — het is verwijderd uit de vertrouwde certificaten van Windows. Totdat het opnieuw wordt geïnstalleerd, kunnen browsers het filter niet gebruiken: een browser met beveiligde DNS in automatische modus gebruikt stilletjes de systeem-DNS, en een browser die strikt op deze app is ingesteld, opent geen sites meer. Oplossen: menu van het pictogram op de taakbalk → „Certificaat installeren“.",
+  "alert.certUntrusted": "Het lokale DNS Quorum Filter-certificaat wordt niet meer vertrouwd door Windows. Totdat het opnieuw wordt geïnstalleerd, kunnen browsers het filter niet gebruiken: een browser met beveiligde DNS in automatische modus gebruikt stilletjes de systeem-DNS, en een browser die strikt op deze app is ingesteld, opent geen sites meer. Oplossen: menu van het pictogram op de taakbalk → „Certificaat installeren“.",
   "tooltip.restarting": "DNS Quorum Filter: service wordt opnieuw gestart…",
   "tooltip.gaveUp": "Dienst gestopt. Menu → „Opnieuw proberen“",
   "tooltip.paused": "DNS Quorum Filter: filtering is onderbroken — schakel het in via het menu",

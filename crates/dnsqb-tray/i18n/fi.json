@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: käynnistyy…",
   "alert.title": "Suojaus on pois päältä",
   "alert.stopped": "DNS Quorum Filter lakkasi suodattamasta eikä pystynyt käynnistymään uudelleen itsestään. Kunnes se toimii taas, selain, jonka suojattu DNS on automaattitilassa, käyttää huomaamatta järjestelmän DNS:ää (sivustot avautuvat, mutta suodattamatta), ja selain, joka on asetettu tiukasti tämän sovelluksen osoitteeseen, lakkaa avaamasta sivustoja.",
-  "alert.certUntrusted": "Paikallinen DNS Quorum Filter -varmenne ei ole enää luotettu — se poistettiin Windowsin luotetuista varmenteista. Kunnes se asennetaan uudelleen, selaimet eivät voi käyttää suodatinta: selain, jonka suojattu DNS on automaattitilassa, käyttää huomaamatta järjestelmän DNS:ää, ja tiukasti tähän sovellukseen asetettu selain lakkaa avaamasta sivustoja. Korjaus: kuvakkeen valikko tehtäväpalkissa → ”Asenna varmenne”.",
+  "alert.certUntrusted": "Windows ei enää luota paikalliseen DNS Quorum Filter -varmenteeseen. Kunnes se asennetaan uudelleen, selaimet eivät voi käyttää suodatinta: selain, jonka suojattu DNS on automaattitilassa, käyttää huomaamatta järjestelmän DNS:ää, ja tiukasti tähän sovellukseen asetettu selain lakkaa avaamasta sivustoja. Korjaus: kuvakkeen valikko tehtäväpalkissa → ”Asenna varmenne”.",
   "tooltip.restarting": "DNS Quorum Filter: palvelu käynnistyy uudelleen…",
   "tooltip.gaveUp": "Palvelu pysähtyi. Valikko → ”Yritä uudelleen”",
   "tooltip.paused": "DNS Quorum Filter: suodatus on keskeytetty — ota käyttöön valikosta",

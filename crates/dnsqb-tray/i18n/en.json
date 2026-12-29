@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: starting…",
   "alert.title": "Protection is off",
   "alert.stopped": "DNS Quorum Filter has stopped filtering and could not restart on its own. Until it runs again, a browser whose secure DNS is set to automatic silently uses the system DNS (sites open, but unfiltered), and a browser set strictly to this app's address stops opening sites.",
-  "alert.certUntrusted": "The local DNS Quorum Filter certificate is no longer trusted — it was removed from Windows' trusted certificates. Until it is installed again, browsers can't use the filter: one set to automatic secure DNS silently uses the system DNS, one set strictly to this app stops opening sites. To fix it: tray icon menu → \"Install certificate\".",
+  "alert.certUntrusted": "The local DNS Quorum Filter certificate is no longer trusted by Windows. Until it is installed again, browsers can't use the filter: one set to automatic secure DNS silently uses the system DNS, one set strictly to this app stops opening sites. To fix it: tray icon menu → \"Install certificate\".",
   "tooltip.restarting": "DNS Quorum Filter: service restarting…",
   "tooltip.gaveUp": "Service stopped. Menu → \"Try again\"",
   "tooltip.paused": "DNS Quorum Filter: filtering paused — turn it back on from the menu",

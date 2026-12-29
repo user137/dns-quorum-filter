@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter：正在启动…",
   "alert.title": "保护已关闭",
   "alert.stopped": "DNS Quorum Filter 已停止过滤，且无法自行重新启动。在它重新运行之前，安全 DNS 设为自动模式的浏览器会悄悄改用系统 DNS（网站可以打开，但不经过滤），而严格设为本应用地址的浏览器将无法打开网站。",
-  "alert.certUntrusted": "本地 DNS Quorum Filter 证书已不再受信任——它已从 Windows 的受信任证书中移除。在重新安装之前，浏览器无法使用过滤器：安全 DNS 设为自动模式的浏览器会悄悄改用系统 DNS，而严格设为本应用的浏览器将无法打开网站。修复方法：任务栏上图标的菜单 → “安装证书”。",
+  "alert.certUntrusted": "本地 DNS Quorum Filter 证书已不再受 Windows 信任。在重新安装之前，浏览器无法使用过滤器：安全 DNS 设为自动模式的浏览器会悄悄改用系统 DNS，而严格设为本应用的浏览器将无法打开网站。修复方法：任务栏上图标的菜单 → “安装证书”。",
   "tooltip.restarting": "DNS Quorum Filter：服务正在重启…",
   "tooltip.gaveUp": "服务已停止。菜单 → “重试”",
   "tooltip.paused": "DNS Quorum Filter：过滤已暂停 — 从菜单中开启",

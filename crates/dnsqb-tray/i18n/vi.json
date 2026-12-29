@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: đang khởi động…",
   "alert.title": "Bảo vệ đã tắt",
   "alert.stopped": "DNS Quorum Filter đã ngừng lọc và không thể tự khởi động lại. Cho đến khi nó chạy lại, trình duyệt có DNS bảo mật ở chế độ tự động sẽ âm thầm dùng DNS của hệ thống (trang web vẫn mở nhưng không được lọc), còn trình duyệt được đặt cố định vào địa chỉ của ứng dụng này sẽ không mở được trang web nữa.",
-  "alert.certUntrusted": "Chứng chỉ DNS Quorum Filter cục bộ không còn được tin cậy — chứng chỉ đã bị xóa khỏi các chứng chỉ đáng tin cậy của Windows. Cho đến khi được cài đặt lại, trình duyệt không thể dùng bộ lọc: trình duyệt có DNS bảo mật ở chế độ tự động sẽ âm thầm dùng DNS của hệ thống, còn trình duyệt được đặt cố định vào ứng dụng này sẽ không mở được trang web nữa. Cách khắc phục: menu của biểu tượng trên thanh tác vụ → «Cài đặt chứng chỉ».",
+  "alert.certUntrusted": "Chứng chỉ DNS Quorum Filter cục bộ không còn được Windows tin cậy. Cho đến khi được cài đặt lại, trình duyệt không thể dùng bộ lọc: trình duyệt có DNS bảo mật ở chế độ tự động sẽ âm thầm dùng DNS của hệ thống, còn trình duyệt được đặt cố định vào ứng dụng này sẽ không mở được trang web nữa. Cách khắc phục: menu của biểu tượng trên thanh tác vụ → «Cài đặt chứng chỉ».",
   "tooltip.restarting": "DNS Quorum Filter: dịch vụ đang khởi động lại…",
   "tooltip.gaveUp": "Dịch vụ đã dừng. Menu → «Thử lại»",
   "tooltip.paused": "DNS Quorum Filter: đã tạm dừng lọc — bật lại từ menu",

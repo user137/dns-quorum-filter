@@ -1,6 +1,6 @@
 SOURCES: SPEC.md §8, §8.1, §3.3, §3.7, §5.3, §7; "Відкриті питання" №10; CLAUDE.md
 (dns-quorum-filter) "Ключові нетривіальні рішення"; TASKS.md T-56, T-91, T-95, T-111, T-127,
-T-128, T-152, T-176, T-188, T-191, T-193, T-196, T-204, T-211, T-243, T-250, T-253, T-254, T-305 (батч 3c); review/arch ARCH-04; SERVICES.md §dnsqb-tray "Іконка", "Онбординг першого запуску",
+T-128, T-152, T-176, T-188, T-191, T-193, T-196, T-204, T-211, T-243, T-250, T-253, T-254, T-305 (батч 3c), T-321, T-322; review/arch ARCH-04; SERVICES.md §dnsqb-tray "Іконка", "Онбординг першого запуску",
 "Меню"; UI-SPEC.md §2.1, §3.1; `diagrams/onboarding.md`, `diagrams/process-lifecycle.md`;
 `crates/dnsqb-service/src/admin.rs` (`compute_hero_state`, `HeroStateView`);
 DECISIONS.md 2026-09-02, 2026-09-03, 2026-09-08, 2026-09-10 (T-191 — колір іконки; T-188 — онбординг +
@@ -191,7 +191,13 @@ T-196 один тайм-аут апстріма застрягав жовтим 
 (окремий тред, `trust_store::is_trusted`; показуваний прапор seed `true`, каденс `next_delay`
 ключиться на підтверджений `Ok(true)` — `Err`/`Ok(false)` беруть драбину `2→5→15→60→300` с);
 `main.rs` — `refresh_tray` (tooltip на зміну `(observed, trusted)`, `set_icon` на зміну кольору,
-комміт `last_colour` лише на `Ok`). 4 гліфи — `assets/gen-icon.py` `make_tray_glyph(size, colour)`.
+комміт `last_colour` лише на `Ok`). 4 гліфи — `assets/gen-icon.py` `make_tray_glyph(size, colour, mark)`.
+
+**T-322:** кожен колір має ще й мітку (✓ green, ! amber, – grey, × red; `TRAY_GLYPH_MARKS`) — стан не лише
+кольором. До першого опитування (`StatusHandle::current() == None`) — сірий гліф і підказка «запуск…», не
+червоний `Unreachable`. Поза драбиною — `protection_alert::AlertLatch`: один діалог на епізод, коли `ServiceGaveUp`/
+`ServiceStartupFailed` тримається ≥ 12 с (`Unreachable` між ними — той самий епізод) або сертифікат перейшов
+із підтвердженого «довірений» у «не довірений» (`TrustState::reading`), крім змін, які почав сам користувач.
 
 ## Закрито — порядок пріоритету при одночасному виконанні кількох умов (DECISIONS.md 2026-09-02)
 

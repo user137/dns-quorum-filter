@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: wird gestartet…",
   "alert.title": "Schutz ist aus",
   "alert.stopped": "DNS Quorum Filter filtert nicht mehr und konnte sich nicht selbst neu starten. Bis es wieder läuft, nutzt ein Browser mit automatischem sicherem DNS stillschweigend das System-DNS (Websites öffnen sich, aber ungefiltert), und ein Browser, der fest auf die Adresse dieser App eingestellt ist, öffnet keine Websites mehr.",
-  "alert.certUntrusted": "Das lokale DNS Quorum Filter-Zertifikat ist nicht mehr vertrauenswürdig — es wurde aus den vertrauenswürdigen Zertifikaten von Windows entfernt. Bis es erneut installiert wird, können Browser den Filter nicht nutzen: Ein Browser mit automatischem sicherem DNS nutzt stillschweigend das System-DNS, ein fest auf diese App eingestellter Browser öffnet keine Websites mehr. So beheben Sie es: Menü des Symbols in der Taskleiste → „Zertifikat installieren“.",
+  "alert.certUntrusted": "Das lokale DNS Quorum Filter-Zertifikat wird von Windows nicht mehr als vertrauenswürdig eingestuft. Bis es erneut installiert wird, können Browser den Filter nicht nutzen: Ein Browser mit automatischem sicherem DNS nutzt stillschweigend das System-DNS, ein fest auf diese App eingestellter Browser öffnet keine Websites mehr. So beheben Sie es: Menü des Symbols in der Taskleiste → „Zertifikat installieren“.",
   "tooltip.restarting": "DNS Quorum Filter: Dienst wird neu gestartet…",
   "tooltip.gaveUp": "Dienst gestoppt. Menü → „Erneut versuchen“",
   "tooltip.paused": "DNS Quorum Filter: Filterung pausiert – über das Menü wieder einschalten",

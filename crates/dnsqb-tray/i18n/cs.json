@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: spouštění…",
   "alert.title": "Ochrana je vypnutá",
   "alert.stopped": "DNS Quorum Filter přestal filtrovat a nedokázal se sám znovu spustit. Dokud znovu nepoběží, prohlížeč se zabezpečeným DNS v automatickém režimu tiše používá systémový DNS (stránky se otevřou, ale bez filtrování) a prohlížeč pevně nastavený na adresu této aplikace přestane stránky otevírat.",
-  "alert.certUntrusted": "Místní certifikát DNS Quorum Filter už není důvěryhodný — byl odebrán z důvěryhodných certifikátů Windows. Dokud ho znovu nenainstalujete, prohlížeče nemohou filtr používat: prohlížeč se zabezpečeným DNS v automatickém režimu tiše používá systémový DNS a prohlížeč pevně nastavený na tuto aplikaci přestane stránky otevírat. Jak to opravit: nabídka ikony na hlavním panelu → „Nainstalovat certifikát“.",
+  "alert.certUntrusted": "Místní certifikát DNS Quorum Filter už Windows nepovažuje za důvěryhodný. Dokud ho znovu nenainstalujete, prohlížeče nemohou filtr používat: prohlížeč se zabezpečeným DNS v automatickém režimu tiše používá systémový DNS a prohlížeč pevně nastavený na tuto aplikaci přestane stránky otevírat. Jak to opravit: nabídka ikony na hlavním panelu → „Nainstalovat certifikát“.",
   "tooltip.restarting": "DNS Quorum Filter: služba se restartuje…",
   "tooltip.gaveUp": "Služba zastavena. Nabídka → „Zkusit znovu“",
   "tooltip.paused": "DNS Quorum Filter: filtrování je pozastaveno — zapněte ho v nabídce",

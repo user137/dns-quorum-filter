@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: paleidžiama…",
   "alert.title": "Apsauga išjungta",
   "alert.stopped": "DNS Quorum Filter nustojo filtruoti ir negalėjo pats pasileisti iš naujo. Kol jis vėl neveiks, naršyklė, kurios saugusis DNS veikia automatiniu režimu, tyliai naudoja sistemos DNS (svetainės atsidaro, bet nefiltruojamos), o naršyklė, griežtai nustatyta į šios programos adresą, nustoja atidaryti svetaines.",
-  "alert.certUntrusted": "Vietinis DNS Quorum Filter sertifikatas nebėra patikimas — jis pašalintas iš Windows patikimų sertifikatų. Kol jis nebus įdiegtas iš naujo, naršyklės negalės naudoti filtro: naršyklė, kurios saugusis DNS veikia automatiniu režimu, tyliai naudoja sistemos DNS, o naršyklė, griežtai nustatyta į šią programą, nustoja atidaryti svetaines. Kaip ištaisyti: piktogramos meniu užduočių juostoje → „Įdiegti sertifikatą“.",
+  "alert.certUntrusted": "Windows nebelaiko vietinio DNS Quorum Filter sertifikato patikimu. Kol jis nebus įdiegtas iš naujo, naršyklės negalės naudoti filtro: naršyklė, kurios saugusis DNS veikia automatiniu režimu, tyliai naudoja sistemos DNS, o naršyklė, griežtai nustatyta į šią programą, nustoja atidaryti svetaines. Kaip ištaisyti: piktogramos meniu užduočių juostoje → „Įdiegti sertifikatą“.",
   "tooltip.restarting": "DNS Quorum Filter: paslauga paleidžiama iš naujo…",
   "tooltip.gaveUp": "Paslauga sustojo. Meniu → „Bandyti dar kartą“",
   "tooltip.paused": "DNS Quorum Filter: filtravimas pristabdytas — įjunkite jį per meniu",

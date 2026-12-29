@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter: avvio in corso…",
   "alert.title": "Protezione disattivata",
   "alert.stopped": "DNS Quorum Filter ha smesso di filtrare e non è riuscito a riavviarsi da solo. Finché non torna a funzionare, un browser con il DNS sicuro in modalità automatica usa silenziosamente il DNS di sistema (i siti si aprono, ma senza filtro), mentre un browser impostato rigidamente sull'indirizzo di questa app smette di aprire i siti.",
-  "alert.certUntrusted": "Il certificato locale di DNS Quorum Filter non è più attendibile — è stato rimosso dai certificati attendibili di Windows. Finché non verrà reinstallato, i browser non potranno usare il filtro: un browser con il DNS sicuro in modalità automatica usa silenziosamente il DNS di sistema, mentre uno impostato rigidamente su questa app smette di aprire i siti. Per risolvere: menu dell'icona sulla barra delle applicazioni → «Installa certificato».",
+  "alert.certUntrusted": "Il certificato locale di DNS Quorum Filter non è più considerato attendibile da Windows. Finché non verrà reinstallato, i browser non potranno usare il filtro: un browser con il DNS sicuro in modalità automatica usa silenziosamente il DNS di sistema, mentre uno impostato rigidamente su questa app smette di aprire i siti. Per risolvere: menu dell'icona sulla barra delle applicazioni → «Installa certificato».",
   "tooltip.restarting": "DNS Quorum Filter: riavvio del servizio in corso…",
   "tooltip.gaveUp": "Servizio arrestato. Menu → «Riprova»",
   "tooltip.paused": "DNS Quorum Filter: filtraggio in pausa — riattivalo dal menu",

@@ -51,7 +51,7 @@
   "tooltip.starting": "DNS Quorum Filter : démarrage…",
   "alert.title": "Protection désactivée",
   "alert.stopped": "DNS Quorum Filter a cessé de filtrer et n'a pas pu redémarrer de lui-même. Tant qu'il ne fonctionne pas à nouveau, un navigateur dont le DNS sécurisé est en mode automatique utilise silencieusement le DNS du système (les sites s'ouvrent, mais sans filtrage), et un navigateur configuré strictement sur l'adresse de cette application n'ouvre plus aucun site.",
-  "alert.certUntrusted": "Le certificat local de DNS Quorum Filter n'est plus approuvé — il a été supprimé des certificats de confiance de Windows. Tant qu'il n'est pas réinstallé, les navigateurs ne peuvent pas utiliser le filtre : un navigateur dont le DNS sécurisé est en mode automatique utilise silencieusement le DNS du système, et un navigateur configuré strictement sur cette application n'ouvre plus aucun site. Pour corriger : menu de l'icône dans la barre des tâches → « Installer le certificat ».",
+  "alert.certUntrusted": "Le certificat local de DNS Quorum Filter n'est plus approuvé par Windows. Tant qu'il n'est pas réinstallé, les navigateurs ne peuvent pas utiliser le filtre : un navigateur dont le DNS sécurisé est en mode automatique utilise silencieusement le DNS du système, et un navigateur configuré strictement sur cette application n'ouvre plus aucun site. Pour corriger : menu de l'icône dans la barre des tâches → « Installer le certificat ».",
   "tooltip.restarting": "DNS Quorum Filter : redémarrage du service…",
   "tooltip.gaveUp": "Service arrêté. Menu → « Réessayer »",
   "tooltip.paused": "DNS Quorum Filter : filtrage en pause — réactivez-le depuis le menu",
