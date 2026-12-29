@@ -10,7 +10,7 @@
 //! personal-zone key ([`crate::key_store::load_or_create_personal_zone_key`]),
 //! not the shared `persistence-key` — see `key_store`'s module doc for why.
 //!
-//! **One task does both jobs, every [`FLUSH_INTERVAL`]:** roll the stats
+//! **One task does both jobs, every [`FLUSH_INTERVAL`] by default:** roll the stats
 //! forward to today, re-derive the qualifying set from the *current*
 //! `[personal_zone]` config, republish it, then persist the (now rotated)
 //! snapshot. Recomputing the qualifying set every cycle even when nothing
@@ -201,7 +201,8 @@ fn tick(state: &AppState<ReqwestDohClient>, key: &[u8; 32], path: &Path) {
     }
 }
 
-/// The running task: [`tick`] every [`FLUSH_INTERVAL`] or on
+/// The running task: [`tick`] every [`FLUSH_INTERVAL`] (T-318: or the
+/// `[jobs]` interval) or on
 /// [`AppState::wake_personal_zone_refresh`] (an `/admin/reset` config
 /// reload), and once more when the shutdown signal fires, then return.
 /// Spawned by `orchestrate.rs` only when `[personal_zone]` was on at
@@ -213,9 +214,10 @@ pub(crate) async fn run_personal_zone_task(
 ) {
     let wake = state.personal_zone_refresh_wake_handle();
     let mut shutdown = state.shutdown_handle();
+    let mut intervals = state.job_intervals_watch();
     loop {
         tokio::select! {
-            () = tokio::time::sleep(FLUSH_INTERVAL) => {
+            () = crate::jobs::sleep_until_due(crate::jobs::Tunable::PersonalZoneTask, Duration::ZERO, &mut intervals) => {
                 tick(&state, &key, &path);
             }
             () = wake.notified() => {

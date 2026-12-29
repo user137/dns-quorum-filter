@@ -518,8 +518,8 @@
   "selftest.advice.block.not_blocked.server": "차단 목록의 항목이 차단되지 않았습니다. 서비스를 다시 시작하세요. 반복되면 서비스 로그를 확인하세요.",
   "selftest.advice.port_53.off.server": "꺼짐: 서비스는 127.0.0.1에서 보안 DNS에만 응답합니다. «모든 프로그램용 포트 53»을 참조하세요.",
   "jobs.heading": "백그라운드 작업",
-  "jobs.intro": "필터 서비스가 스스로 하는 일과 그 빈도입니다. 참고용입니다.",
-  "jobs.otherProcesses": "감시 프로세스와 트레이 아이콘도 각자 확인을 합니다: 5초마다, 2초마다.",
+  "jobs.intro": "필터 서비스가 스스로 하는 일과 그 빈도입니다. 선택할 수 있는 작업은 변경 사항이 즉시 적용되며 재시작 후에도 유지됩니다.",
+  "jobs.otherProcesses": "감시 프로세스와 트레이 아이콘도 각자 확인을 합니다: {watcher}, {tray}.",
   "jobs.adaptive": "{idle}, 문제가 있는 동안에는 {recheck}",
   "jobs.onDemand": "감시 프로세스가 요청할 때",
   "jobs.every.seconds.single": "매초",
@@ -554,5 +554,18 @@
   "jobs.note.STATUS_SAMPLER": "설정 페이지가 열려 있는 동안",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(로그 디스크 저장이 켜져 있을 때만)",
   "jobs.onlyWhen.RATING_FILTER": "(「인기 사이트만」이 켜져 있을 때만)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(공개 차단 목록이 켜져 있을 때만)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(공개 차단 목록이 켜져 있을 때만)",
+  "jobs.adaptiveRecheck": ", 문제가 있는 동안에는 {recheck}",
+  "jobs.defaultChoice": "{value} (기본값)",
+  "jobs.every.days.single": "매일",
+  "jobs.every.days": {
+    "other": "{n}일마다"
+  },
+  "jobs.hint.updates": "업데이트 빈도를 줄이면 위협 목록과 GeoIP 데이터베이스가 더 오래된 상태가 됩니다. 이 작업들은 하루에 한 번보다 자주 실행되지 않습니다.",
+  "jobs.hint.persist": "저장 빈도를 줄이면 컴퓨터가 예기치 않게 종료될 때 더 많이 손실됩니다: 최대 선택한 간격만큼.",
+  "jobs.hint.reachability": "확인 빈도를 줄이면 장애를 더 늦게 알아차리고, 작동하지 않는 참조 DNS도 더 늦게 교체됩니다: 확인이 세 번 실패한 후이므로, 가장 긴 간격에서는 최대 15분입니다.",
+  "jobs.fixed": "선택할 수 없는 작업은 고정된 주기로 실행됩니다: 감시 확인, 트레이 아이콘의 일시 중지, 이 페이지의 실시간 업데이트가 이 주기에 의존합니다.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(개인 사이트 목록이 켜져 있을 때만)",
+  "error.reason.JOB_NOT_EDITABLE": "이 작업의 간격은 변경할 수 없습니다",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "간격이 허용 범위를 벗어났습니다"
 }

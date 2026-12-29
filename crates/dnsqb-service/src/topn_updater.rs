@@ -26,9 +26,10 @@ use futures_util::StreamExt;
 
 use crate::config::RatingFilterConfig;
 use crate::dispatch::AppState;
+use crate::jobs::{self, JobIntervals, Parked, Tunable};
 use crate::paths::write_atomic;
 use crate::rating_filter::{ZoneLists, ZoneSource, ZoneSourceKind};
-use crate::refresh_schedule::{first_cycle_delay, oldest_mtime};
+use crate::refresh_schedule::{last_success_age, oldest_mtime};
 use crate::topn_download::{
     list_url, parse_list, sha256_sidecar_url, verify_sha256, MAX_TOPN_BYTES,
 };
@@ -107,18 +108,18 @@ pub async fn run_topn_updater(
     state: Arc<AppState<ReqwestDohClient>>,
 ) {
     let wake = state.rating_filter_refresh_wake_handle();
-    let first = first_cycle_delay(
+    let mut intervals = state.job_intervals_watch();
+    let age = last_success_age(
         SystemTime::now(),
         selected_lists_last_success(&app_data, &state.rating_filter_config_snapshot()),
-        TOPN_CHECK_INTERVAL,
     );
-    if !first.is_zero() {
+    if age < intervals.borrow().get(Tunable::TopnUpdater) {
         tracing::info!("top-N lists on disk are fresh, first check deferred");
-        park_until_due(&wake, first).await;
+        park(&wake, age, &mut intervals).await;
     }
     loop {
         refresh_all_lists(&client, &app_data, &state).await;
-        park_until_due(&wake, TOPN_CHECK_INTERVAL).await;
+        park(&wake, Duration::ZERO, &mut intervals).await;
     }
 }
 
@@ -137,14 +138,16 @@ fn selected_lists_last_success(app_data: &Path, config: &RatingFilterConfig) -> 
     )
 }
 
-/// Park between refresh cycles: return when the periodic timer elapses **or**
-/// a `wake_rating_filter_refresh()` signal fires. A `notify_one` left before
-/// this is entered is remembered (one permit), so a config reload during an
-/// in-flight refresh still resolves the next park immediately.
-async fn park_until_due(wake: &tokio::sync::Notify, after: Duration) {
-    tokio::select! {
-        () = tokio::time::sleep(after) => {}
-        () = wake.notified() => tracing::info!("top-N list refresh woken by a config reload"),
+/// [`jobs::park_until_due`] for this updater, logging a wake.
+async fn park(
+    wake: &tokio::sync::Notify,
+    age_at_start: Duration,
+    intervals: &mut tokio::sync::watch::Receiver<JobIntervals>,
+) {
+    if jobs::park_until_due(wake, Tunable::TopnUpdater, age_at_start, intervals).await
+        == Parked::Woken
+    {
+        tracing::info!("top-N list refresh woken by a config reload");
     }
 }
 

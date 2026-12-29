@@ -518,8 +518,8 @@
   "selftest.advice.block.not_blocked.server": "Một mục trong danh sách miền bị chặn của bạn đã không bị chặn. Hãy khởi động lại dịch vụ; nếu lặp lại, hãy xem nhật ký dịch vụ.",
   "selftest.advice.port_53.off.server": "Tắt: dịch vụ chỉ trả lời DNS bảo mật trên 127.0.0.1. Xem «Cổng 53 cho mọi chương trình».",
   "jobs.heading": "Tác vụ nền",
-  "jobs.intro": "Những việc dịch vụ lọc tự làm và tần suất. Chỉ để tham khảo.",
-  "jobs.otherProcesses": "Tiến trình giám sát và biểu tượng khay hệ thống cũng tự kiểm tra: mỗi 5 giây và mỗi 2 giây.",
+  "jobs.intro": "Những việc dịch vụ lọc tự làm và tần suất. Ở những tác vụ có lựa chọn, thay đổi có hiệu lực ngay và được giữ lại sau khi khởi động lại.",
+  "jobs.otherProcesses": "Tiến trình giám sát và biểu tượng khay hệ thống cũng tự kiểm tra: {watcher} và {tray}.",
   "jobs.adaptive": "{idle}; khi có lỗi — {recheck}",
   "jobs.onDemand": "khi tiến trình giám sát yêu cầu",
   "jobs.every.seconds.single": "mỗi giây",
@@ -554,5 +554,18 @@
   "jobs.note.STATUS_SAMPLER": "khi có trang cài đặt đang mở",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(chỉ khi bật lưu nhật ký vào đĩa)",
   "jobs.onlyWhen.RATING_FILTER": "(chỉ khi bật «Chỉ trang web phổ biến»)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(chỉ khi bật danh sách chặn công khai)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(chỉ khi bật danh sách chặn công khai)",
+  "jobs.adaptiveRecheck": "; khi có lỗi — {recheck}",
+  "jobs.defaultChoice": "{value} (mặc định)",
+  "jobs.every.days.single": "mỗi ngày",
+  "jobs.every.days": {
+    "other": "mỗi {n} ngày"
+  },
+  "jobs.hint.updates": "Cập nhật thưa hơn nghĩa là danh sách mối đe dọa và cơ sở dữ liệu GeoIP cũ hơn. Các tác vụ này không bao giờ chạy thường xuyên hơn một lần mỗi ngày.",
+  "jobs.hint.persist": "Lưu thưa hơn nghĩa là mất nhiều hơn nếu máy tính bất ngờ tắt: tối đa bằng khoảng thời gian đã chọn.",
+  "jobs.hint.reachability": "Kiểm tra thưa hơn nghĩa là sự cố được phát hiện muộn hơn, và DNS tham chiếu bị lỗi được thay thế muộn hơn: sau ba lần kiểm tra thất bại, tức là tối đa 15 phút ở khoảng thời gian dài nhất.",
+  "jobs.fixed": "Các tác vụ không có lựa chọn chạy theo nhịp cố định: các lần kiểm tra giám sát, việc tạm dừng từ biểu tượng khay hệ thống và cập nhật trực tiếp của trang này phụ thuộc vào nhịp đó.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(chỉ khi bật danh sách trang web cá nhân)",
+  "error.reason.JOB_NOT_EDITABLE": "không thể thay đổi khoảng thời gian của tác vụ này",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "khoảng thời gian nằm ngoài phạm vi cho phép"
 }

@@ -140,6 +140,10 @@ pub enum AdminErrorReason {
     InvalidLogQuery,
     /// A query-log window past 24 h without keeping it on disk (T-291).
     QueryLogRetentionNeedsDisk,
+    /// A background task whose interval is fixed (T-318).
+    JobNotEditable,
+    /// A background-task interval outside that task's bounds (T-318).
+    JobIntervalOutOfRange,
     /// Any other refused value.
     InvalidValue,
 }
@@ -147,7 +151,7 @@ pub enum AdminErrorReason {
 impl AdminErrorReason {
     /// Every variant, for the `error.reason.<NAME>` dictionary coverage test.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 21] = [
+    pub(crate) const ALL: [Self; 23] = [
         Self::MalformedBody,
         Self::ValueTooLarge,
         Self::ClampMinExceedsMax,
@@ -168,6 +172,8 @@ impl AdminErrorReason {
         Self::MalformedCredentials,
         Self::InvalidLogQuery,
         Self::QueryLogRetentionNeedsDisk,
+        Self::JobNotEditable,
+        Self::JobIntervalOutOfRange,
         Self::InvalidValue,
     ];
 }

@@ -1662,7 +1662,7 @@ pub fn spawn(app_data_dir: PathBuf, port: u16, trust: TrustState) -> StatusHandl
                     if publish(&current, down) {
                         crate::wake_event_loop();
                     }
-                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    tokio::time::sleep(dnsqb_service::TRAY_STATUS_POLL).await;
                     continue;
                 }
                 if client.is_none() {
@@ -1708,7 +1708,7 @@ pub fn spawn(app_data_dir: PathBuf, port: u16, trust: TrustState) -> StatusHandl
                 if publish(&current, status) {
                     crate::wake_event_loop();
                 }
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                tokio::time::sleep(dnsqb_service::TRAY_STATUS_POLL).await;
             }
         });
     });

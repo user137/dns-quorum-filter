@@ -536,8 +536,8 @@
   "selftest.advice.block.not_blocked.server": "Záznam z vašich blokovaných domén nebyl zablokován. Restartujte službu; pokud se to opakuje, podívejte se do protokolu služby.",
   "selftest.advice.port_53.off.server": "Vypnuto: služba odpovídá jen na zabezpečený DNS na 127.0.0.1. Viz „Port 53 pro všechny programy“.",
   "jobs.heading": "Úlohy na pozadí",
-  "jobs.intro": "Co služba filtru dělá sama a jak často. Pouze pro informaci.",
-  "jobs.otherProcesses": "Proces dohledu a ikona v oznamovací oblasti mají i vlastní kontroly: každých 5 sekund a každé 2 sekundy.",
+  "jobs.intro": "Co služba filtru dělá sama a jak často. Kde má úloha volbu, změna platí ihned a zachová se i po restartu.",
+  "jobs.otherProcesses": "Proces dohledu a ikona v oznamovací oblasti mají i vlastní kontroly: {watcher} a {tray}.",
   "jobs.adaptive": "{idle}; dokud něco selhává — {recheck}",
   "jobs.onDemand": "když se zeptá proces dohledu",
   "jobs.every.seconds.single": "každou sekundu",
@@ -581,5 +581,21 @@
   "jobs.note.STATUS_SAMPLER": "dokud je otevřená stránka nastavení",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(jen když je zapnuté ukládání protokolu na disk)",
   "jobs.onlyWhen.RATING_FILTER": "(jen když je zapnuto „Jen oblíbené weby“)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(jen když jsou zapnuté veřejné blokovací seznamy)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(jen když jsou zapnuté veřejné blokovací seznamy)",
+  "jobs.adaptiveRecheck": "; dokud něco selhává — {recheck}",
+  "jobs.defaultChoice": "{value} (výchozí)",
+  "jobs.every.days.single": "každý den",
+  "jobs.every.days": {
+    "one": "každý {n} den",
+    "few": "každé {n} dny",
+    "many": "každých {n} dne",
+    "other": "každých {n} dní"
+  },
+  "jobs.hint.updates": "Méně časté aktualizace znamenají starší seznamy hrozeb a starší databázi GeoIP. Tyto úlohy nikdy neběží častěji než jednou denně.",
+  "jobs.hint.persist": "Méně časté ukládání znamená větší ztrátu, pokud se počítač nečekaně vypne: až za zvolený interval.",
+  "jobs.hint.reachability": "Méně časté kontroly znamenají, že výpadek bude zjištěn později a nefunkční referenční DNS bude nahrazen později: po třech neúspěšných kontrolách, tedy až za 15 minut při nejdelším intervalu.",
+  "jobs.fixed": "Úlohy bez volby mají pevné tempo: závisí na něm kontroly dohledu, pozastavení z oznamovací oblasti a živé aktualizace této stránky.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(jen když je zapnutý osobní seznam webů)",
+  "error.reason.JOB_NOT_EDITABLE": "interval této úlohy nelze změnit",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "interval je mimo povolený rozsah"
 }

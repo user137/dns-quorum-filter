@@ -263,9 +263,10 @@ fn load_port(app_data: &Path) -> u16 {
     }
 }
 
-/// The shared heartbeat tick (SPEC.md §7.1 #8).
+/// The shared heartbeat tick (SPEC.md §7.1 #8) — one constant with the
+/// service's own loop, also named by the background-tasks card (T-318).
 #[cfg(windows)]
-const WATCHDOG_INTERVAL: Duration = Duration::from_secs(5);
+const WATCHDOG_INTERVAL: Duration = dnsqb_service::WATCHER_TICK;
 /// Channel 3's request limit: a hung `/health` costs this tick, not the next
 /// ping, which the service's heartbeat pipe expects within 15 s (T-308).
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(5);
@@ -274,7 +275,7 @@ const HEALTH_TIMEOUT: Duration = Duration::from_secs(5);
 /// than two intervals; the `loop_driver`'s own three-miss threshold then
 /// decides the vote.
 #[cfg(windows)]
-const WATCHDOG_CHANNEL_FRESH: Duration = Duration::from_secs(10);
+const WATCHDOG_CHANNEL_FRESH: Duration = WATCHDOG_INTERVAL.saturating_mul(2);
 
 /// Milliseconds since the Unix epoch, saturating — only ever compared as a
 /// freshness delta.

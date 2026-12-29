@@ -530,8 +530,8 @@
   "selftest.advice.block.not_blocked.server": "Stavka sa vaše liste blokiranih domena nije blokirana. Ponovo pokrenite servis; ako se ponovi, pogledajte dnevnik servisa.",
   "selftest.advice.port_53.off.server": "Isključeno: servis odgovara samo na bezbedni DNS na 127.0.0.1. Pogledajte „Port 53 za sve programe“.",
   "jobs.heading": "Zadaci u pozadini",
-  "jobs.intro": "Šta usluga filtera radi sama i koliko često. Samo informativno.",
-  "jobs.otherProcesses": "Nadzorni proces i ikona u sistemskoj traci takođe obavljaju sopstvene provere: svakih 5 sekundi i svake 2 sekunde.",
+  "jobs.intro": "Šta usluga filtera radi sama i koliko često. Gde zadatak ima izbor, izmena važi odmah i ostaje sačuvana i posle ponovnog pokretanja.",
+  "jobs.otherProcesses": "Nadzorni proces i ikona u sistemskoj traci takođe obavljaju sopstvene provere: {watcher} i {tray}.",
   "jobs.adaptive": "{idle}; dok nešto ne radi — {recheck}",
   "jobs.onDemand": "kad nadzorni proces zatraži",
   "jobs.every.seconds.single": "svake sekunde",
@@ -572,5 +572,20 @@
   "jobs.note.STATUS_SAMPLER": "dok je otvorena stranica podešavanja",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(samo kad je uključeno čuvanje dnevnika na disku)",
   "jobs.onlyWhen.RATING_FILTER": "(samo kad je uključena funkcija „Samo popularni sajtovi“)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(samo kad su uključene javne liste blokiranja)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(samo kad su uključene javne liste blokiranja)",
+  "jobs.adaptiveRecheck": "; dok nešto ne radi — {recheck}",
+  "jobs.defaultChoice": "{value} (podrazumevano)",
+  "jobs.every.days.single": "svakog dana",
+  "jobs.every.days": {
+    "one": "svaki {n} dan",
+    "few": "svaka {n} dana",
+    "other": "svakih {n} dana"
+  },
+  "jobs.hint.updates": "Ređe ažuriranje znači starije liste pretnji i stariju GeoIP bazu podataka. Ovi zadaci se nikada ne pokreću češće od jednom dnevno.",
+  "jobs.hint.persist": "Ređe čuvanje znači veći gubitak ako se računar neočekivano isključi: do izabranog intervala.",
+  "jobs.hint.reachability": "Ređa provera znači da se prekid primeti kasnije, a neispravan referentni DNS zameni kasnije: posle tri neuspele provere, dakle do 15 minuta pri najdužem intervalu.",
+  "jobs.fixed": "Zadaci bez izbora imaju stalan ritam: od njega zavise nadzorne provere, pauza sa ikone u sistemskoj traci i ažuriranja ove stranice uživo.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(samo kad je uključena lična lista sajtova)",
+  "error.reason.JOB_NOT_EDITABLE": "interval ovog zadatka ne može da se promeni",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "interval je van dozvoljenog opsega"
 }

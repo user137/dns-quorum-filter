@@ -3,22 +3,19 @@
 //! restart re-downloaded files fetched minutes earlier. A file's mtime is
 //! already its "last success" timestamp (`paths::write_atomic` only runs after
 //! a verified fetch), so the first cycle waits out whatever is left of the
-//! interval instead.
+//! interval instead — `jobs::park_until_due` with the age from here (T-318:
+//! the interval is live, so this returns the age, not the delay).
 
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-/// How long to wait before the first refresh. Zero — refresh now — when there
-/// is no last success, when it lies in the future (the clock moved back, so
-/// its age is unknown), or when it is at least `interval` old.
-pub(crate) fn first_cycle_delay(
-    now: SystemTime,
-    last_success: Option<SystemTime>,
-    interval: Duration,
-) -> Duration {
+/// How old the last success is. [`Duration::MAX`] — refresh now — when there
+/// is none, or when it lies in the future (the clock moved back, so its age
+/// is unknown).
+pub(crate) fn last_success_age(now: SystemTime, last_success: Option<SystemTime>) -> Duration {
     match last_success.map(|last| now.duration_since(last)) {
-        Some(Ok(age)) if age < interval => interval.saturating_sub(age),
-        _ => Duration::ZERO,
+        Some(Ok(age)) => age,
+        _ => Duration::MAX,
     }
 }
 
@@ -37,7 +34,7 @@ pub(crate) fn oldest_mtime<P: AsRef<Path>>(
 
 #[cfg(test)]
 mod tests {
-    use super::{first_cycle_delay, oldest_mtime};
+    use super::{last_success_age, oldest_mtime};
     use std::time::{Duration, SystemTime};
 
     const DAY: Duration = Duration::from_hours(24);
@@ -47,42 +44,27 @@ mod tests {
     }
 
     #[test]
-    fn no_last_success_refreshes_now() {
-        assert_eq!(first_cycle_delay(at(1_000_000), None, DAY), Duration::ZERO);
+    fn no_last_success_is_infinitely_old() {
+        assert_eq!(last_success_age(at(1_000_000), None), Duration::MAX);
     }
 
     #[test]
-    fn a_fresh_file_waits_out_the_rest_of_the_interval() {
+    fn the_age_is_the_time_since_the_last_success() {
         let now = at(1_000_000);
-        let last = now - Duration::from_hours(1);
         assert_eq!(
-            first_cycle_delay(now, Some(last), DAY),
-            Duration::from_hours(23)
+            last_success_age(now, Some(now - Duration::from_hours(1))),
+            Duration::from_hours(1)
         );
+        assert_eq!(last_success_age(now, Some(now)), Duration::ZERO);
+        assert_eq!(last_success_age(now, Some(now - DAY)), DAY);
     }
 
     #[test]
-    fn a_file_exactly_one_interval_old_or_older_refreshes_now() {
-        let now = at(1_000_000);
-        assert_eq!(first_cycle_delay(now, Some(now - DAY), DAY), Duration::ZERO);
-        assert_eq!(
-            first_cycle_delay(now, Some(now - DAY - Duration::from_secs(1)), DAY),
-            Duration::ZERO
-        );
-    }
-
-    #[test]
-    fn a_file_written_just_now_waits_the_full_interval() {
-        let now = at(1_000_000);
-        assert_eq!(first_cycle_delay(now, Some(now), DAY), DAY);
-    }
-
-    #[test]
-    fn an_mtime_in_the_future_refreshes_now() {
+    fn an_mtime_in_the_future_counts_as_infinitely_old() {
         let now = at(1_000_000);
         assert_eq!(
-            first_cycle_delay(now, Some(now + Duration::from_secs(60)), DAY),
-            Duration::ZERO,
+            last_success_age(now, Some(now + Duration::from_secs(60))),
+            Duration::MAX,
             "a clock that moved back leaves the file's age unknown"
         );
     }

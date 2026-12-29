@@ -199,7 +199,7 @@ pub(crate) const ROUTES: &[(&str, &[Method])] = &[
     (ADMIN_REQUEST_REMOVE_ALL_PATH, &[Method::POST]),
     (ADMIN_SELFTEST_PATH, &[Method::POST]),
     (ADMIN_CERT_STATUS_PATH, &[Method::GET]),
-    (ADMIN_JOBS_PATH, &[Method::GET]),
+    (ADMIN_JOBS_PATH, &[Method::GET, Method::POST]),
     (ADMIN_INSTALL_CERT_PATH, &[Method::POST]),
     (ADMIN_UI_PATH, &[Method::GET]),
     (ADMIN_UI_JS_PATH, &[Method::GET]),
@@ -963,6 +963,10 @@ pub struct AppState<C: DohClient + Sync> {
     /// T-230 — the background tasks started so far (`GET /admin/jobs`);
     /// filled by `orchestrate::spawn_job`, read-only after startup.
     pub(crate) jobs: crate::jobs::JobRegistry,
+    /// T-318 — the live `[jobs]` intervals. A `watch` so a sleeping loop
+    /// (`jobs::sleep_until_due`) notices a change; read with `borrow()`,
+    /// never held across `.await`. Written under `persist_lock`.
+    job_intervals: watch::Sender<crate::jobs::JobIntervals>,
     /// T-124/T-126 — the `[rating_filter]` table as last loaded (SPEC.md
     /// §5.3). Swapped only by `apply_admin_reset` after a config reload;
     /// `run_topn_updater` reads a fresh snapshot each cycle. Same
@@ -1294,6 +1298,7 @@ impl<C: DohClient + Sync> AppState<C> {
             filtering_paused: RwLock::new(false),
             cert_trust: RwLock::new(None),
             jobs: crate::jobs::JobRegistry::default(),
+            job_intervals: watch::Sender::new(crate::jobs::JobIntervals::default()),
             query_log,
             // Read the `Copy` cap out of `persist` before it moves on the next line.
             gate: ConnectionGate::new(persist.limits.max_concurrent_connections),
@@ -1437,6 +1442,38 @@ impl<C: DohClient + Sync> AppState<C> {
 
     pub(crate) fn cctld_block_snapshot(&self) -> Arc<Vec<String>> {
         Arc::clone(&self.cctld_block.read())
+    }
+
+    /// T-318: the live background-task intervals.
+    pub(crate) fn job_intervals_snapshot(&self) -> crate::jobs::JobIntervals {
+        *self.job_intervals.borrow()
+    }
+
+    /// T-318: a receiver for `jobs::sleep_until_due`.
+    pub(crate) fn job_intervals_watch(&self) -> watch::Receiver<crate::jobs::JobIntervals> {
+        self.job_intervals.subscribe()
+    }
+
+    /// T-318: swaps the intervals; wakes the sleeping loops and the page only
+    /// when something actually changed.
+    pub(crate) fn update_job_intervals(&self, intervals: crate::jobs::JobIntervals) {
+        let changed = self.job_intervals.send_if_modified(|current| {
+            let differs = *current != intervals;
+            *current = intervals;
+            differs
+        });
+        if changed {
+            self.change_bus.bump(Topic::Jobs);
+        }
+    }
+
+    /// `GET /admin/jobs` body (T-230, T-318).
+    pub(crate) fn jobs_response(&self, persisted: Option<bool>) -> crate::jobs::JobsResponse {
+        crate::jobs::JobsResponse {
+            jobs: self.jobs.views(&self.job_intervals_snapshot()),
+            persisted,
+            other_processes: crate::jobs::OtherProcessesView::of(&self.jobs),
+        }
     }
 
     /// Swaps in a new `[cctld_block]` blocked-code list — called by
@@ -1844,6 +1881,7 @@ impl<C: DohClient + Sync> AppState<C> {
             local_forwarder: self.resolver_mode.local_forwarder().config().clone(),
             admin: self.persist.admin,
             lan: self.persist.lan.clone(),
+            jobs: self.job_intervals_snapshot(),
         }
     }
 
@@ -2956,6 +2994,9 @@ fn apply_admin_reset<C: DohClient + Sync>(
     // updater, `pipeline::overrides_step` reads `cctld_block_snapshot()`
     // fresh on every query.
     state.update_cctld_block(config.cctld_block.blocked_codes);
+    // T-318: and the background-task intervals; a sleeping loop picks the
+    // new one up at once (`jobs::sleep_until_due`).
+    state.update_job_intervals(config.jobs);
     // T-291: reload the query-log policy too (a hand-edited window or
     // persistence flag takes effect on reset, like every table above), then
     // clear the log and its disk copy. An erase failure is already in the
@@ -3578,6 +3619,61 @@ fn apply_cctld_block_change<C: DohClient + Sync>(
         state.persist_live_config(&persist_guard, "an admin cctld-block change")
     };
     Ok(admin_status(state, persisted))
+}
+
+/// T-318: one task's new interval, live-applied then persisted under
+/// `persist_lock` (ARCH-09). A task outside [`crate::jobs::Tunable`] or a
+/// value outside its bounds is a `400`.
+fn apply_job_interval_change<C: DohClient + Sync>(
+    state: &AppState<C>,
+    update: &crate::jobs::JobIntervalUpdate,
+) -> Result<crate::jobs::JobsResponse, AdminErrorReason> {
+    let tunable = update
+        .id
+        .tunable()
+        .ok_or(AdminErrorReason::JobNotEditable)?;
+    let interval = tunable
+        .checked(update.secs)
+        .ok_or(AdminErrorReason::JobIntervalOutOfRange)?;
+    let persisted = {
+        let persist_guard = state.persist_lock.lock();
+        state.update_job_intervals(state.job_intervals_snapshot().with(tunable, interval));
+        state.persist_live_config(&persist_guard, "an admin job-interval change")
+    };
+    Ok(state.jobs_response(Some(persisted)))
+}
+
+/// `POST /admin/jobs` (T-318) — same CSRF gate and body-size cap as
+/// [`serve_admin_cctld_block`].
+async fn serve_admin_jobs_update<C, B>(
+    req: Request<B>,
+    state: &AppState<C>,
+) -> Response<Full<Bytes>>
+where
+    C: DohClient + Sync,
+    B: Body<Data = Bytes> + Send + 'static,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    let content_type = req
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok());
+    if !content_type_is_json(content_type) {
+        return status_response(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+    let limited = Limited::new(req.into_body(), MAX_ADMIN_BODY_SIZE);
+    let Ok(collected) = limited.collect().await else {
+        return bad_request(AdminErrorReason::MalformedBody);
+    };
+    let Ok(update) =
+        serde_json::from_slice::<crate::jobs::JobIntervalUpdate>(&collected.to_bytes())
+    else {
+        return bad_request(AdminErrorReason::MalformedBody);
+    };
+    match apply_job_interval_change(state, &update) {
+        Ok(response) => json_response(&response),
+        Err(reason) => bad_request(reason),
+    }
 }
 
 /// `POST /admin/cctld-block` (Фаза 5, T-118) — method allowlisting happens
@@ -5031,9 +5127,10 @@ where
         ADMIN_REQUEST_REMOVE_ALL_PATH => serve_admin_request_remove_all(req, &state).await,
         ADMIN_SELFTEST_PATH => serve_admin_selftest(req, &state).await,
         ADMIN_CERT_STATUS_PATH => serve_admin_cert_status(&state),
-        ADMIN_JOBS_PATH => json_response(&crate::jobs::JobsResponse {
-            jobs: state.jobs.views(),
-        }),
+        ADMIN_JOBS_PATH if req.method() == Method::POST => {
+            serve_admin_jobs_update(req, &state).await
+        }
+        ADMIN_JOBS_PATH => json_response(&state.jobs_response(None)),
         ADMIN_INSTALL_CERT_PATH => serve_admin_install_cert(req, &state).await,
         ADMIN_UI_PATH => {
             admin_ui::serve_html(req.method(), req.headers().get(header::ACCEPT_LANGUAGE))
@@ -5120,6 +5217,7 @@ fn route_topics(path: &str) -> Option<&'static [Topic]> {
         ADMIN_RATING_FILTER_PATH => Some(&[Topic::RatingFilter]),
         ADMIN_BLOCKLIST_BUNDLES_PATH => Some(&[Topic::BlocklistBundles]),
         ADMIN_CCTLD_BLOCK_PATH => Some(&[Topic::Cctld]),
+        ADMIN_JOBS_PATH => Some(&[Topic::Jobs]),
         ADMIN_PROVIDERS_ADD_PATH
         | ADMIN_PROVIDERS_REMOVE_PATH
         | ADMIN_PROVIDERS_SET_ENABLED_PATH
@@ -7204,7 +7302,7 @@ pub(crate) mod tests {
         fn(&ResolverConfig) -> bool,
     );
 
-    fn config_writers() -> [ConfigWriter; 8] {
+    fn config_writers() -> [ConfigWriter; 9] {
         [
             (
                 "config",
@@ -7279,29 +7377,40 @@ pub(crate) mod tests {
                 },
                 |c| c.plain_dns.enabled,
             ),
-            (
-                "providers",
-                |s| {
-                    let added = super::apply_provider_change(s, |mut list| {
-                        let Some(spec) = crate::upstream::builtin_preset("opendns-familyshield")
-                        else {
-                            return Err(super::ProviderRejection::Status(StatusCode::BAD_REQUEST));
-                        };
-                        list.push(ProviderEntry {
-                            spec,
-                            enabled: true,
-                        });
-                        Ok(list)
-                    });
-                    assert!(added.is_ok());
-                },
-                |c| {
-                    c.providers
-                        .iter()
-                        .any(|p| p.spec.id == "opendns-familyshield")
-                },
-            ),
+            ("jobs", write_jobs, |c| {
+                c.jobs.get(crate::jobs::Tunable::GeoipUpdater) == Duration::from_hours(48)
+            }),
+            ("providers", write_providers, |c| {
+                c.providers
+                    .iter()
+                    .any(|p| p.spec.id == "opendns-familyshield")
+            }),
         ]
+    }
+
+    fn write_jobs(s: &AppState<MockClient>) {
+        let update = crate::jobs::JobIntervalUpdate {
+            id: crate::jobs::JobId::GeoipUpdater,
+            secs: 172_800,
+        };
+        assert!(matches!(
+            super::apply_job_interval_change(s, &update),
+            Ok(r) if r.persisted == Some(true)
+        ));
+    }
+
+    fn write_providers(s: &AppState<MockClient>) {
+        let added = super::apply_provider_change(s, |mut list| {
+            let Some(spec) = crate::upstream::builtin_preset("opendns-familyshield") else {
+                return Err(super::ProviderRejection::Status(StatusCode::BAD_REQUEST));
+            };
+            list.push(ProviderEntry {
+                spec,
+                enabled: true,
+            });
+            Ok(list)
+        });
+        assert!(added.is_ok());
     }
 
     fn assert_config_writers_preserve_each_other(reverse: bool) {
@@ -7427,6 +7536,15 @@ pub(crate) mod tests {
             local_forwarder: crate::config::LocalForwarderConfig::default(),
             admin: crate::config::AdminConfig { port: 9444 },
             lan: crate::config::LanConfig::default(),
+            jobs: crate::jobs::JobIntervals::default()
+                .with(
+                    crate::jobs::Tunable::GeoipUpdater,
+                    std::time::Duration::from_hours(72),
+                )
+                .with(
+                    crate::jobs::Tunable::CachePersister,
+                    std::time::Duration::from_secs(15),
+                ),
         };
         if let Err(err) = on_disk.save(&path) {
             panic!("must be able to save the fixture config: {err}");
@@ -12595,6 +12713,241 @@ pub(crate) mod tests {
         assert_eq!(ids, ["CACHE_PERSISTER", "STATUS_SAMPLER"]);
     }
 
+    // ---- T-318: `POST /admin/jobs` ----
+
+    async fn jobs_post(
+        state: &Arc<AppState<MockClient>>,
+        body: serde_json::Value,
+    ) -> Response<Full<Bytes>> {
+        match serve(
+            admin_post_json(super::ADMIN_JOBS_PATH, &body),
+            Arc::clone(state),
+        )
+        .await
+        {
+            Ok(response) => response,
+            Err(err) => match err {},
+        }
+    }
+
+    async fn json_of(response: Response<Full<Bytes>>) -> serde_json::Value {
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = body_bytes(response).await;
+        let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            panic!("body must be JSON");
+        };
+        parsed
+    }
+
+    // Happy path: the new interval is live (GET shows it), persisted, and
+    // the file holds only the non-default value; going back to the default
+    // drops the `[jobs]` table again.
+    #[tokio::test]
+    async fn serve_admin_jobs_update_sets_persists_and_resets_an_interval() {
+        let Ok(dir) = tempfile::tempdir() else {
+            panic!("must be able to create a temp dir");
+        };
+        let path = dir.path().join("resolver_config.toml");
+        let state = state_with_persist(
+            no_op_client(),
+            persist_at(path.clone(), dir.path().join("overrides.toml")),
+        );
+        state.jobs.register(crate::jobs::JobId::GeoipUpdater);
+        let rx = state.job_intervals_watch();
+        let topic = state.change_bus.subscribe(Topic::Jobs);
+
+        let body = json_of(
+            jobs_post(
+                &state,
+                serde_json::json!({"id": "GEOIP_UPDATER", "secs": 172_800}),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(body["persisted"], serde_json::json!(true));
+        assert_eq!(
+            body["jobs"][0]["schedule"],
+            serde_json::json!({"kind": "EVERY", "secs": 172_800})
+        );
+        assert!(
+            rx.has_changed().unwrap_or(false),
+            "a sleeping loop must be woken"
+        );
+        assert!(
+            topic.has_changed().unwrap_or(false),
+            "the page must be told"
+        );
+        assert_eq!(
+            state
+                .job_intervals_snapshot()
+                .get(crate::jobs::Tunable::GeoipUpdater),
+            Duration::from_hours(48)
+        );
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            panic!("the config must be written");
+        };
+        assert!(
+            text.contains("[jobs]") && text.contains("geoip_update_secs = 172800"),
+            "{text}"
+        );
+        assert!(!text.contains("cache_flush_secs"), "{text}");
+        let Ok(loaded) = ResolverConfig::load(&path) else {
+            panic!("the saved file must load back");
+        };
+        assert_eq!(loaded.jobs, state.job_intervals_snapshot());
+
+        json_of(
+            jobs_post(
+                &state,
+                serde_json::json!({"id": "GEOIP_UPDATER", "secs": 86_400}),
+            )
+            .await,
+        )
+        .await;
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            panic!("the config must be written");
+        };
+        assert!(!text.contains("[jobs]"), "{text}");
+    }
+
+    // Boundary: both ends of a range are accepted, one second past either
+    // is a 400 that leaves the live value alone; a value inside the range
+    // but not among the page's choices (a hand edit) is accepted.
+    #[tokio::test]
+    async fn serve_admin_jobs_update_checks_the_bounds() {
+        let state = state_with(no_op_client());
+        for (id, secs) in [
+            ("CACHE_PERSISTER", 15),
+            ("CACHE_PERSISTER", 900),
+            ("CACHE_PERSISTER", 45),
+            ("REACHABILITY_PROBER", 300),
+        ] {
+            let response = jobs_post(&state, serde_json::json!({"id": id, "secs": secs})).await;
+            assert_eq!(response.status(), StatusCode::OK, "{id} {secs}");
+        }
+        let before = state.job_intervals_snapshot();
+        for (id, secs) in [
+            ("CACHE_PERSISTER", 14),
+            ("CACHE_PERSISTER", 901),
+            ("REACHABILITY_PROBER", 59),
+            ("REACHABILITY_PROBER", 301),
+            ("GEOIP_UPDATER", 86_399),
+            ("GEOIP_UPDATER", 604_801),
+        ] {
+            let (_, body) =
+                rejection_of(jobs_post(&state, serde_json::json!({"id": id, "secs": secs})).await)
+                    .await;
+            assert_eq!(
+                body.reason,
+                AdminErrorReason::JobIntervalOutOfRange,
+                "{id} {secs}"
+            );
+        }
+        assert_eq!(state.job_intervals_snapshot(), before);
+    }
+
+    // Misuse: a fixed task, an unknown id, extra fields, a negative or
+    // non-integer value — all 400, nothing changes, the value is never echoed.
+    #[tokio::test]
+    async fn serve_admin_jobs_update_refuses_fixed_and_unknown_tasks() {
+        let state = state_with(no_op_client());
+        let topic = state.change_bus.subscribe(Topic::Jobs);
+        for id in ["PAUSE_WATCH", "STATUS_SAMPLER", "CERT_TRUST_WATCH"] {
+            let (_, body) =
+                rejection_of(jobs_post(&state, serde_json::json!({"id": id, "secs": 60})).await)
+                    .await;
+            assert_eq!(body.reason, AdminErrorReason::JobNotEditable, "{id}");
+        }
+        for bad in [
+            serde_json::json!({"id": "NOT_A_JOB", "secs": 60}),
+            serde_json::json!({"id": "CACHE_PERSISTER", "secs": 60, "extra": 1}),
+            serde_json::json!({"id": "CACHE_PERSISTER", "secs": -60}),
+            serde_json::json!({"id": "CACHE_PERSISTER", "secs": 60.5}),
+            serde_json::json!({"id": "CACHE_PERSISTER"}),
+        ] {
+            let (bytes, body) = rejection_of(jobs_post(&state, bad.clone()).await).await;
+            assert_eq!(body.reason, AdminErrorReason::MalformedBody, "{bad}");
+            assert!(!String::from_utf8_lossy(&bytes).contains("NOT_A_JOB"));
+        }
+        assert_eq!(
+            state.job_intervals_snapshot(),
+            crate::jobs::JobIntervals::default()
+        );
+        assert!(
+            !topic.has_changed().unwrap_or(true),
+            "a refused change must not wake the page"
+        );
+    }
+
+    // Security: the JSON content-type gate (the CSRF defense) holds here too.
+    #[tokio::test]
+    async fn serve_admin_jobs_update_rejects_a_missing_content_type() {
+        let Ok(req) = Request::builder()
+            .method(Method::POST)
+            .uri(super::ADMIN_JOBS_PATH)
+            .body(Full::new(Bytes::from_static(
+                b"{\"id\":\"CACHE_PERSISTER\",\"secs\":15}",
+            )))
+        else {
+            panic!("fixture request must build");
+        };
+        let state = state_with(no_op_client());
+        let response = match serve(req, Arc::clone(&state)).await {
+            Ok(response) => response,
+            Err(err) => match err {},
+        };
+        assert_eq!(response.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        assert_eq!(
+            state.job_intervals_snapshot(),
+            crate::jobs::JobIntervals::default()
+        );
+    }
+
+    // Error path: a failed write still applies the change live and says
+    // `persisted: false`, so the page can warn that a restart undoes it.
+    #[tokio::test]
+    async fn serve_admin_jobs_update_reports_a_failed_write() {
+        let Ok(dir) = tempfile::tempdir() else {
+            panic!("must be able to create a temp dir");
+        };
+        let unwritable = dir.path().join("missing-dir").join("resolver_config.toml");
+        let state = state_with_persist(
+            no_op_client(),
+            persist_at(unwritable, dir.path().join("overrides.toml")),
+        );
+        let body = json_of(
+            jobs_post(
+                &state,
+                serde_json::json!({"id": "QUERY_LOG_PERSISTER", "secs": 300}),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(body["persisted"], serde_json::json!(false));
+        assert_eq!(
+            state
+                .job_intervals_snapshot()
+                .get(crate::jobs::Tunable::QueryLogPersister),
+            Duration::from_mins(5)
+        );
+    }
+
+    // The same value again wakes no sleeping loop (`send_if_modified`).
+    #[tokio::test]
+    async fn serve_admin_jobs_update_with_the_current_value_wakes_no_loop() {
+        let state = state_with(no_op_client());
+        let rx = state.job_intervals_watch();
+        json_of(
+            jobs_post(
+                &state,
+                serde_json::json!({"id": "CACHE_PERSISTER", "secs": 60}),
+            )
+            .await,
+        )
+        .await;
+        assert!(!rx.has_changed().unwrap_or(true));
+    }
+
     async fn cert_status_of(state: &Arc<AppState<MockClient>>) -> CertTrustView {
         let Ok(req) = Request::builder()
             .method(Method::GET)
@@ -12708,7 +13061,7 @@ pub(crate) mod tests {
         ("/admin/request-remove-all", &[Method::POST]),
         ("/admin/selftest", &[Method::POST]),
         ("/admin/cert-status", &[Method::GET]),
-        ("/admin/jobs", &[Method::GET]),
+        ("/admin/jobs", &[Method::GET, Method::POST]),
         ("/admin/install-cert", &[Method::POST]),
         ("/admin/ui", &[Method::GET]),
         ("/admin/ui/main.js", &[Method::GET]),
@@ -13277,6 +13630,8 @@ pub(crate) mod tests {
                 | AdminErrorReason::MalformedCredentials
                 | AdminErrorReason::InvalidLogQuery
                 | AdminErrorReason::QueryLogRetentionNeedsDisk
+                | AdminErrorReason::JobNotEditable
+                | AdminErrorReason::JobIntervalOutOfRange
                 | AdminErrorReason::InvalidValue => {}
             }
         }

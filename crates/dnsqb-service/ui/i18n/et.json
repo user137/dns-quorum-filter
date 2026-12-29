@@ -524,8 +524,8 @@
   "selftest.advice.block.not_blocked.server": "Teie blokeeritud domeenide kirjet ei blokeeritud. Taaskäivitage teenus; kui see kordub, vaadake teenuse logi.",
   "selftest.advice.port_53.off.server": "Väljas: teenus vastab ainult turvalisele DNS-ile aadressil 127.0.0.1. Vt „Port 53 kõigile programmidele“.",
   "jobs.heading": "Taustatoimingud",
-  "jobs.intro": "Mida filtriteenus ise teeb ja kui sageli. Ainult teadmiseks.",
-  "jobs.otherProcesses": "Järelevalveprotsess ja teavitusala ikoon teevad ka oma kontrolle: iga 5 sekundi ja iga 2 sekundi järel.",
+  "jobs.intro": "Mida filtriteenus ise teeb ja kui sageli. Kus ülesandel on valik, kehtib muudatus kohe ja jääb alles ka pärast taaskäivitamist.",
+  "jobs.otherProcesses": "Järelevalveprotsess ja teavitusala ikoon teevad ka oma kontrolle: {watcher} ja {tray}.",
   "jobs.adaptive": "{idle}; kuni miski ei tööta — {recheck}",
   "jobs.onDemand": "kui järelevalveprotsess küsib",
   "jobs.every.seconds.single": "iga sekund",
@@ -563,5 +563,19 @@
   "jobs.note.STATUS_SAMPLER": "kuni mõni seadete leht on avatud",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(ainult siis, kui logi salvestamine kettale on sees)",
   "jobs.onlyWhen.RATING_FILTER": "(ainult siis, kui „Ainult populaarsed saidid“ on sees)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(ainult siis, kui avalikud blokeerimisloendid on sees)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(ainult siis, kui avalikud blokeerimisloendid on sees)",
+  "jobs.adaptiveRecheck": "; kuni miski ei tööta — {recheck}",
+  "jobs.defaultChoice": "{value} (vaikimisi)",
+  "jobs.every.days.single": "iga päev",
+  "jobs.every.days": {
+    "one": "iga {n} päeva järel",
+    "other": "iga {n} päeva järel"
+  },
+  "jobs.hint.updates": "Harvem uuendamine tähendab vanemaid ohuloendeid ja vanemat GeoIP andmebaasi. Need ülesanded ei käivitu kunagi sagedamini kui kord päevas.",
+  "jobs.hint.persist": "Harvem salvestamine tähendab, et arvuti ootamatul väljalülitumisel läheb rohkem kaotsi: kuni valitud intervalli jagu.",
+  "jobs.hint.reachability": "Harvem kontrollimine tähendab, et katkestust märgatakse hiljem ja mittetöötav võrdlus-DNS asendatakse hiljem: pärast kolme ebaõnnestunud kontrolli, seega pikima intervalli korral kuni 15 minuti pärast.",
+  "jobs.fixed": "Valikuta ülesannetel on kindel tempo: sellest sõltuvad järelevalve kontrollid, teavitusalast määratud paus ja selle lehe reaalajas uuendused.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(ainult siis, kui isiklik saidiloend on sees)",
+  "error.reason.JOB_NOT_EDITABLE": "selle ülesande intervalli ei saa muuta",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "intervall on lubatud vahemikust väljas"
 }

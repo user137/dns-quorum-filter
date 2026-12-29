@@ -191,7 +191,8 @@ fn flush_now(state: &AppState<ReqwestDohClient>, key: &[u8; 32], path: &Path) {
     }
 }
 
-/// The running persister: flush every [`FLUSH_INTERVAL`], and once more when
+/// The running persister: flush every [`FLUSH_INTERVAL`] (T-318: or the
+/// `[jobs]` interval), and once more when
 /// the shutdown signal fires, then return. Spawned by `orchestrate.rs` only
 /// when `[rating_filter]` was on at startup and an app-data directory
 /// existed (see [`ZoneRemovalsInit::flusher`]).
@@ -201,9 +202,10 @@ pub(crate) async fn run_zone_removal_persister(
     key: Zeroizing<[u8; 32]>,
 ) {
     let mut shutdown = state.shutdown_handle();
+    let mut intervals = state.job_intervals_watch();
     loop {
         tokio::select! {
-            () = tokio::time::sleep(FLUSH_INTERVAL) => {
+            () = crate::jobs::sleep_until_due(crate::jobs::Tunable::ZoneRemovalPersister, Duration::ZERO, &mut intervals) => {
                 flush_now(&state, &key, &path);
             }
             changed = shutdown.changed() => {

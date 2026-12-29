@@ -333,9 +333,9 @@
         <p data-i18n="common.loading">Loading…</p>
       </div>
 
-      <!-- T-230: what the service runs on its own, read-only. The list only
-           changes on a service restart, so it is fetched on load and on a
-           language switch, not on the status poll. -->
+      <!-- T-230/T-318: what the service runs on its own; some intervals can be
+           changed here. Fetched on load, on a language switch and on the SSE
+           `jobs` topic, not on the status poll. -->
       <div id="jobs-body" class="card">
         <h2 data-i18n="jobs.heading">Background tasks</h2>
         <p data-i18n="common.loading">Loading…</p>

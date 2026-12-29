@@ -524,8 +524,8 @@
   "selftest.advice.block.not_blocked.server": "Ein Eintrag Ihrer blockierten Domains wurde nicht blockiert. Starten Sie den Dienst neu; wenn es wieder passiert, sehen Sie im Dienstprotokoll nach.",
   "selftest.advice.port_53.off.server": "Aus: Der Dienst beantwortet nur sicheres DNS auf 127.0.0.1. Siehe „Port 53 für alle Programme“.",
   "jobs.heading": "Hintergrundaufgaben",
-  "jobs.intro": "Was der Filterdienst selbstständig tut und wie oft. Nur zur Information.",
-  "jobs.otherProcesses": "Der Überwachungsprozess und das Infobereichssymbol führen auch eigene Prüfungen durch: alle 5 Sekunden bzw. alle 2 Sekunden.",
+  "jobs.intro": "Was der Filterdienst selbstständig tut und wie oft. Wo eine Aufgabe eine Auswahl hat, gilt die Änderung sofort und bleibt nach einem Neustart erhalten.",
+  "jobs.otherProcesses": "Der Überwachungsprozess und das Infobereichssymbol führen auch eigene Prüfungen durch: {watcher} bzw. {tray}.",
   "jobs.adaptive": "{idle}; solange etwas fehlschlägt — {recheck}",
   "jobs.onDemand": "wenn der Überwachungsprozess anfragt",
   "jobs.every.seconds.single": "jede Sekunde",
@@ -563,5 +563,19 @@
   "jobs.note.STATUS_SAMPLER": "solange eine Einstellungsseite geöffnet ist",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(nur wenn das Speichern des Protokolls auf der Festplatte eingeschaltet ist)",
   "jobs.onlyWhen.RATING_FILTER": "(nur wenn „Nur beliebte Websites“ eingeschaltet ist)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(nur wenn öffentliche Sperrlisten eingeschaltet sind)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(nur wenn öffentliche Sperrlisten eingeschaltet sind)",
+  "jobs.adaptiveRecheck": "; solange etwas fehlschlägt — {recheck}",
+  "jobs.defaultChoice": "{value} (Standard)",
+  "jobs.every.days.single": "jeden Tag",
+  "jobs.every.days": {
+    "one": "alle {n} Tag",
+    "other": "alle {n} Tage"
+  },
+  "jobs.hint.updates": "Seltenere Aktualisierung bedeutet ältere Bedrohungslisten und eine ältere GeoIP-Datenbank. Diese Aufgaben laufen nie öfter als einmal am Tag.",
+  "jobs.hint.persist": "Selteneres Speichern bedeutet, dass mehr verloren geht, wenn der Computer unerwartet ausgeht: bis zum gewählten Intervall.",
+  "jobs.hint.reachability": "Seltenere Prüfung bedeutet, dass ein Ausfall später bemerkt und ein fehlerhaftes Referenz-DNS später ersetzt wird: nach drei fehlgeschlagenen Prüfungen, beim längsten Intervall also bis zu 15 Minuten.",
+  "jobs.fixed": "Aufgaben ohne Auswahl haben einen festen Takt: Davon hängen die Überwachungsprüfungen, die Pause über das Infobereichssymbol und die Live-Aktualisierung dieser Seite ab.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(nur wenn die persönliche Website-Liste eingeschaltet ist)",
+  "error.reason.JOB_NOT_EDITABLE": "das Intervall dieser Aufgabe kann nicht geändert werden",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "das Intervall liegt außerhalb des zulässigen Bereichs"
 }

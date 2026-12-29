@@ -27,12 +27,13 @@ pub(crate) enum Topic {
     RatingFilter,
     BlocklistBundles,
     Log,
+    Jobs,
 }
 
 impl Topic {
     /// Every topic, in a fixed order — `ChangeBus` indexes its senders by
     /// position in this list.
-    pub(crate) const ALL: [Topic; 10] = [
+    pub(crate) const ALL: [Topic; 11] = [
         Topic::Status,
         Topic::Overrides,
         Topic::Providers,
@@ -43,6 +44,7 @@ impl Topic {
         Topic::RatingFilter,
         Topic::BlocklistBundles,
         Topic::Log,
+        Topic::Jobs,
     ];
 
     /// The SSE `event:` name the client routes on.
@@ -58,6 +60,7 @@ impl Topic {
             Topic::RatingFilter => "rating-filter",
             Topic::BlocklistBundles => "blocklist-bundles",
             Topic::Log => "log",
+            Topic::Jobs => "jobs",
         }
     }
 

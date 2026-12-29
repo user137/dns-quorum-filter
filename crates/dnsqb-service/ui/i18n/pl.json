@@ -536,8 +536,8 @@
   "selftest.advice.block.not_blocked.server": "Wpis z Twojej listy blokowania nie został zablokowany. Uruchom usługę ponownie; jeśli się powtórzy, zajrzyj do dziennika usługi.",
   "selftest.advice.port_53.off.server": "Wyłączone: usługa odpowiada tylko na bezpieczny DNS pod adresem 127.0.0.1. Zobacz „Port 53 dla wszystkich programów”.",
   "jobs.heading": "Zadania w tle",
-  "jobs.intro": "Co usługa filtrowania robi sama i jak często. Tylko do informacji.",
-  "jobs.otherProcesses": "Proces nadzorczy i ikona w zasobniku też wykonują własne sprawdzenia: co 5 sekund i co 2 sekundy.",
+  "jobs.intro": "Co usługa filtrowania robi sama i jak często. Tam, gdzie zadanie ma wybór, zmiana działa od razu i zostaje zachowana po ponownym uruchomieniu.",
+  "jobs.otherProcesses": "Proces nadzorczy i ikona w zasobniku też wykonują własne sprawdzenia: {watcher} i {tray}.",
   "jobs.adaptive": "{idle}; dopóki coś nie działa — {recheck}",
   "jobs.onDemand": "gdy prosi o to proces nadzorczy",
   "jobs.every.seconds.single": "co sekundę",
@@ -581,5 +581,21 @@
   "jobs.note.STATUS_SAMPLER": "gdy otwarta jest strona ustawień",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(tylko gdy włączone jest zapisywanie dziennika na dysku)",
   "jobs.onlyWhen.RATING_FILTER": "(tylko gdy włączony jest tryb „Tylko popularne strony”)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(tylko gdy włączone są publiczne listy blokad)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(tylko gdy włączone są publiczne listy blokad)",
+  "jobs.adaptiveRecheck": "; dopóki coś nie działa — {recheck}",
+  "jobs.defaultChoice": "{value} (domyślnie)",
+  "jobs.every.days.single": "codziennie",
+  "jobs.every.days": {
+    "one": "co {n} dzień",
+    "few": "co {n} dni",
+    "many": "co {n} dni",
+    "other": "co {n} dnia"
+  },
+  "jobs.hint.updates": "Rzadsza aktualizacja oznacza starsze listy zagrożeń i starszą bazę danych GeoIP. Te zadania nigdy nie są wykonywane częściej niż raz dziennie.",
+  "jobs.hint.persist": "Rzadsze zapisywanie oznacza większą utratę, jeśli komputer niespodziewanie się wyłączy: do wybranego interwału.",
+  "jobs.hint.reachability": "Rzadsze sprawdzanie oznacza, że awaria zostanie zauważona później, a niedziałający referencyjny DNS zostanie zastąpiony później: po trzech nieudanych sprawdzeniach, czyli do 15 minut przy najdłuższym interwale.",
+  "jobs.fixed": "Zadania bez wyboru mają stałe tempo: zależą od niego sprawdzenia nadzoru, wstrzymanie z ikony w zasobniku i aktualizacje tej strony na żywo.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(tylko gdy włączona jest osobista lista stron)",
+  "error.reason.JOB_NOT_EDITABLE": "interwału tego zadania nie można zmienić",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "interwał wykracza poza dozwolony zakres"
 }

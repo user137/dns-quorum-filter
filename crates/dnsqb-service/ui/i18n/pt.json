@@ -530,8 +530,8 @@
   "selftest.advice.block.not_blocked.server": "Uma entrada da sua lista de bloqueio não foi bloqueada. Reinicie o serviço; se repetir, veja o registro do serviço.",
   "selftest.advice.port_53.off.server": "Desativado: o serviço só responde DNS seguro em 127.0.0.1. Veja «Porta 53 para todos os programas».",
   "jobs.heading": "Tarefas em segundo plano",
-  "jobs.intro": "O que o serviço de filtragem faz sozinho e com que frequência. Apenas para informação.",
-  "jobs.otherProcesses": "O processo de supervisão e o ícone da bandeja também fazem suas próprias verificações: a cada 5 segundos e a cada 2 segundos.",
+  "jobs.intro": "O que o serviço de filtragem faz sozinho e com que frequência. Quando uma tarefa tem opções, a alteração vale na hora e é mantida após uma reinicialização.",
+  "jobs.otherProcesses": "O processo de supervisão e o ícone da bandeja também fazem suas próprias verificações: {watcher} e {tray}.",
   "jobs.adaptive": "{idle}; enquanto algo falha — {recheck}",
   "jobs.onDemand": "quando o processo de supervisão pede",
   "jobs.every.seconds.single": "a cada segundo",
@@ -572,5 +572,20 @@
   "jobs.note.STATUS_SAMPLER": "enquanto uma página de configurações estiver aberta",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(somente quando salvar o registro no disco está ativado)",
   "jobs.onlyWhen.RATING_FILTER": "(somente quando «Apenas sites populares» está ativado)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(somente quando as listas de bloqueio públicas estão ativadas)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(somente quando as listas de bloqueio públicas estão ativadas)",
+  "jobs.adaptiveRecheck": "; enquanto algo falha — {recheck}",
+  "jobs.defaultChoice": "{value} (padrão)",
+  "jobs.every.days.single": "todos os dias",
+  "jobs.every.days": {
+    "one": "a cada {n} dia",
+    "many": "a cada {n} de dias",
+    "other": "a cada {n} dias"
+  },
+  "jobs.hint.updates": "Atualizar com menos frequência significa listas de ameaças mais antigas e um banco de dados GeoIP mais antigo. Essas tarefas nunca são executadas mais de uma vez por dia.",
+  "jobs.hint.persist": "Salvar com menos frequência significa perder mais se o computador desligar inesperadamente: até o intervalo escolhido.",
+  "jobs.hint.reachability": "Verificar com menos frequência significa que uma interrupção é percebida mais tarde e que um DNS de referência com falha é substituído mais tarde: após três verificações malsucedidas, ou seja, até 15 minutos no intervalo mais longo.",
+  "jobs.fixed": "Tarefas sem opções mantêm um ritmo fixo: as verificações de supervisão, a pausa pelo ícone da bandeja e as atualizações ao vivo desta página dependem dele.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(somente quando a lista pessoal de sites está ativada)",
+  "error.reason.JOB_NOT_EDITABLE": "o intervalo desta tarefa não pode ser alterado",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "o intervalo está fora do limite permitido"
 }

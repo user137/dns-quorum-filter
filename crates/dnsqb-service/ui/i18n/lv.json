@@ -530,8 +530,8 @@
   "selftest.advice.block.not_blocked.server": "Jūsu bloķēšanas saraksta ieraksts netika bloķēts. Restartējiet pakalpojumu; ja atkārtojas, skatiet pakalpojuma žurnālu.",
   "selftest.advice.port_53.off.server": "Izslēgts: pakalpojums atbild tikai uz drošo DNS adresē 127.0.0.1. Skatiet „Ports 53 visām programmām“.",
   "jobs.heading": "Fona uzdevumi",
-  "jobs.intro": "Ko filtra pakalpojums dara pats un cik bieži. Tikai informācijai.",
-  "jobs.otherProcesses": "Uzraudzības process un paziņojumu apgabala ikona arī veic savas pārbaudes: ik pēc 5 sekundēm un ik pēc 2 sekundēm.",
+  "jobs.intro": "Ko filtra pakalpojums dara pats un cik bieži. Kur uzdevumam ir izvēle, izmaiņas stājas spēkā uzreiz un saglabājas arī pēc restartēšanas.",
+  "jobs.otherProcesses": "Uzraudzības process un paziņojumu apgabala ikona arī veic savas pārbaudes: {watcher} un {tray}.",
   "jobs.adaptive": "{idle}; kamēr kaut kas nedarbojas — {recheck}",
   "jobs.onDemand": "kad uzraudzības process jautā",
   "jobs.every.seconds.single": "katru sekundi",
@@ -572,5 +572,20 @@
   "jobs.note.STATUS_SAMPLER": "kamēr ir atvērta iestatījumu lapa",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(tikai tad, ja ir ieslēgta žurnāla saglabāšana diskā)",
   "jobs.onlyWhen.RATING_FILTER": "(tikai tad, ja ir ieslēgts režīms „Tikai populāras vietnes“)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(tikai tad, ja ir ieslēgti publiskie bloķēšanas saraksti)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(tikai tad, ja ir ieslēgti publiskie bloķēšanas saraksti)",
+  "jobs.adaptiveRecheck": "; kamēr kaut kas nedarbojas — {recheck}",
+  "jobs.defaultChoice": "{value} (noklusējums)",
+  "jobs.every.days.single": "katru dienu",
+  "jobs.every.days": {
+    "zero": "ik pēc {n} dienām",
+    "one": "ik pēc {n} dienas",
+    "other": "ik pēc {n} dienām"
+  },
+  "jobs.hint.updates": "Retāka atjaunināšana nozīmē vecākus apdraudējumu sarakstus un vecāku GeoIP datubāzi. Šie uzdevumi nekad nedarbojas biežāk kā reizi dienā.",
+  "jobs.hint.persist": "Retāka saglabāšana nozīmē, ka tiek zaudēts vairāk, ja dators negaidīti izslēdzas: līdz izvēlētajam intervālam.",
+  "jobs.hint.reachability": "Retāka pārbaude nozīmē, ka pārtraukums tiek pamanīts vēlāk un nestrādājošs atsauces DNS tiek aizstāts vēlāk: pēc trim neveiksmīgām pārbaudēm, tātad garākā intervāla gadījumā līdz 15 minūtēm.",
+  "jobs.fixed": "Uzdevumiem bez izvēles ir nemainīgs ritms: no tā atkarīgas uzraudzības pārbaudes, pauze no paziņojumu apgabala ikonas un šīs lapas tiešraides atjauninājumi.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(tikai tad, ja ir ieslēgts personīgais vietņu saraksts)",
+  "error.reason.JOB_NOT_EDITABLE": "šī uzdevuma intervālu nevar mainīt",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "intervāls ir ārpus atļautā diapazona"
 }

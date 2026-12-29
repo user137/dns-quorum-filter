@@ -233,6 +233,7 @@ pub use dispatch::{
 };
 pub use geoip_updater::GeoipSource;
 pub use ip_prefix::{IpPrefix, IpPrefixError};
+pub use jobs::JobIntervals;
 pub use lifecycle::{
     clear_quit_flag, clear_removing_flag, clear_stop_flag, quit_flag_is_set, removal_in_progress,
     set_quit_flag, set_removing_flag, set_reset_config_flag, set_retry_flag, set_stop_flag,
@@ -287,6 +288,15 @@ pub use wire::{
     restrict_service_records, upstream_query, QueryPrecheck, RawPrecheck, ServiceRecordPolicy,
     BLOCK_WIRE_TTL, EDNS_UDP_PAYLOAD_SIZE,
 };
+
+/// The watchdog tick (SPEC.md §7) — `dnsqb-watcher`'s loop and this service's
+/// own `service→watcher` loop both run on it.
+#[cfg(windows)]
+pub const WATCHER_TICK: std::time::Duration = orchestrate::WATCHDOG_INTERVAL;
+
+/// How often `dnsqb-tray` asks this service for its status (T-318: one
+/// constant, so the background-tasks card can name it).
+pub const TRAY_STATUS_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 
 use hickory_proto::rr::rdata::SOA;
 use hickory_proto::rr::{Name, Record};

@@ -518,8 +518,8 @@
   "selftest.advice.block.not_blocked.server": "ブロックリストのエントリがブロックされませんでした。サービスを再起動してください。繰り返す場合はサービスのログを確認してください。",
   "selftest.advice.port_53.off.server": "オフ: サービスは 127.0.0.1 のセキュア DNS にのみ応答します。「すべてのプログラム向けのポート 53」を参照してください。",
   "jobs.heading": "バックグラウンド タスク",
-  "jobs.intro": "フィルター サービスが自動で行う処理とその頻度です。参考情報です。",
-  "jobs.otherProcesses": "監視プロセスとトレイ アイコンも、それぞれ 5 秒ごと・2 秒ごとに独自のチェックを行います。",
+  "jobs.intro": "フィルター サービスが自動で行う処理とその頻度です。選択肢があるタスクでは、変更はすぐに適用され、再起動後も保持されます。",
+  "jobs.otherProcesses": "監視プロセスとトレイ アイコンも、それぞれ {watcher}・{tray}に独自のチェックを行います。",
   "jobs.adaptive": "{idle}、問題がある間は {recheck}",
   "jobs.onDemand": "監視プロセスから要求されたとき",
   "jobs.every.seconds.single": "毎秒",
@@ -554,5 +554,18 @@
   "jobs.note.STATUS_SAMPLER": "設定ページを開いている間",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(ログのディスク保存がオンのときのみ)",
   "jobs.onlyWhen.RATING_FILTER": "(「人気サイトのみ」がオンのときのみ)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(公開ブロックリストがオンのときのみ)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(公開ブロックリストがオンのときのみ)",
+  "jobs.adaptiveRecheck": "、問題がある間は {recheck}",
+  "jobs.defaultChoice": "{value}(デフォルト)",
+  "jobs.every.days.single": "毎日",
+  "jobs.every.days": {
+    "other": "{n} 日ごと"
+  },
+  "jobs.hint.updates": "更新の頻度を下げると、脅威リストと GeoIP データベースが古くなります。これらのタスクが 1 日 1 回より頻繁に実行されることはありません。",
+  "jobs.hint.persist": "保存の頻度を下げると、コンピューターが予期せずシャットダウンしたときに失われる分が増えます。最大で、選択した間隔の分が失われます。",
+  "jobs.hint.reachability": "確認の頻度を下げると、障害に気づくのが遅れ、正常に動作しない参照DNSの置き換えも遅れます。置き換えは確認に 3 回失敗した後なので、最長の間隔では最大 15 分かかります。",
+  "jobs.fixed": "選択肢のないタスクは一定のペースで実行されます。監視のチェック、トレイ アイコンからの一時停止、このページのライブ更新がこのペースに依存しているためです。",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(個人用サイト リストがオンのときのみ)",
+  "error.reason.JOB_NOT_EDITABLE": "このタスクの間隔は変更できません",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "間隔が許容範囲外です"
 }

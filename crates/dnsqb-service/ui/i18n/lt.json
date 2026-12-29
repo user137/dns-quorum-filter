@@ -536,8 +536,8 @@
   "selftest.advice.block.not_blocked.server": "Jūsų blokavimo sąrašo įrašas nebuvo užblokuotas. Paleiskite paslaugą iš naujo; jei kartojasi, žr. paslaugos žurnalą.",
   "selftest.advice.port_53.off.server": "Išjungta: paslauga atsako tik į saugų DNS adresu 127.0.0.1. Žr. „Prievadas 53 visoms programoms“.",
   "jobs.heading": "Foninės užduotys",
-  "jobs.intro": "Ką filtro tarnyba daro pati ir kaip dažnai. Tik informacijai.",
-  "jobs.otherProcesses": "Priežiūros procesas ir dėklo piktograma taip pat atlieka savo patikras: kas 5 sekundes ir kas 2 sekundes.",
+  "jobs.intro": "Ką filtro tarnyba daro pati ir kaip dažnai. Kur užduotis turi pasirinkimą, pakeitimas įsigalioja iš karto ir išlieka po paleidimo iš naujo.",
+  "jobs.otherProcesses": "Priežiūros procesas ir dėklo piktograma taip pat atlieka savo patikras: {watcher} ir {tray}.",
   "jobs.adaptive": "{idle}; kol kas nors neveikia — {recheck}",
   "jobs.onDemand": "kai paprašo priežiūros procesas",
   "jobs.every.seconds.single": "kas sekundę",
@@ -581,5 +581,21 @@
   "jobs.note.STATUS_SAMPLER": "kol atidarytas nustatymų puslapis",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(tik kai įjungtas žurnalo įrašymas į diską)",
   "jobs.onlyWhen.RATING_FILTER": "(tik kai įjungtas režimas „Tik populiarios svetainės“)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(tik kai įjungti vieši blokavimo sąrašai)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(tik kai įjungti vieši blokavimo sąrašai)",
+  "jobs.adaptiveRecheck": "; kol kas nors neveikia — {recheck}",
+  "jobs.defaultChoice": "{value} (numatytasis)",
+  "jobs.every.days.single": "kas dieną",
+  "jobs.every.days": {
+    "one": "kas {n} dieną",
+    "few": "kas {n} dienas",
+    "many": "kas {n} dienos",
+    "other": "kas {n} dienų"
+  },
+  "jobs.hint.updates": "Rečiau atnaujinant grėsmių sąrašai ir GeoIP duomenų bazė būna senesni. Šios užduotys niekada nevykdomos dažniau nei kartą per dieną.",
+  "jobs.hint.persist": "Rečiau išsaugant prarandama daugiau, jei kompiuteris netikėtai išsijungia: iki pasirinkto intervalo.",
+  "jobs.hint.reachability": "Rečiau tikrinant sutrikimas pastebimas vėliau, o neveikiantis etaloninis DNS pakeičiamas vėliau: po trijų nesėkmingų patikrų, t. y. iki 15 minučių esant ilgiausiam intervalui.",
+  "jobs.fixed": "Užduotys be pasirinkimo vykdomos pastoviu tempu: nuo jo priklauso priežiūros patikros, pristabdymas iš dėklo piktogramos ir šio puslapio atnaujinimas realiuoju laiku.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(tik kai įjungtas asmeninis svetainių sąrašas)",
+  "error.reason.JOB_NOT_EDITABLE": "šios užduoties intervalo pakeisti negalima",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "intervalas yra už leistinų ribų"
 }

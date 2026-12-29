@@ -524,8 +524,8 @@
   "selftest.advice.block.not_blocked.server": "En post blandt dine blokerede domæner blev ikke blokeret. Genstart tjenesten; hvis det sker igen, så se tjenestens log.",
   "selftest.advice.port_53.off.server": "Slået fra: tjenesten svarer kun på sikker DNS på 127.0.0.1. Se „Port 53 til alle programmer“.",
   "jobs.heading": "Baggrundsopgaver",
-  "jobs.intro": "Hvad filtertjenesten gør af sig selv, og hvor ofte. Kun til orientering.",
-  "jobs.otherProcesses": "Overvågningsprocessen og ikonet i meddelelsesområdet kører også deres egne kontroller: hvert 5. sekund og hvert 2. sekund.",
+  "jobs.intro": "Hvad filtertjenesten gør af sig selv, og hvor ofte. Hvor en opgave har et valg, træder ændringen i kraft med det samme og bevares efter en genstart.",
+  "jobs.otherProcesses": "Overvågningsprocessen og ikonet i meddelelsesområdet kører også deres egne kontroller: {watcher} og {tray}.",
   "jobs.adaptive": "{idle}; mens noget fejler — {recheck}",
   "jobs.onDemand": "når overvågningsprocessen spørger",
   "jobs.every.seconds.single": "hvert sekund",
@@ -563,5 +563,19 @@
   "jobs.note.STATUS_SAMPLER": "mens en indstillingsside er åben",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(kun når lagring af loggen på disken er slået til)",
   "jobs.onlyWhen.RATING_FILTER": "(kun når „Kun populære websteder“ er slået til)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(kun når offentlige blokeringslister er slået til)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(kun når offentlige blokeringslister er slået til)",
+  "jobs.adaptiveRecheck": "; mens noget fejler — {recheck}",
+  "jobs.defaultChoice": "{value} (standard)",
+  "jobs.every.days.single": "hver dag",
+  "jobs.every.days": {
+    "one": "hver {n}. dag",
+    "other": "hver {n}. dag"
+  },
+  "jobs.hint.updates": "Sjældnere opdatering betyder ældre trusselslister og en ældre GeoIP-database. Disse opgaver kører aldrig oftere end én gang om dagen.",
+  "jobs.hint.persist": "Sjældnere lagring betyder, at der går mere tabt, hvis computeren slukker uventet: op til det valgte interval.",
+  "jobs.hint.reachability": "Sjældnere kontrol betyder, at et udfald opdages senere, og at en reference-DNS, der fejler, udskiftes senere: efter tre mislykkede kontroller, altså op til 15 minutter ved det længste interval.",
+  "jobs.fixed": "Opgaver uden valg har et fast tempo: overvågningens kontroller, pausen fra meddelelsesområdet og denne sides live-opdateringer afhænger af det.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(kun når den personlige liste over websteder er slået til)",
+  "error.reason.JOB_NOT_EDITABLE": "denne opgaves interval kan ikke ændres",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "intervallet ligger uden for det tilladte område"
 }

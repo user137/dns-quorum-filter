@@ -51,10 +51,11 @@ use crate::blocklist_download::{
 };
 use crate::config::BlocklistBundlesConfig;
 use crate::dispatch::AppState;
+use crate::jobs::{self, JobIntervals, Parked, Tunable};
 use crate::normalize_domain;
 use crate::paths::write_atomic;
 use crate::public_suffix::{Psl, PSL_DAT};
-use crate::refresh_schedule::{first_cycle_delay, oldest_mtime};
+use crate::refresh_schedule::{last_success_age, oldest_mtime};
 use crate::upstream::ReqwestDohClient;
 
 /// Subdirectory of the app-data directory the raw per-source text files live
@@ -558,22 +559,22 @@ pub async fn run_blocklist_updater(
     state: Arc<AppState<ReqwestDohClient>>,
 ) {
     let wake = state.blocklist_bundles_refresh_wake_handle();
+    let mut intervals = state.job_intervals_watch();
     let config = state.blocklist_bundles_config_snapshot();
     if bundles_active(&config) {
         warm_load_from_disk(&app_data, &state, config.sources.clone()).await;
-        let first = first_cycle_delay(
+        let age = last_success_age(
             SystemTime::now(),
             selected_sources_last_success(&app_data, config.sources.as_deref()),
-            BLOCKLIST_CHECK_INTERVAL,
         );
-        if !first.is_zero() {
+        if age < intervals.borrow().get(Tunable::BlocklistUpdater) {
             tracing::info!("blocklist bundles on disk are fresh, first check deferred");
-            park_until_due(&wake, first).await;
+            park(&wake, age, &mut intervals).await;
         }
     }
     loop {
         refresh_all_sources(&client, &app_data, &state).await;
-        park_until_due(&wake, BLOCKLIST_CHECK_INTERVAL).await;
+        park(&wake, Duration::ZERO, &mut intervals).await;
     }
 }
 
@@ -623,15 +624,16 @@ fn selected_sources_last_success(
     )
 }
 
-/// Park between refresh cycles: return when the periodic timer elapses **or**
-/// a `wake_blocklist_bundles_refresh()` signal fires. Identical shape to
-/// `topn_updater::park_until_due` (a `notify_one` left before this is entered
-/// is remembered — one permit — so a config reload during an in-flight
-/// refresh still resolves the next park immediately).
-async fn park_until_due(wake: &Notify, after: Duration) {
-    tokio::select! {
-        () = tokio::time::sleep(after) => {}
-        () = wake.notified() => tracing::info!("blocklist-bundle refresh woken by a config reload"),
+/// [`jobs::park_until_due`] for this updater, logging a wake.
+async fn park(
+    wake: &Notify,
+    age_at_start: Duration,
+    intervals: &mut tokio::sync::watch::Receiver<JobIntervals>,
+) {
+    if jobs::park_until_due(wake, Tunable::BlocklistUpdater, age_at_start, intervals).await
+        == Parked::Woken
+    {
+        tracing::info!("blocklist-bundle refresh woken by a config reload");
     }
 }
 

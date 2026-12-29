@@ -524,8 +524,8 @@
   "selftest.advice.block.not_blocked.server": "Een item uit je blokkeerlijst werd niet geblokkeerd. Start de service opnieuw; als het zich herhaalt, bekijk het servicelogboek.",
   "selftest.advice.port_53.off.server": "Uit: de service beantwoordt alleen beveiligde DNS op 127.0.0.1. Zie „Poort 53 voor alle programma's“.",
   "jobs.heading": "Achtergrondtaken",
-  "jobs.intro": "Wat de filterdienst zelf doet, en hoe vaak. Alleen ter informatie.",
-  "jobs.otherProcesses": "Het bewakingsproces en het systeemvakpictogram voeren ook hun eigen controles uit: elke 5 seconden en elke 2 seconden.",
+  "jobs.intro": "Wat de filterdienst zelf doet, en hoe vaak. Waar een taak een keuze heeft, geldt de wijziging meteen en blijft ze bewaard na een herstart.",
+  "jobs.otherProcesses": "Het bewakingsproces en het systeemvakpictogram voeren ook hun eigen controles uit: {watcher} en {tray}.",
   "jobs.adaptive": "{idle}; zolang er iets misgaat — {recheck}",
   "jobs.onDemand": "wanneer het bewakingsproces erom vraagt",
   "jobs.every.seconds.single": "elke seconde",
@@ -563,5 +563,19 @@
   "jobs.note.STATUS_SAMPLER": "zolang er een instellingenpagina open is",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(alleen als opslaan van het logboek op schijf aan staat)",
   "jobs.onlyWhen.RATING_FILTER": "(alleen als „Alleen populaire sites“ aan staat)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(alleen als openbare blokkeerlijsten aan staan)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(alleen als openbare blokkeerlijsten aan staan)",
+  "jobs.adaptiveRecheck": "; zolang er iets misgaat — {recheck}",
+  "jobs.defaultChoice": "{value} (standaard)",
+  "jobs.every.days.single": "elke dag",
+  "jobs.every.days": {
+    "one": "elke {n} dag",
+    "other": "elke {n} dagen"
+  },
+  "jobs.hint.updates": "Minder vaak bijwerken betekent oudere dreigingslijsten en een oudere GeoIP-database. Deze taken worden nooit vaker dan één keer per dag uitgevoerd.",
+  "jobs.hint.persist": "Minder vaak opslaan betekent dat er meer verloren gaat als de computer onverwacht uitvalt: tot het gekozen interval.",
+  "jobs.hint.reachability": "Minder vaak controleren betekent dat een storing later wordt opgemerkt en dat een falende referentie-DNS later wordt vervangen: na drie mislukte controles, dus tot 15 minuten bij het langste interval.",
+  "jobs.fixed": "Taken zonder keuze hebben een vast tempo: de bewakingscontroles, de pauze via het systeemvakpictogram en de live-updates van deze pagina zijn ervan afhankelijk.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(alleen als de persoonlijke lijst met sites aan staat)",
+  "error.reason.JOB_NOT_EDITABLE": "het interval van deze taak kan niet worden gewijzigd",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "het interval valt buiten het toegestane bereik"
 }

@@ -2294,6 +2294,7 @@ const TOPIC_REFRESH = {
   cctld: () => refreshCctldBlock(BACKGROUND),
   "rating-filter": () => refreshRatingFilter(BACKGROUND),
   "blocklist-bundles": () => refreshBlocklistBundles(BACKGROUND),
+  jobs: () => refreshJobs(BACKGROUND),
   log: scheduleLogRefresh,
 };
 let eventSource = null;
@@ -2819,10 +2820,22 @@ async function refreshCacheConfig(mode) {
   }
 }
 
-// --- T-230: background tasks (#jobs-body), read-only ---
+// --- T-230: background tasks (#jobs-body); T-318: some intervals editable ---
 
 async function getJobs() {
   const response = await adminFetch("/admin/jobs");
+  if (!response.ok) {
+    throw await responseError(response);
+  }
+  return response.json();
+}
+
+async function setJobInterval(id, secs) {
+  const response = await adminFetch("/admin/jobs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, secs }),
+  });
   if (!response.ok) {
     throw await responseError(response);
   }
@@ -2833,10 +2846,11 @@ function hasDictKey(key) {
   return Object.prototype.hasOwnProperty.call(DICT, key);
 }
 
-// Whole hours, else whole minutes, else seconds; 1 gets its own word
+// Whole days, else whole hours, minutes, seconds; 1 gets its own word
 // ("every minute"), the rest a plural template.
 function jobEvery(secs) {
   const units = [
+    [86400, "days"],
     [3600, "hours"],
     [60, "minutes"],
     [1, "seconds"],
@@ -2877,6 +2891,147 @@ function jobsHeading() {
   return heading;
 }
 
+// The interval a row's select edits: the idle one for the adaptive check.
+function jobCurrentSecs(schedule) {
+  if (schedule && schedule.kind === "EVERY") {
+    return schedule.secs;
+  }
+  if (schedule && schedule.kind === "ADAPTIVE") {
+    return schedule.idle_secs;
+  }
+  return null;
+}
+
+const JOB_HINT_KEY = {
+  GEOIP_UPDATER: "jobs.hint.updates",
+  TOPN_UPDATER: "jobs.hint.updates",
+  BLOCKLIST_UPDATER: "jobs.hint.updates",
+  QUERY_LOG_PERSISTER: "jobs.hint.persist",
+  CACHE_PERSISTER: "jobs.hint.persist",
+  ZONE_REMOVAL_PERSISTER: "jobs.hint.persist",
+  PERSONAL_ZONE_TASK: "jobs.hint.persist",
+  REACHABILITY_PROBER: "jobs.hint.reachability",
+};
+
+let jobsOutcome = null;
+let jobsSaving = false;
+
+// A closed select on Windows fires `change` for every arrow-key step, so a
+// keyboard change is sent on Enter or when focus leaves; a mouse pick at once.
+function jobIntervalSelect(job, current) {
+  const range = job.editable;
+  const select = document.createElement("select");
+  select.id = `job-interval-${job.id}`;
+  const values = Array.isArray(range.choices) ? range.choices.slice() : [];
+  if (current !== null && !values.includes(current)) {
+    values.push(current);
+    values.sort((a, b) => a - b);
+  }
+  for (const secs of values) {
+    const option = document.createElement("option");
+    option.value = String(secs);
+    const label = jobEvery(secs);
+    option.textContent = secs === range.default_secs ? t("jobs.defaultChoice", { value: label }) : label;
+    option.selected = secs === current;
+    select.appendChild(option);
+  }
+  let viaKeyboard = false;
+  const commit = () => {
+    const secs = Number(select.value);
+    if (jobsSaving || secs === current || !Number.isFinite(secs)) {
+      return;
+    }
+    saveJobInterval(job.id, secs);
+  };
+  select.addEventListener("pointerdown", () => {
+    viaKeyboard = false;
+  });
+  select.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      // After the browser's own handling: Enter in an open list picks the
+      // highlighted option first.
+      setTimeout(commit, 0);
+    } else {
+      viaKeyboard = true;
+    }
+  });
+  select.addEventListener("change", () => {
+    if (!viaKeyboard) {
+      commit();
+    }
+  });
+  select.addEventListener("blur", commit);
+  return select;
+}
+
+async function saveJobInterval(id, secs) {
+  jobsSaving = true;
+  // Disabling the focused select (Tab from one row to the next saves on blur)
+  // drops focus to <body>; the fresh render gives it back.
+  const active = document.activeElement;
+  const focusedId = active && active.tagName === "SELECT" ? active.id : null;
+  jobsBody.querySelectorAll("select").forEach((el) => {
+    el.disabled = true;
+  });
+  try {
+    const data = await setJobInterval(id, secs);
+    jobsOutcome = data.persisted === false ? { notPersisted: true } : null;
+    paint(jobsBody, null, () => renderJobs(data), () => refreshJobs(BACKGROUND));
+  } catch (err) {
+    jobsOutcome = { error: err };
+    // A fresh render puts the server's value back in the select.
+    await refreshJobs(null);
+  } finally {
+    jobsSaving = false;
+    const lost = !document.activeElement || document.activeElement === document.body;
+    const again = focusedId && lost ? document.getElementById(focusedId) : null;
+    if (again && !again.disabled) {
+      again.focus();
+    }
+  }
+}
+
+function renderJobRow(job) {
+  const item = document.createElement("li");
+  const nameKey = `jobs.name.${job.id}`;
+  const nameNode = hasDictKey(nameKey) ? document.createTextNode(t(nameKey)) : rawText(String(job.id));
+  const current = job.editable ? jobCurrentSecs(job.schedule) : null;
+  if (job.editable && current !== null) {
+    const label = document.createElement("label");
+    label.htmlFor = `job-interval-${job.id}`;
+    const name = document.createElement("strong");
+    name.appendChild(nameNode);
+    label.appendChild(name);
+    item.appendChild(label);
+    item.appendChild(document.createTextNode(" — "));
+    item.appendChild(jobIntervalSelect(job, current));
+    if (job.schedule.kind === "ADAPTIVE") {
+      item.appendChild(
+        document.createTextNode(t("jobs.adaptiveRecheck", { recheck: jobEvery(job.schedule.recheck_secs) })),
+      );
+    }
+  } else {
+    const name = document.createElement("strong");
+    name.appendChild(nameNode);
+    item.appendChild(name);
+    item.appendChild(document.createTextNode(" — "));
+    const schedule = jobScheduleText(job.schedule);
+    item.appendChild(schedule === null ? rawText(JSON.stringify(job.schedule)) : document.createTextNode(schedule));
+  }
+  const noteKey = `jobs.note.${job.id}`;
+  if (hasDictKey(noteKey)) {
+    item.appendChild(document.createTextNode(` ${t(noteKey)}`));
+  }
+  const whenKey = `jobs.onlyWhen.${job.only_when}`;
+  if (job.only_when && hasDictKey(whenKey)) {
+    item.appendChild(document.createTextNode(` ${t(whenKey)}`));
+  } else if (job.only_when) {
+    item.appendChild(document.createTextNode(" "));
+    item.appendChild(rawText(String(job.only_when)));
+  }
+  return item;
+}
+
 function renderJobs(data) {
   jobsBody.textContent = "";
   jobsBody.appendChild(jobsHeading());
@@ -2885,37 +3040,55 @@ function renderJobs(data) {
   intro.className = "card-intro";
   intro.textContent = t("jobs.intro");
   jobsBody.appendChild(intro);
+  if (jobsOutcome && jobsOutcome.notPersisted) {
+    const warn = document.createElement("div");
+    warn.className = "notice warn";
+    warn.textContent = t("warning.notPersisted");
+    jobsBody.appendChild(warn);
+  } else if (jobsOutcome && jobsOutcome.error) {
+    const panel = document.createElement("div");
+    panel.className = "notice warn";
+    panel.setAttribute("role", "alert");
+    panel.textContent = t("error.generic", { message: errorMessage(jobsOutcome.error) });
+    jobsBody.appendChild(panel);
+  }
   const list = document.createElement("ul");
   list.className = "jobs-list";
   for (const job of jobs) {
-    const item = document.createElement("li");
-    const name = document.createElement("strong");
-    const nameKey = `jobs.name.${job.id}`;
-    name.appendChild(hasDictKey(nameKey) ? document.createTextNode(t(nameKey)) : rawText(String(job.id)));
-    item.appendChild(name);
-    item.appendChild(document.createTextNode(" — "));
-    const schedule = jobScheduleText(job.schedule);
-    item.appendChild(schedule === null ? rawText(JSON.stringify(job.schedule)) : document.createTextNode(schedule));
-    const noteKey = `jobs.note.${job.id}`;
-    if (hasDictKey(noteKey)) {
-      item.appendChild(document.createTextNode(` ${t(noteKey)}`));
-    }
-    const whenKey = `jobs.onlyWhen.${job.only_when}`;
-    if (job.only_when && hasDictKey(whenKey)) {
-      item.appendChild(document.createTextNode(` ${t(whenKey)}`));
-    } else if (job.only_when) {
-      item.appendChild(document.createTextNode(" "));
-      item.appendChild(rawText(String(job.only_when)));
-    }
-    list.appendChild(item);
+    list.appendChild(renderJobRow(job));
   }
   jobsBody.appendChild(list);
-  // The watcher and the tray exist exactly when the service runs the
-  // watchdog loop against them.
-  if (jobs.some((job) => job.id === "SERVICE_TO_WATCHER_WATCHDOG")) {
+  const hints = [];
+  for (const job of jobs) {
+    const key = JOB_HINT_KEY[job.id];
+    if (job.editable && key && !hints.includes(key)) {
+      hints.push(key);
+    }
+  }
+  if (hints.length > 0) {
+    const notes = document.createElement("ul");
+    notes.className = "jobs-hints";
+    for (const key of hints) {
+      const note = document.createElement("li");
+      note.textContent = t(key);
+      notes.appendChild(note);
+    }
+    jobsBody.appendChild(notes);
+  }
+  if (jobs.some((job) => !job.editable)) {
+    const fixed = document.createElement("p");
+    fixed.className = "empty-note";
+    fixed.textContent = t("jobs.fixed");
+    jobsBody.appendChild(fixed);
+  }
+  const others = data.other_processes;
+  if (others && Number.isFinite(others.watcher_secs) && Number.isFinite(others.tray_secs)) {
     const note = document.createElement("p");
     note.className = "empty-note";
-    note.textContent = t("jobs.otherProcesses");
+    note.textContent = t("jobs.otherProcesses", {
+      watcher: jobEvery(others.watcher_secs),
+      tray: jobEvery(others.tray_secs),
+    });
     jobsBody.appendChild(note);
   }
 }

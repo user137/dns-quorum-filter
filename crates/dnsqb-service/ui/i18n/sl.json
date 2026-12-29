@@ -536,8 +536,8 @@
   "selftest.advice.block.not_blocked.server": "Vnos z vašega seznama blokiranih domen ni bil blokiran. Znova zaženite storitev; če se ponovi, si oglejte dnevnik storitve.",
   "selftest.advice.port_53.off.server": "Izklopljeno: storitev odgovarja samo na varni DNS na 127.0.0.1. Glejte »Vrata 53 za vse programe«.",
   "jobs.heading": "Opravila v ozadju",
-  "jobs.intro": "Kaj storitev filtra počne sama in kako pogosto. Samo v vednost.",
-  "jobs.otherProcesses": "Nadzorni proces in ikona v sistemski vrstici izvajata tudi lastna preverjanja: vsakih 5 sekund in vsaki 2 sekundi.",
+  "jobs.intro": "Kaj storitev filtra počne sama in kako pogosto. Kjer ima opravilo izbiro, sprememba velja takoj in se ohrani tudi po ponovnem zagonu.",
+  "jobs.otherProcesses": "Nadzorni proces in ikona v sistemski vrstici izvajata tudi lastna preverjanja: {watcher} in {tray}.",
   "jobs.adaptive": "{idle}; dokler kaj ne deluje — {recheck}",
   "jobs.onDemand": "ko vpraša nadzorni proces",
   "jobs.every.seconds.single": "vsako sekundo",
@@ -581,5 +581,21 @@
   "jobs.note.STATUS_SAMPLER": "dokler je odprta stran z nastavitvami",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(samo ko je vklopljeno shranjevanje dnevnika na disk)",
   "jobs.onlyWhen.RATING_FILTER": "(samo ko je vklopljena funkcija »Samo priljubljena spletna mesta«)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(samo ko so vklopljeni javni seznami blokiranja)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(samo ko so vklopljeni javni seznami blokiranja)",
+  "jobs.adaptiveRecheck": "; dokler kaj ne deluje — {recheck}",
+  "jobs.defaultChoice": "{value} (privzeto)",
+  "jobs.every.days.single": "vsak dan",
+  "jobs.every.days": {
+    "one": "vsak {n} dan",
+    "two": "vsaka {n} dneva",
+    "few": "vsake {n} dni",
+    "other": "vsakih {n} dni"
+  },
+  "jobs.hint.updates": "Redkejše posodabljanje pomeni starejše sezname groženj in starejšo bazo podatkov GeoIP. Ta opravila se nikoli ne izvajajo pogosteje kot enkrat na dan.",
+  "jobs.hint.persist": "Redkejše shranjevanje pomeni večjo izgubo, če se računalnik nepričakovano izklopi: do izbranega intervala.",
+  "jobs.hint.reachability": "Redkejše preverjanje pomeni, da bo izpad opažen pozneje, nedelujoči referenčni DNS pa zamenjan pozneje: po treh neuspelih preverjanjih, torej do 15 minut pri najdaljšem intervalu.",
+  "jobs.fixed": "Opravila brez izbire imajo stalen ritem: od njega so odvisna nadzorna preverjanja, začasna ustavitev iz ikone v sistemski vrstici in sprotne posodobitve te strani.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(samo ko je vklopljen osebni seznam spletnih mest)",
+  "error.reason.JOB_NOT_EDITABLE": "intervala tega opravila ni mogoče spremeniti",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "interval je zunaj dovoljenega obsega"
 }

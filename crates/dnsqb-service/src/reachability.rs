@@ -58,6 +58,10 @@ pub const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 /// Gap between probe cycles while the network is steadily `Online`. 60 s
 /// (user decision, ARCH-20 / wave 15): halves the baseline `DoH` heartbeat
 /// against 30 s, at the cost of up to a minute before an outage is noticed.
+/// The default only: T-318's `[jobs] reachability_idle_secs` (1–5 min) sets
+/// the live value, which also paces the baseline heartbeat — and so how soon
+/// a dead reference DNS is replaced (`baseline_selector::SWITCH_THRESHOLD`
+/// cycles).
 pub const IDLE_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Gap between probe cycles while `Offline`, or right after the verdict
@@ -202,6 +206,7 @@ pub async fn run_reachability_prober(
     let mut debounce = OfflineDebounce::default();
     let mut rotation = MarkerRotation::default();
     let mut last_raw = None;
+    let mut intervals = state.job_intervals_watch();
     loop {
         let steady = last_raw == Some(NetworkReachability::Online);
         let raw = probe_cycle(steady, &mut rotation, |i| probe_one(&client, MARKERS[i])).await;
@@ -221,9 +226,19 @@ pub async fn run_reachability_prober(
         if should_probe_baseline(raw, state.domain_sharing_consent_snapshot()) {
             probe_baseline_health(&state, &sentinel).await;
         }
-        let delay = next_probe_delay(previous, raw);
+        let steady = next_probe_delay(previous, raw) == IDLE_INTERVAL;
         previous = current;
-        tokio::time::sleep(delay).await;
+        if steady {
+            // T-318: the idle interval is the `[jobs]` one, noticed mid-sleep.
+            crate::jobs::sleep_until_due(
+                crate::jobs::Tunable::ReachabilityIdle,
+                Duration::ZERO,
+                &mut intervals,
+            )
+            .await;
+        } else {
+            tokio::time::sleep(RECHECK_INTERVAL).await;
+        }
     }
 }
 

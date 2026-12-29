@@ -530,8 +530,8 @@
   "selftest.advice.block.not_blocked.server": "Una voce del tuo elenco di blocco non è stata bloccata. Riavvia il servizio; se si ripete, consulta il registro del servizio.",
   "selftest.advice.port_53.off.server": "Disattivato: il servizio risponde solo al DNS sicuro su 127.0.0.1. Vedi «Porta 53 per tutti i programmi».",
   "jobs.heading": "Attività in background",
-  "jobs.intro": "Cosa fa da solo il servizio di filtro e con quale frequenza. Solo a titolo informativo.",
-  "jobs.otherProcesses": "Anche il processo di supervisione e l'icona nell'area di notifica eseguono i propri controlli: ogni 5 secondi e ogni 2 secondi.",
+  "jobs.intro": "Cosa fa da solo il servizio di filtro e con quale frequenza. Dove un'attività offre una scelta, la modifica si applica subito e resta valida dopo un riavvio.",
+  "jobs.otherProcesses": "Anche il processo di supervisione e l'icona nell'area di notifica eseguono i propri controlli: {watcher} e {tray}.",
   "jobs.adaptive": "{idle}; finché qualcosa non funziona — {recheck}",
   "jobs.onDemand": "quando lo chiede il processo di supervisione",
   "jobs.every.seconds.single": "ogni secondo",
@@ -572,5 +572,20 @@
   "jobs.note.STATUS_SAMPLER": "finché è aperta una pagina delle impostazioni",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(solo quando è attivo il salvataggio del registro su disco)",
   "jobs.onlyWhen.RATING_FILTER": "(solo quando «Solo siti popolari» è attivo)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(solo quando le liste di blocco pubbliche sono attive)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(solo quando le liste di blocco pubbliche sono attive)",
+  "jobs.adaptiveRecheck": "; finché qualcosa non funziona — {recheck}",
+  "jobs.defaultChoice": "{value} (predefinito)",
+  "jobs.every.days.single": "ogni giorno",
+  "jobs.every.days": {
+    "one": "ogni {n} giorno",
+    "many": "ogni {n} di giorni",
+    "other": "ogni {n} giorni"
+  },
+  "jobs.hint.updates": "Aggiornare meno spesso significa liste di minacce più vecchie e un database GeoIP più vecchio. Queste attività non vengono mai eseguite più di una volta al giorno.",
+  "jobs.hint.persist": "Salvare meno spesso significa perdere di più se il computer si spegne inaspettatamente: fino all'intervallo scelto.",
+  "jobs.hint.reachability": "Controllare meno spesso significa accorgersi più tardi di un'interruzione e sostituire più tardi un DNS di riferimento che non funziona: dopo tre controlli falliti, quindi fino a 15 minuti con l'intervallo più lungo.",
+  "jobs.fixed": "Le attività senza scelta mantengono un ritmo fisso: ne dipendono i controlli di supervisione, la pausa dall'icona nell'area di notifica e gli aggiornamenti in tempo reale di questa pagina.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(solo quando la lista personale di siti è attiva)",
+  "error.reason.JOB_NOT_EDITABLE": "l'intervallo di questa attività non può essere modificato",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "l'intervallo non rientra nei limiti consentiti"
 }

@@ -50,6 +50,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::blocklist_download::BLOCKLIST_SOURCES;
 use crate::cache::CacheConfig;
+use crate::jobs::{JobIntervals, Tunable};
 use crate::query_log::LogRetention;
 use crate::timeout::TimeoutMode;
 use crate::topn_download::AVAILABLE_TOPN_LISTS;
@@ -354,6 +355,16 @@ pub enum ConfigError {
     /// those names would silently stay unanswerable.
     #[error("[local_forwarder] suffixes are set but server is not")]
     LocalForwarderWithoutServer,
+    /// A `[jobs]` interval outside its task's bounds (T-318).
+    #[error("[jobs] {key} must be between {min_secs} and {max_secs} seconds")]
+    JobIntervalOutOfRange {
+        /// The `[jobs]` key.
+        key: &'static str,
+        /// The shortest accepted interval.
+        min_secs: u64,
+        /// The longest accepted interval.
+        max_secs: u64,
+    },
     /// A `[personal_zone]` `*_window_days` field was `0` or exceeded
     /// [`MAX_PERSONAL_ZONE_WINDOW_DAYS`] (T-138, Батч 4.5) — `0` would make
     /// every inclusion check vacuously empty, and an unbounded value would
@@ -1053,6 +1064,10 @@ pub struct ResolverConfig {
     /// T-305 batch 6 — `[lan]`. Server edition only; not admin-mutable,
     /// carried through `PersistTarget` like `admin`.
     pub lan: LanConfig,
+    /// T-318 — `[jobs]`, the background tasks' intervals. Admin route
+    /// `POST /admin/jobs`; persisted live via
+    /// `AppState::live_resolver_config` (ARCH-09), never `PersistTarget`.
+    pub jobs: JobIntervals,
 }
 
 impl Default for ResolverConfig {
@@ -1079,6 +1094,7 @@ impl Default for ResolverConfig {
             local_forwarder: LocalForwarderConfig::default(),
             admin: AdminConfig::default(),
             lan: LanConfig::default(),
+            jobs: JobIntervals::default(),
         }
     }
 }
@@ -1177,6 +1193,7 @@ impl ResolverConfig {
         let personal_zone = validate_personal_zone(&file.personal_zone)?;
         let local_forwarder = validate_local_forwarder(&file.local_forwarder)?;
         let lan = lan_from_file(&file, &local_forwarder)?;
+        let jobs = file.jobs.to_live()?;
         // `None` (no `sources` key) skips validation entirely — it means
         // "every current source", not an empty explicit list (struct doc on
         // `BlocklistBundlesConfig`); only an explicit `Some(_)` gets the
@@ -1236,6 +1253,7 @@ impl ResolverConfig {
             local_forwarder,
             admin,
             lan,
+            jobs,
         })
     }
 
@@ -1327,6 +1345,7 @@ impl ResolverConfig {
                     .map(ToString::to_string)
                     .collect(),
             },
+            jobs: JobsConfigFile::from_live(&self.jobs),
         };
         let toml = toml::to_string(&file).map_err(ConfigError::TomlSerialize)?;
         crate::paths::write_atomic(path, toml.as_bytes()).map_err(ConfigError::Io)
@@ -1541,6 +1560,95 @@ struct ResolverConfigFile {
     #[cfg(feature = "server")]
     #[serde(skip_serializing_if = "LanConfigFile::is_empty")]
     lan: LanConfigFile,
+    /// T-318 — see [`ResolverConfig::jobs`]. Holds only the intervals that
+    /// differ from the default, and is left out while there are none, so an
+    /// untouched file never reaches an older build (whose
+    /// `deny_unknown_fields` would refuse it).
+    #[serde(skip_serializing_if = "JobsConfigFile::is_empty")]
+    jobs: JobsConfigFile,
+}
+
+/// TOML-facing shape for [`JobIntervals`] (T-318): seconds per
+/// [`Tunable`], absent = the task's default.
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+struct JobsConfigFile {
+    #[serde(
+        rename = "reachability_idle_secs",
+        skip_serializing_if = "Option::is_none"
+    )]
+    reachability_idle: Option<u64>,
+    #[serde(rename = "geoip_update_secs", skip_serializing_if = "Option::is_none")]
+    geoip_update: Option<u64>,
+    #[serde(rename = "topn_update_secs", skip_serializing_if = "Option::is_none")]
+    topn_update: Option<u64>,
+    #[serde(
+        rename = "blocklist_update_secs",
+        skip_serializing_if = "Option::is_none"
+    )]
+    blocklist_update: Option<u64>,
+    #[serde(
+        rename = "query_log_flush_secs",
+        skip_serializing_if = "Option::is_none"
+    )]
+    query_log_flush: Option<u64>,
+    #[serde(rename = "cache_flush_secs", skip_serializing_if = "Option::is_none")]
+    cache_flush: Option<u64>,
+    #[serde(
+        rename = "zone_removal_flush_secs",
+        skip_serializing_if = "Option::is_none"
+    )]
+    zone_removal_flush: Option<u64>,
+    #[serde(rename = "personal_zone_secs", skip_serializing_if = "Option::is_none")]
+    personal_zone: Option<u64>,
+}
+
+impl JobsConfigFile {
+    fn field(&mut self, tunable: Tunable) -> &mut Option<u64> {
+        match tunable {
+            Tunable::ReachabilityIdle => &mut self.reachability_idle,
+            Tunable::GeoipUpdater => &mut self.geoip_update,
+            Tunable::TopnUpdater => &mut self.topn_update,
+            Tunable::BlocklistUpdater => &mut self.blocklist_update,
+            Tunable::QueryLogPersister => &mut self.query_log_flush,
+            Tunable::CachePersister => &mut self.cache_flush,
+            Tunable::ZoneRemovalPersister => &mut self.zone_removal_flush,
+            Tunable::PersonalZoneTask => &mut self.personal_zone,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn from_live(intervals: &JobIntervals) -> Self {
+        let mut file = Self::default();
+        for tunable in Tunable::ALL {
+            let interval = intervals.get(tunable);
+            if interval != tunable.range().default {
+                *file.field(tunable) = Some(interval.as_secs());
+            }
+        }
+        file
+    }
+
+    fn to_live(mut self) -> Result<JobIntervals, ConfigError> {
+        let mut intervals = JobIntervals::default();
+        for tunable in Tunable::ALL {
+            if let Some(secs) = *self.field(tunable) {
+                let Some(interval) = tunable.checked(secs) else {
+                    let range = tunable.range();
+                    return Err(ConfigError::JobIntervalOutOfRange {
+                        key: tunable.config_key(),
+                        min_secs: range.min.as_secs(),
+                        max_secs: range.max.as_secs(),
+                    });
+                };
+                intervals = intervals.with(tunable, interval);
+            }
+        }
+        Ok(intervals)
+    }
 }
 
 /// One `[[providers]]` array-of-tables entry (T-72/T-73). For a built-in
@@ -1643,6 +1751,7 @@ impl Default for ResolverConfigFile {
             admin: None,
             #[cfg(feature = "server")]
             lan: LanConfigFile::default(),
+            jobs: JobsConfigFile::default(),
         }
     }
 }
@@ -1835,6 +1944,7 @@ mod tests {
         GeoipConfig, LimitsConfig, PersonalZoneConfig, RatingFilterConfig, ResolverConfig,
         DEFAULT_ADMIN_PORT,
     };
+    use crate::jobs::{JobIntervals, Tunable};
     use crate::query_log::LogRetention;
     use crate::timeout::TimeoutMode;
     use crate::upstream::{builtin_preset, BlockSignature, Category, ProviderEntry};
@@ -1906,6 +2016,7 @@ mod tests {
                 local_forwarder: crate::config::LocalForwarderConfig::default(),
                 admin: AdminConfig::default(),
                 lan: crate::config::LanConfig::default(),
+                jobs: crate::jobs::JobIntervals::default(),
             }
         );
     }
@@ -2199,6 +2310,15 @@ mod tests {
             local_forwarder: crate::config::LocalForwarderConfig::default(),
             admin: AdminConfig { port: 9000 },
             lan: crate::config::LanConfig::default(),
+            jobs: crate::jobs::JobIntervals::default()
+                .with(
+                    crate::jobs::Tunable::GeoipUpdater,
+                    std::time::Duration::from_hours(72),
+                )
+                .with(
+                    crate::jobs::Tunable::CachePersister,
+                    std::time::Duration::from_secs(15),
+                ),
         };
         if let Err(err) = config.save(&path) {
             panic!("must be able to save: {err}");
@@ -2307,6 +2427,76 @@ mod tests {
             panic!("must read the saved file");
         };
         assert!(text.contains("query_log_retention = \"30d\""), "{text}");
+    }
+
+    // T-318: `[jobs]` loads, holds only what differs from the default, and
+    // refuses a value outside its task's bounds or an unknown key.
+    #[test]
+    fn load_reads_jobs_intervals_and_defaults_the_rest() {
+        let (_dir, path) = temp_config_path();
+        if let Err(err) = fs::write(
+            &path,
+            "[jobs]\ngeoip_update_secs = 604800\ncache_flush_secs = 15\n",
+        ) {
+            panic!("must be able to write the fixture file: {err}");
+        }
+        let config = match ResolverConfig::load(&path) {
+            Ok(config) => config,
+            Err(err) => panic!("a valid [jobs] table must load: {err}"),
+        };
+        assert_eq!(
+            config.jobs,
+            JobIntervals::default()
+                .with(Tunable::GeoipUpdater, Duration::from_hours(168))
+                .with(Tunable::CachePersister, Duration::from_secs(15))
+        );
+    }
+
+    #[test]
+    fn load_rejects_a_jobs_interval_out_of_range() {
+        for (key, secs) in [
+            ("geoip_update_secs", 86_399_u64),
+            ("geoip_update_secs", 604_801),
+            ("query_log_flush_secs", 14),
+            ("personal_zone_secs", 901),
+            ("reachability_idle_secs", 301),
+        ] {
+            let (_dir, path) = temp_config_path();
+            if let Err(err) = fs::write(&path, format!("[jobs]\n{key} = {secs}\n")) {
+                panic!("must be able to write the fixture file: {err}");
+            }
+            match ResolverConfig::load(&path) {
+                Err(ConfigError::JobIntervalOutOfRange { key: got, .. }) => assert_eq!(got, key),
+                other => panic!("{key} = {secs} must be refused, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn load_rejects_an_unknown_jobs_key_and_a_fixed_task() {
+        for line in [
+            "pause_poll_secs = 5",
+            "cert_trust_poll_secs = 60",
+            "geoip_update = 86400",
+        ] {
+            let (_dir, path) = temp_config_path();
+            if let Err(err) = fs::write(&path, format!("[jobs]\n{line}\n")) {
+                panic!("must be able to write the fixture file: {err}");
+            }
+            assert!(ResolverConfig::load(&path).is_err(), "{line}");
+        }
+    }
+
+    #[test]
+    fn save_writes_no_jobs_table_while_every_interval_is_the_default() {
+        let (_dir, path) = temp_config_path();
+        if let Err(err) = ResolverConfig::default().save(&path) {
+            panic!("must be able to save: {err}");
+        }
+        let Ok(text) = fs::read_to_string(&path) else {
+            panic!("the file must be readable");
+        };
+        assert!(!text.contains("[jobs]"), "{text}");
     }
 
     #[test]

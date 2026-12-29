@@ -524,8 +524,8 @@
   "selftest.advice.block.not_blocked.server": "Kipengee kimoja cha orodha yako ya vikoa vilivyozuiwa hakikuzuiwa. Anzisha upya huduma; ikijirudia, tazama kumbukumbu ya huduma.",
   "selftest.advice.port_53.off.server": "Imezimwa: huduma hujibu DNS salama pekee kwenye 127.0.0.1. Tazama «Mlango 53 kwa programu zote».",
   "jobs.heading": "Kazi za chinichini",
-  "jobs.intro": "Kile ambacho huduma ya kichujio hufanya yenyewe, na mara ngapi. Kwa taarifa tu.",
-  "jobs.otherProcesses": "Mchakato wa usimamizi na aikoni ya trei pia hufanya ukaguzi wao wenyewe: kila sekunde 5 na kila sekunde 2.",
+  "jobs.intro": "Kile ambacho huduma ya kichujio hufanya yenyewe, na mara ngapi. Pale kazi ina chaguo, mabadiliko hutumika mara moja na hubaki baada ya kuanzisha upya.",
+  "jobs.otherProcesses": "Mchakato wa usimamizi na aikoni ya trei pia hufanya ukaguzi wao wenyewe: {watcher} na {tray}.",
   "jobs.adaptive": "{idle}; wakati kuna kitu kinashindwa — {recheck}",
   "jobs.onDemand": "mchakato wa usimamizi unapouliza",
   "jobs.every.seconds.single": "kila sekunde",
@@ -563,5 +563,19 @@
   "jobs.note.STATUS_SAMPLER": "wakati ukurasa wa mipangilio uko wazi",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(tu wakati kuhifadhi kumbukumbu kwenye diski kumewashwa)",
   "jobs.onlyWhen.RATING_FILTER": "(tu wakati kipengele «Tovuti maarufu pekee» kimewashwa)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(tu wakati orodha za umma za kuzuia zimewashwa)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(tu wakati orodha za umma za kuzuia zimewashwa)",
+  "jobs.adaptiveRecheck": "; wakati kuna kitu kinashindwa — {recheck}",
+  "jobs.defaultChoice": "{value} (chaguo-msingi)",
+  "jobs.every.days.single": "kila siku",
+  "jobs.every.days": {
+    "one": "kila siku {n}",
+    "other": "kila siku {n}"
+  },
+  "jobs.hint.updates": "Kusasisha mara chache zaidi kunamaanisha orodha za vitisho za zamani zaidi na hifadhidata ya GeoIP ya zamani zaidi. Kazi hizi hazifanyiki kamwe zaidi ya mara moja kwa siku.",
+  "jobs.hint.persist": "Kuhifadhi mara chache zaidi kunamaanisha kupoteza zaidi kompyuta ikizima ghafla: hadi muda uliochaguliwa.",
+  "jobs.hint.reachability": "Kukagua mara chache zaidi kunamaanisha kukatika kwa huduma kunagunduliwa baadaye, na DNS ya marejeleo isiyofanya kazi inabadilishwa baadaye: baada ya ukaguzi mitatu ulioshindwa, yaani hadi dakika 15 kwa muda mrefu zaidi.",
+  "jobs.fixed": "Kazi zisizo na chaguo zina mwendo usiobadilika: ukaguzi wa usimamizi, kusitisha kutoka kwenye aikoni ya trei na masasisho ya moja kwa moja ya ukurasa huu hutegemea mwendo huo.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(tu wakati orodha yako binafsi ya tovuti imewashwa)",
+  "error.reason.JOB_NOT_EDITABLE": "muda wa kazi hii hauwezi kubadilishwa",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "muda uko nje ya kiwango kinachoruhusiwa"
 }

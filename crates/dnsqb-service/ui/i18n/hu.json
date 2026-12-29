@@ -524,8 +524,8 @@
   "selftest.advice.block.not_blocked.server": "A tiltólistája egyik bejegyzése nem lett blokkolva. Indítsa újra a szolgáltatást; ha megismétlődik, nézze meg a szolgáltatás naplóját.",
   "selftest.advice.port_53.off.server": "Kikapcsolva: a szolgáltatás csak biztonságos DNS-re válaszol a 127.0.0.1 címen. Lásd: „53-as port minden programnak”.",
   "jobs.heading": "Háttérfeladatok",
-  "jobs.intro": "Mit végez a szűrőszolgáltatás magától, és milyen gyakran. Csak tájékoztatásul.",
-  "jobs.otherProcesses": "A felügyeleti folyamat és a tálcaikon is saját ellenőrzéseket futtat: 5 másodpercenként és 2 másodpercenként.",
+  "jobs.intro": "Mit végez a szűrőszolgáltatás magától, és milyen gyakran. Ahol egy feladatnál választani lehet, a módosítás azonnal érvénybe lép, és újraindítás után is megmarad.",
+  "jobs.otherProcesses": "A felügyeleti folyamat és a tálcaikon is saját ellenőrzéseket futtat: {watcher}, illetve {tray}.",
   "jobs.adaptive": "{idle}; amíg valami hibás — {recheck}",
   "jobs.onDemand": "amikor a felügyeleti folyamat kéri",
   "jobs.every.seconds.single": "másodpercenként",
@@ -563,5 +563,19 @@
   "jobs.note.STATUS_SAMPLER": "amíg nyitva van egy beállítási oldal",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(csak ha be van kapcsolva a napló lemezre mentése)",
   "jobs.onlyWhen.RATING_FILTER": "(csak ha a „Csak népszerű oldalak” be van kapcsolva)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(csak ha a nyilvános tiltólisták be vannak kapcsolva)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(csak ha a nyilvános tiltólisták be vannak kapcsolva)",
+  "jobs.adaptiveRecheck": "; amíg valami hibás — {recheck}",
+  "jobs.defaultChoice": "{value} (alapértelmezett)",
+  "jobs.every.days.single": "naponta",
+  "jobs.every.days": {
+    "one": "{n} naponta",
+    "other": "{n} naponta"
+  },
+  "jobs.hint.updates": "A ritkább frissítés régebbi fenyegetéslistákat és régebbi GeoIP-adatbázist jelent. Ezek a feladatok soha nem futnak naponta egyszernél gyakrabban.",
+  "jobs.hint.persist": "A ritkább mentés több veszteséget jelent, ha a számítógép váratlanul leáll: legfeljebb a választott időköznyit.",
+  "jobs.hint.reachability": "A ritkább ellenőrzés azt jelenti, hogy egy kimaradás később derül ki, és a hibás referencia-DNS később cserélődik le: három sikertelen ellenőrzés után, vagyis a leghosszabb időköznél legfeljebb 15 perc múlva.",
+  "jobs.fixed": "A választás nélküli feladatok ütemezése rögzített: ettől függnek a felügyeleti ellenőrzések, a tálcaikonról indított szüneteltetés és az oldal élő frissítése.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(csak ha a személyes oldallista be van kapcsolva)",
+  "error.reason.JOB_NOT_EDITABLE": "ennek a feladatnak az időköze nem módosítható",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "az időköz kívül esik a megengedett tartományon"
 }

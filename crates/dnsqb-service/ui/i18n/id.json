@@ -518,8 +518,8 @@
   "selftest.advice.block.not_blocked.server": "Sebuah entri dari daftar blokir Anda tidak diblokir. Mulai ulang layanan; jika terulang, lihat log layanan.",
   "selftest.advice.port_53.off.server": "Nonaktif: layanan hanya menjawab DNS aman di 127.0.0.1. Lihat «Port 53 untuk semua program».",
   "jobs.heading": "Tugas latar belakang",
-  "jobs.intro": "Apa yang dilakukan layanan filter dengan sendirinya, dan seberapa sering. Hanya sebagai informasi.",
-  "jobs.otherProcesses": "Proses pengawas dan ikon baki sistem juga menjalankan pemeriksaan sendiri: setiap 5 detik dan setiap 2 detik.",
+  "jobs.intro": "Apa yang dilakukan layanan filter dengan sendirinya, dan seberapa sering. Jika suatu tugas punya pilihan, perubahan langsung berlaku dan tetap tersimpan setelah restart.",
+  "jobs.otherProcesses": "Proses pengawas dan ikon baki sistem juga menjalankan pemeriksaan sendiri: {watcher} dan {tray}.",
   "jobs.adaptive": "{idle}; selama ada yang gagal — {recheck}",
   "jobs.onDemand": "saat diminta proses pengawas",
   "jobs.every.seconds.single": "setiap detik",
@@ -554,5 +554,18 @@
   "jobs.note.STATUS_SAMPLER": "selama halaman pengaturan terbuka",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(hanya saat penyimpanan log ke disk aktif)",
   "jobs.onlyWhen.RATING_FILTER": "(hanya saat «Hanya situs populer» aktif)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(hanya saat daftar blokir publik aktif)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(hanya saat daftar blokir publik aktif)",
+  "jobs.adaptiveRecheck": "; selama ada yang gagal — {recheck}",
+  "jobs.defaultChoice": "{value} (default)",
+  "jobs.every.days.single": "setiap hari",
+  "jobs.every.days": {
+    "other": "setiap {n} hari"
+  },
+  "jobs.hint.updates": "Pembaruan yang lebih jarang berarti daftar ancaman yang lebih lama dan basis data GeoIP yang lebih lama. Tugas-tugas ini tidak pernah berjalan lebih dari sekali sehari.",
+  "jobs.hint.persist": "Penyimpanan yang lebih jarang berarti lebih banyak yang hilang jika komputer mati tiba-tiba: hingga selang waktu yang dipilih.",
+  "jobs.hint.reachability": "Pemeriksaan yang lebih jarang berarti gangguan terdeteksi lebih lambat, dan DNS referensi yang gagal diganti lebih lambat: setelah tiga pemeriksaan gagal, jadi hingga 15 menit pada selang waktu terpanjang.",
+  "jobs.fixed": "Tugas tanpa pilihan memiliki ritme tetap: pemeriksaan pengawasan, jeda dari ikon baki sistem, dan pembaruan langsung halaman ini bergantung padanya.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(hanya saat daftar situs pribadi aktif)",
+  "error.reason.JOB_NOT_EDITABLE": "selang waktu tugas ini tidak dapat diubah",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "selang waktu berada di luar rentang yang diizinkan"
 }

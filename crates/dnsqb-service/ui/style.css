@@ -303,6 +303,8 @@ label.field-label[for] { margin-bottom: 0.25rem; }
 .card-intro { margin: 0 0 0.5rem; font-size: var(--fs-body); }
 .jobs-list { margin: 0 0 0.5rem; padding-inline-start: 1.2rem; font-size: var(--fs-body); }
 .jobs-list li { margin: 0.2rem 0; }
+.jobs-list select { font: inherit; }
+.jobs-hints { margin: 0 0 0.5rem; padding-inline-start: 1.2rem; font-size: var(--fs-sm); color: var(--text-muted); }
 .log-list { list-style: none; margin: 0; padding: 0; }
 .log-pager { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; font-size: var(--fs-body); }
 .log-live { color: var(--text-muted); font-size: var(--fs-body); margin: 0 0 0.4rem; }

@@ -530,8 +530,8 @@
   "selftest.advice.block.not_blocked.server": "Une entrée de vos domaines bloqués n'a pas été bloquée. Redémarrez le service ; si cela se répète, consultez le journal du service.",
   "selftest.advice.port_53.off.server": "Désactivé : le service ne répond qu'en DNS sécurisé sur 127.0.0.1. Voir « Port 53 pour tous les programmes ».",
   "jobs.heading": "Tâches en arrière-plan",
-  "jobs.intro": "Ce que le service de filtrage fait de lui-même, et à quelle fréquence. À titre d'information uniquement.",
-  "jobs.otherProcesses": "Le processus de surveillance et l'icône de la zone de notification effectuent aussi leurs propres vérifications : toutes les 5 secondes et toutes les 2 secondes.",
+  "jobs.intro": "Ce que le service de filtrage fait de lui-même, et à quelle fréquence. Lorsqu'une tâche propose un choix, la modification s'applique immédiatement et est conservée après un redémarrage.",
+  "jobs.otherProcesses": "Le processus de surveillance et l'icône de la zone de notification effectuent aussi leurs propres vérifications : {watcher} et {tray}.",
   "jobs.adaptive": "{idle} ; tant que quelque chose échoue — {recheck}",
   "jobs.onDemand": "à la demande du processus de surveillance",
   "jobs.every.seconds.single": "chaque seconde",
@@ -572,5 +572,20 @@
   "jobs.note.STATUS_SAMPLER": "tant qu'une page de paramètres est ouverte",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(uniquement si l'enregistrement du journal sur le disque est activé)",
   "jobs.onlyWhen.RATING_FILTER": "(uniquement si « Sites populaires uniquement » est activé)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(uniquement si les listes de blocage publiques sont activées)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(uniquement si les listes de blocage publiques sont activées)",
+  "jobs.adaptiveRecheck": " ; tant que quelque chose échoue — {recheck}",
+  "jobs.defaultChoice": "{value} (par défaut)",
+  "jobs.every.days.single": "chaque jour",
+  "jobs.every.days": {
+    "one": "tous les {n} jour",
+    "many": "tous les {n} de jours",
+    "other": "tous les {n} jours"
+  },
+  "jobs.hint.updates": "Des mises à jour moins fréquentes signifient des listes de menaces et une base de données GeoIP plus anciennes. Ces tâches ne s'exécutent jamais plus d'une fois par jour.",
+  "jobs.hint.persist": "Des sauvegardes moins fréquentes signifient davantage de pertes si l'ordinateur s'éteint de façon inattendue : jusqu'à l'intervalle choisi.",
+  "jobs.hint.reachability": "Des vérifications moins fréquentes signifient qu'une panne est détectée plus tard et qu'un DNS de référence défaillant est remplacé plus tard : après trois vérifications échouées, soit jusqu'à 15 minutes avec l'intervalle le plus long.",
+  "jobs.fixed": "Les tâches sans choix gardent un rythme fixe : les vérifications de surveillance, la pause depuis la zone de notification et les mises à jour en direct de cette page en dépendent.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(uniquement si la liste personnelle de sites est activée)",
+  "error.reason.JOB_NOT_EDITABLE": "l'intervalle de cette tâche ne peut pas être modifié",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "l'intervalle est en dehors de la plage autorisée"
 }

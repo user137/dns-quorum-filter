@@ -530,8 +530,8 @@
   "selftest.advice.block.not_blocked.server": "Una entrada de sus dominios bloqueados no se bloqueó. Reinicie el servicio; si se repite, consulte el registro del servicio.",
   "selftest.advice.port_53.off.server": "Desactivado: el servicio solo responde DNS seguro en 127.0.0.1. Vea «Puerto 53 para todos los programas».",
   "jobs.heading": "Tareas en segundo plano",
-  "jobs.intro": "Lo que el servicio de filtrado hace por sí solo y con qué frecuencia. Solo informativo.",
-  "jobs.otherProcesses": "El proceso de supervisión y el icono de la bandeja también hacen sus propias comprobaciones: cada 5 segundos y cada 2 segundos.",
+  "jobs.intro": "Lo que el servicio de filtrado hace por sí solo y con qué frecuencia. Cuando una tarea tiene opciones, el cambio se aplica al instante y se mantiene tras un reinicio.",
+  "jobs.otherProcesses": "El proceso de supervisión y el icono de la bandeja también hacen sus propias comprobaciones: {watcher} y {tray}.",
   "jobs.adaptive": "{idle}; mientras algo falla — {recheck}",
   "jobs.onDemand": "cuando lo pide el proceso de supervisión",
   "jobs.every.seconds.single": "cada segundo",
@@ -572,5 +572,20 @@
   "jobs.note.STATUS_SAMPLER": "mientras haya una página de configuración abierta",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(solo cuando guardar el registro en el disco está activado)",
   "jobs.onlyWhen.RATING_FILTER": "(solo cuando «Solo sitios populares» está activado)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(solo cuando las listas de bloqueo públicas están activadas)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(solo cuando las listas de bloqueo públicas están activadas)",
+  "jobs.adaptiveRecheck": "; mientras algo falla — {recheck}",
+  "jobs.defaultChoice": "{value} (por defecto)",
+  "jobs.every.days.single": "cada día",
+  "jobs.every.days": {
+    "one": "cada {n} día",
+    "many": "cada {n} de días",
+    "other": "cada {n} días"
+  },
+  "jobs.hint.updates": "Actualizar con menos frecuencia significa listas de amenazas más antiguas y una base de datos GeoIP más antigua. Estas tareas nunca se ejecutan más de una vez al día.",
+  "jobs.hint.persist": "Guardar con menos frecuencia significa perder más si el equipo se apaga inesperadamente: hasta el intervalo elegido.",
+  "jobs.hint.reachability": "Comprobar con menos frecuencia significa que un corte se detecta más tarde y que un DNS de referencia que falla se sustituye más tarde: tras tres comprobaciones fallidas, es decir, hasta 15 minutos con el intervalo más largo.",
+  "jobs.fixed": "Las tareas sin opciones mantienen un ritmo fijo: de él dependen las comprobaciones de supervisión, la pausa desde la bandeja y las actualizaciones en vivo de esta página.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(solo cuando la lista personal de sitios está activada)",
+  "error.reason.JOB_NOT_EDITABLE": "el intervalo de esta tarea no se puede cambiar",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "el intervalo está fuera del rango permitido"
 }

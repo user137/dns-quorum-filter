@@ -524,8 +524,8 @@
   "selftest.advice.block.not_blocked.server": "En post i din lista över blockerade domäner blockerades inte. Starta om tjänsten; om det upprepas, se tjänstens logg.",
   "selftest.advice.port_53.off.server": "Av: tjänsten svarar bara på säker DNS på 127.0.0.1. Se ”Port 53 för alla program”.",
   "jobs.heading": "Bakgrundsuppgifter",
-  "jobs.intro": "Vad filtertjänsten gör på egen hand, och hur ofta. Endast för information.",
-  "jobs.otherProcesses": "Övervakningsprocessen och ikonen i meddelandefältet kör också egna kontroller: med 5 respektive 2 sekunders mellanrum.",
+  "jobs.intro": "Vad filtertjänsten gör på egen hand, och hur ofta. Där en uppgift har ett val gäller ändringen direkt och behålls efter en omstart.",
+  "jobs.otherProcesses": "Övervakningsprocessen och ikonen i meddelandefältet kör också egna kontroller: {watcher} respektive {tray}.",
   "jobs.adaptive": "{idle}; medan något misslyckas — {recheck}",
   "jobs.onDemand": "när övervakningsprocessen frågar",
   "jobs.every.seconds.single": "varje sekund",
@@ -563,5 +563,19 @@
   "jobs.note.STATUS_SAMPLER": "medan en inställningssida är öppen",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(endast när sparande av loggen på disk är på)",
   "jobs.onlyWhen.RATING_FILTER": "(endast när ”Endast populära webbplatser” är på)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(endast när offentliga blockeringslistor är på)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(endast när offentliga blockeringslistor är på)",
+  "jobs.adaptiveRecheck": "; medan något misslyckas — {recheck}",
+  "jobs.defaultChoice": "{value} (standard)",
+  "jobs.every.days.single": "varje dag",
+  "jobs.every.days": {
+    "one": "med {n} dags mellanrum",
+    "other": "med {n} dagars mellanrum"
+  },
+  "jobs.hint.updates": "Glesare uppdateringar innebär äldre hotlistor och en äldre GeoIP-databas. Dessa uppgifter körs aldrig oftare än en gång om dagen.",
+  "jobs.hint.persist": "Glesare sparande innebär att mer går förlorat om datorn stängs av oväntat: upp till det valda intervallet.",
+  "jobs.hint.reachability": "Glesare kontroller innebär att ett avbrott upptäcks senare och att en referens-DNS som inte fungerar byts ut senare: efter tre misslyckade kontroller, alltså upp till 15 minuter med det längsta intervallet.",
+  "jobs.fixed": "Uppgifter utan val har en fast takt: övervakningens kontroller, pausen från ikonen i meddelandefältet och liveuppdateringarna av den här sidan är beroende av den.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(endast när den personliga listan över webbplatser är på)",
+  "error.reason.JOB_NOT_EDITABLE": "intervallet för den här uppgiften kan inte ändras",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "intervallet ligger utanför det tillåtna området"
 }

@@ -118,7 +118,8 @@ use crate::geoip_download::{
     maxmind_download_url, MAXMIND_EDITION, MAX_GEOIP_COMPRESSED_BYTES,
     MAX_GEOIP_DECOMPRESSED_BYTES, USER_COUNTRY_SHA256_URL, USER_COUNTRY_URL,
 };
-use crate::refresh_schedule::first_cycle_delay;
+use crate::jobs::{self, JobIntervals, Parked, Tunable};
+use crate::refresh_schedule::last_success_age;
 use crate::upstream::ReqwestDohClient;
 
 /// Which upstream a [`run_geoip_updater`] instance pulls its database from
@@ -303,14 +304,14 @@ pub async fn run_geoip_updater(
     // restart. Those routes also `notify_one` this handle, so the change acts
     // within seconds instead of at the next 24h check.
     let wake = state.geoip_refresh_wake_handle();
-    let first = first_cycle_delay(
+    let mut intervals = state.job_intervals_watch();
+    let age = last_success_age(
         SystemTime::now(),
         skippable_last_success(&state, &target_path),
-        GEOIP_CHECK_INTERVAL,
     );
-    if !first.is_zero() {
+    if age < intervals.borrow().get(Tunable::GeoipUpdater) {
         tracing::info!("GeoIP database on disk is fresh, first check deferred");
-        park_until_due(&wake, first).await;
+        park(&wake, age, &mut intervals).await;
     }
     loop {
         let source = state.geoip_source_snapshot();
@@ -330,7 +331,20 @@ pub async fn run_geoip_updater(
         if let Some(health) = health_after_refresh(source.as_ref(), &result) {
             state.update_maxmind_health(health);
         }
-        park_until_due(&wake, GEOIP_CHECK_INTERVAL).await;
+        park(&wake, Duration::ZERO, &mut intervals).await;
+    }
+}
+
+/// [`jobs::park_until_due`] for this updater, logging a wake.
+async fn park(
+    wake: &tokio::sync::Notify,
+    age_at_start: Duration,
+    intervals: &mut tokio::sync::watch::Receiver<JobIntervals>,
+) {
+    if jobs::park_until_due(wake, Tunable::GeoipUpdater, age_at_start, intervals).await
+        == Parked::Woken
+    {
+        tracing::info!("GeoIP refresh woken by a source change");
     }
 }
 
@@ -360,19 +374,6 @@ pub(crate) enum GeoipRefresh {
     /// The published checksum matched the loaded database on disk — the body
     /// was not downloaded.
     Unchanged,
-}
-
-/// Park between refresh cycles (T-163): return when the periodic timer
-/// elapses **or** a `wake_geoip_refresh()` signal fires, whichever is first.
-/// `Notify::notify_one` before this is entered is remembered (one permit), so
-/// a source change *during* the preceding refresh still resolves the next
-/// park immediately — the "no lost wake" property. Extracted so a test
-/// exercises this exact function rather than a hand-written `select!` copy.
-async fn park_until_due(wake: &tokio::sync::Notify, after: Duration) {
-    tokio::select! {
-        () = tokio::time::sleep(after) => {}
-        () = wake.notified() => tracing::info!("GeoIP refresh woken by a source change"),
-    }
 }
 
 /// The [`MaxmindHealth`] transition for one completed refresh cycle (T-163) —
@@ -958,32 +959,6 @@ mod tests {
             health_after_refresh(&GeoipSource::UserCountry, &Err(GeoipUpdateError::Timeout)),
             Some(MaxmindHealth::NotApplicable)
         );
-    }
-
-    // The T-163 wake channel's load-bearing property, tested against the real
-    // `park_until_due` (not a `select!` copy): a wake made *before* the park
-    // is entered — e.g. a source change during the preceding refresh — still
-    // resolves the next park immediately. A lost wake means the operator
-    // waits up to `GEOIP_CHECK_INTERVAL` (24h) with no signal. Paused-time
-    // "assert elapsed ≈ 0", same technique as T-30's cancellation tests.
-    #[tokio::test(start_paused = true)]
-    async fn park_until_due_returns_at_once_on_a_wake_permit_left_from_before_the_park() {
-        let wake = Arc::new(tokio::sync::Notify::new());
-        wake.notify_one();
-        let start = tokio::time::Instant::now();
-        park_until_due(&wake, GEOIP_CHECK_INTERVAL).await;
-        assert!(
-            start.elapsed() < Duration::from_secs(1),
-            "a remembered wake permit must resolve the park, not the 24h interval"
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn park_until_due_waits_the_full_interval_when_nothing_wakes_it() {
-        let wake = Arc::new(tokio::sync::Notify::new());
-        let start = tokio::time::Instant::now();
-        park_until_due(&wake, GEOIP_CHECK_INTERVAL).await;
-        assert_eq!(start.elapsed(), GEOIP_CHECK_INTERVAL);
     }
 
     #[test]

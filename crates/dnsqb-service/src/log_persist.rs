@@ -631,7 +631,8 @@ pub fn load_persisted_query_log(app_data: Option<&Path>, policy: QueryLogPolicy)
     QueryLogInit { log, disk }
 }
 
-/// The running persister: flush every [`FLUSH_INTERVAL`] or when woken (a
+/// The running persister: flush every [`FLUSH_INTERVAL`] (T-318: or the
+/// `[jobs]` interval) or when woken (a
 /// policy change), and once more on shutdown. Always spawned when an
 /// app-data directory exists — a flush is a no-op while persistence is off,
 /// so switching it on needs no restart. Each flush runs on a blocking
@@ -639,9 +640,10 @@ pub fn load_persisted_query_log(app_data: Option<&Path>, policy: QueryLogPolicy)
 pub async fn run_query_log_persister(state: Arc<AppState<ReqwestDohClient>>) {
     let mut shutdown = state.shutdown_handle();
     let wake = state.query_log_flush_wake();
+    let mut intervals = state.job_intervals_watch();
     loop {
         tokio::select! {
-            () = tokio::time::sleep(FLUSH_INTERVAL) => flush_blocking(&state).await,
+            () = crate::jobs::sleep_until_due(crate::jobs::Tunable::QueryLogPersister, Duration::ZERO, &mut intervals) => flush_blocking(&state).await,
             () = wake.notified() => flush_blocking(&state).await,
             changed = shutdown.changed() => {
                 // `changed()` errs only once the sender is dropped; either

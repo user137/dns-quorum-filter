@@ -524,8 +524,8 @@
   "selftest.advice.block.not_blocked.server": "Estettyjen verkkotunnustesi merkintää ei estetty. Käynnistä palvelu uudelleen; jos sama toistuu, katso palvelun loki.",
   "selftest.advice.port_53.off.server": "Pois päältä: palvelu vastaa vain suojattuun DNS:ään osoitteessa 127.0.0.1. Katso ”Portti 53 kaikille ohjelmille”.",
   "jobs.heading": "Taustatehtävät",
-  "jobs.intro": "Mitä suodatinpalvelu tekee itsestään ja kuinka usein. Vain tiedoksi.",
-  "jobs.otherProcesses": "Valvontaprosessi ja ilmoitusalueen kuvake tekevät myös omia tarkistuksiaan: 5 sekunnin ja 2 sekunnin välein.",
+  "jobs.intro": "Mitä suodatinpalvelu tekee itsestään ja kuinka usein. Jos tehtävällä on valinta, muutos tulee voimaan heti ja säilyy uudelleenkäynnistyksen jälkeen.",
+  "jobs.otherProcesses": "Valvontaprosessi ja ilmoitusalueen kuvake tekevät myös omia tarkistuksiaan: {watcher} ja {tray}.",
   "jobs.adaptive": "{idle}; kun jokin epäonnistuu — {recheck}",
   "jobs.onDemand": "kun valvontaprosessi kysyy",
   "jobs.every.seconds.single": "joka sekunti",
@@ -563,5 +563,19 @@
   "jobs.note.STATUS_SAMPLER": "kun jokin asetussivu on auki",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(vain kun lokin tallennus levylle on käytössä)",
   "jobs.onlyWhen.RATING_FILTER": "(vain kun ”Vain suositut sivustot” on päällä)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(vain kun julkiset estolistat ovat päällä)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(vain kun julkiset estolistat ovat päällä)",
+  "jobs.adaptiveRecheck": "; kun jokin epäonnistuu — {recheck}",
+  "jobs.defaultChoice": "{value} (oletus)",
+  "jobs.every.days.single": "joka päivä",
+  "jobs.every.days": {
+    "one": "{n} päivän välein",
+    "other": "{n} päivän välein"
+  },
+  "jobs.hint.updates": "Harvempi päivitys tarkoittaa vanhempia uhkalistoja ja vanhempaa GeoIP-tietokantaa. Näitä tehtäviä ei koskaan suoriteta useammin kuin kerran päivässä.",
+  "jobs.hint.persist": "Harvempi tallennus tarkoittaa, että enemmän menetetään, jos tietokone sammuu odottamatta: enintään valitun välin verran.",
+  "jobs.hint.reachability": "Harvempi tarkistus tarkoittaa, että katkos huomataan myöhemmin ja toimimaton vertailu-DNS korvataan myöhemmin: kolmen epäonnistuneen tarkistuksen jälkeen, eli pisimmällä välillä enintään 15 minuutin kuluttua.",
+  "jobs.fixed": "Tehtävillä, joissa ei ole valintaa, on kiinteä tahti: valvonnan tarkistukset, ilmoitusalueelta asetettu tauko ja tämän sivun reaaliaikaiset päivitykset riippuvat siitä.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(vain kun henkilökohtainen sivustolista on päällä)",
+  "error.reason.JOB_NOT_EDITABLE": "tämän tehtävän väliä ei voi muuttaa",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "väli on sallitun alueen ulkopuolella"
 }

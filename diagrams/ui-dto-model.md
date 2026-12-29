@@ -32,6 +32,8 @@ T-305 батч 3b/3c: `AdminStatusResponse.plain_dns: PlainDnsStatusView`, `Plai
 `POST /admin/plain-dns` (schema 12); `HeroStateView.PLAIN_DNS_BIND_FAILED`, `AdminStats.doh_total`/
 `last_doh_query_unix_ms` (schema 13).
 T-305 батч 5b: `AdminStatusResponse.edition: EditionView` (`DESKTOP`|`SERVER`, schema 14).
+T-230/T-318 (`crates/dnsqb-service/src/jobs.rs`): `JobsResponse` — `GET`/`POST /admin/jobs`, `JobIntervalUpdate` — тіло
+`POST`; DTO статусу не змінено, без bump схеми.
 
 # DTO-модель каналу UI ↔ Backend
 
@@ -423,6 +425,42 @@ classDiagram
         +List~String~ available_sources
         +BlocklistSourceStatusView[] loaded
     }
+    class JobsResponse {
+        <<admin, T-230/T-318 — GET і POST /admin/jobs>>
+        +JobView[] jobs
+        +Option~bool~ persisted
+        +Option~OtherProcessesView~ other_processes
+    }
+    class JobView {
+        <<admin, T-230/T-318>>
+        +JobId id
+        +JobSchedule schedule
+        +Option~JobFeature~ only_when
+        +Option~IntervalRangeView~ editable
+    }
+    class JobSchedule {
+        <<enumeration, tag kind>>
+        EVERY secs
+        ADAPTIVE idle_secs recheck_secs
+        ON_DEMAND
+    }
+    class IntervalRangeView {
+        <<admin, T-318>>
+        +u64 min_secs
+        +u64 max_secs
+        +u64 default_secs
+        +List~u64~ choices
+    }
+    class OtherProcessesView {
+        <<admin, T-318 — лише коли служба веде watchdog-цикл>>
+        +u64 watcher_secs
+        +u64 tray_secs
+    }
+    class JobIntervalUpdate {
+        <<admin, T-318 — тіло POST /admin/jobs, deny_unknown_fields>>
+        +JobId id
+        +u64 secs
+    }
     class BlocklistSourceStatusView {
         <<admin, T-218 Батч 7.4 частина 2 реалізовано — entry_count рахується ДО крос-джерельного дедупу, не еквівалент ZoneListStatusView.domains>>
         +String id
@@ -469,6 +507,10 @@ classDiagram
     GeoipCountriesResponse --> DatabaseSource
     MaxmindCredentialsView --> MaxmindCredentialCheck
     MaxmindCredentialsView --> MaxmindRefreshHealth
+    JobsResponse --> JobView : jobs
+    JobsResponse --> OtherProcessesView
+    JobView --> JobSchedule
+    JobView --> IntervalRangeView : editable
 ```
 
 ## Розбіжність у джерелі — вирішено, див. DECISIONS.md

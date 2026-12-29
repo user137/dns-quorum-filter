@@ -518,8 +518,8 @@
   "selftest.advice.block.not_blocked.server": "您的被阻止域名列表中有一项未被阻止。请重新启动服务；如果再次出现，请查看服务日志。",
   "selftest.advice.port_53.off.server": "已关闭：服务只在 127.0.0.1 上应答安全 DNS。请参阅“面向所有程序的 53 端口”。",
   "jobs.heading": "后台任务",
-  "jobs.intro": "过滤服务自行执行的操作及其频率。仅供参考。",
-  "jobs.otherProcesses": "监控进程和托盘图标也各自进行检查：分别每 5 秒和每 2 秒一次。",
+  "jobs.intro": "过滤服务自行执行的操作及其频率。对于可选择的任务，更改会立即生效，并在重启后保留。",
+  "jobs.otherProcesses": "监控进程和托盘图标也各自进行检查：分别{watcher}和{tray}一次。",
   "jobs.adaptive": "{idle}；出现故障期间 — {recheck}",
   "jobs.onDemand": "监控进程请求时",
   "jobs.every.seconds.single": "每秒",
@@ -554,5 +554,18 @@
   "jobs.note.STATUS_SAMPLER": "在设置页面打开期间",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "（仅在开启将日志保存到磁盘时）",
   "jobs.onlyWhen.RATING_FILTER": "（仅在开启“仅限热门网站”时）",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "（仅在开启公共阻止列表时）"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "（仅在开启公共阻止列表时）",
+  "jobs.adaptiveRecheck": "；出现故障期间 — {recheck}",
+  "jobs.defaultChoice": "{value}（默认）",
+  "jobs.every.days.single": "每天",
+  "jobs.every.days": {
+    "other": "每 {n} 天"
+  },
+  "jobs.hint.updates": "更新频率越低，威胁列表和 GeoIP 数据库就越旧。这些任务每天最多运行一次。",
+  "jobs.hint.persist": "保存频率越低，计算机意外关机时丢失的就越多：最多为所选间隔内的内容。",
+  "jobs.hint.reachability": "检查频率越低，发现故障就越晚，替换出故障的参考 DNS 也越晚：需在三次检查失败后，因此在最长间隔下最多需要 15 分钟。",
+  "jobs.fixed": "没有选项的任务保持固定节奏：监控检查、从托盘图标暂停以及本页面的实时更新都依赖于此。",
+  "jobs.onlyWhen.PERSONAL_ZONE": "（仅在开启个人网站列表时）",
+  "error.reason.JOB_NOT_EDITABLE": "此任务的间隔无法更改",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "间隔超出允许范围"
 }

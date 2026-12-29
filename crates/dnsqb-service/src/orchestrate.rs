@@ -285,6 +285,8 @@ pub(crate) async fn run_with(mode: RunMode, hooks: Option<ServiceHooks>) {
     // field's own doc), so this call is what actually observes a
     // hand-edited `resolver_config.toml` value until an `/admin/reset`.
     state.update_cctld_block(resolver_config.cctld_block.blocked_codes.clone());
+    // T-318: the background-task intervals, before any task starts.
+    state.update_job_intervals(resolver_config.jobs);
     state.install_query_log_disk(query_log_disk);
     let persisters: Vec<JoinHandle<()>> = [
         spawn_query_log_persister(&state, app_data.is_some()),

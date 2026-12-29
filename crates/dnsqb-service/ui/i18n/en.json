@@ -524,8 +524,8 @@
   "selftest.advice.block.not_blocked.server": "An entry of your blocklist was not blocked. Restart the service; if it repeats, see the service log.",
   "selftest.advice.port_53.off.server": "Off: the service answers only secure DNS on 127.0.0.1. See \"Port 53 for all programs\".",
   "jobs.heading": "Background tasks",
-  "jobs.intro": "What the filter service does on its own, and how often. For information only.",
-  "jobs.otherProcesses": "The supervisor process and the tray icon run their own checks too: every 5 seconds and every 2 seconds.",
+  "jobs.intro": "What the filter service does on its own, and how often. Where a task has a choice, the change applies at once and is kept after a restart.",
+  "jobs.otherProcesses": "The supervisor process and the tray icon run their own checks too: {watcher} and {tray}.",
   "jobs.adaptive": "{idle}; while something fails — {recheck}",
   "jobs.onDemand": "when the supervisor process asks",
   "jobs.every.seconds.single": "every second",
@@ -563,5 +563,19 @@
   "jobs.note.STATUS_SAMPLER": "while a settings page is open",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(only when saving the log to disk is on)",
   "jobs.onlyWhen.RATING_FILTER": "(only when \"Popular sites only\" is on)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(only when public blocklists are on)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(only when public blocklists are on)",
+  "jobs.adaptiveRecheck": "; while something fails — {recheck}",
+  "jobs.defaultChoice": "{value} (default)",
+  "jobs.every.days.single": "every day",
+  "jobs.every.days": {
+    "one": "every {n} day",
+    "other": "every {n} days"
+  },
+  "jobs.hint.updates": "Updating less often means older threat lists and an older GeoIP database. These tasks never run more often than once a day.",
+  "jobs.hint.persist": "Saving less often means more is lost if the computer shuts down unexpectedly: up to the chosen interval.",
+  "jobs.hint.reachability": "Checking less often means an outage is noticed later, and a failing reference DNS is replaced later: after three failed checks, so up to 15 minutes at the longest interval.",
+  "jobs.fixed": "Tasks without a choice keep a fixed pace: the supervision checks, the tray's pause and this page's live updates depend on it.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(only when the personal sites list is on)",
+  "error.reason.JOB_NOT_EDITABLE": "this task's interval can't be changed",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "the interval is outside the allowed range"
 }

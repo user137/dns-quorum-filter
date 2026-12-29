@@ -530,8 +530,8 @@
   "selftest.advice.block.not_blocked.server": "O intrare din lista dvs. de domenii blocate nu a fost blocată. Reporniți serviciul; dacă se repetă, consultați jurnalul serviciului.",
   "selftest.advice.port_53.off.server": "Dezactivat: serviciul răspunde doar la DNS securizat pe 127.0.0.1. Vedeți «Portul 53 pentru toate programele».",
   "jobs.heading": "Sarcini în fundal",
-  "jobs.intro": "Ce face singur serviciul de filtrare și cât de des. Doar cu titlu informativ.",
-  "jobs.otherProcesses": "Procesul de supraveghere și pictograma din bara de sistem își fac și ele propriile verificări: la fiecare 5 secunde și la fiecare 2 secunde.",
+  "jobs.intro": "Ce face singur serviciul de filtrare și cât de des. Acolo unde o sarcină are o opțiune, modificarea se aplică imediat și se păstrează după o repornire.",
+  "jobs.otherProcesses": "Procesul de supraveghere și pictograma din bara de sistem își fac și ele propriile verificări: {watcher} și {tray}.",
   "jobs.adaptive": "{idle}; cât timp ceva nu funcționează — {recheck}",
   "jobs.onDemand": "când cere procesul de supraveghere",
   "jobs.every.seconds.single": "în fiecare secundă",
@@ -572,5 +572,20 @@
   "jobs.note.STATUS_SAMPLER": "cât timp este deschisă o pagină de setări",
   "jobs.onlyWhen.QUERY_LOG_PERSIST": "(doar când salvarea jurnalului pe disc este activată)",
   "jobs.onlyWhen.RATING_FILTER": "(doar când «Doar site-uri populare» este activat)",
-  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(doar când listele publice de blocare sunt activate)"
+  "jobs.onlyWhen.BLOCKLIST_BUNDLES": "(doar când listele publice de blocare sunt activate)",
+  "jobs.adaptiveRecheck": "; cât timp ceva nu funcționează — {recheck}",
+  "jobs.defaultChoice": "{value} (implicit)",
+  "jobs.every.days.single": "în fiecare zi",
+  "jobs.every.days": {
+    "one": "la fiecare {n} zi",
+    "few": "la fiecare {n} zile",
+    "other": "la fiecare {n} de zile"
+  },
+  "jobs.hint.updates": "Actualizările mai rare înseamnă liste de amenințări mai vechi și o bază de date GeoIP mai veche. Aceste sarcini nu rulează niciodată mai des de o dată pe zi.",
+  "jobs.hint.persist": "Salvarea mai rară înseamnă că se pierde mai mult dacă computerul se oprește neașteptat: până la intervalul ales.",
+  "jobs.hint.reachability": "Verificarea mai rară înseamnă că o întrerupere este observată mai târziu, iar un DNS de referință defect este înlocuit mai târziu: după trei verificări eșuate, deci până la 15 minute la cel mai lung interval.",
+  "jobs.fixed": "Sarcinile fără opțiune au un ritm fix: de el depind verificările de supraveghere, pauza din pictograma din bara de sistem și actualizările în timp real ale acestei pagini.",
+  "jobs.onlyWhen.PERSONAL_ZONE": "(doar când lista personală de site-uri este activată)",
+  "error.reason.JOB_NOT_EDITABLE": "intervalul acestei sarcini nu poate fi modificat",
+  "error.reason.JOB_INTERVAL_OUT_OF_RANGE": "intervalul este în afara limitelor permise"
 }
