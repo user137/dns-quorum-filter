@@ -35,6 +35,10 @@ fn data_changed_locally_is_never_ad_and_loses_its_signatures() {
     use hickory_proto::rr::{Name, RData, Record, RecordType};
 
     let mut response = Message::response(0, OpCode::Query);
+    response.add_query(hickory_proto::op::Query::query(
+        Name::root(),
+        RecordType::SVCB,
+    ));
     response.metadata.authentic_data = true;
     let hint = (
         SvcParamKey::Ipv4Hint,

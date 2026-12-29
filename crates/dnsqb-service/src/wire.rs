@@ -391,9 +391,12 @@ pub struct ServiceRecordPolicy {
 }
 
 /// T-299: limits the SVCB/HTTPS records of `response.answers` to what
-/// `policy` allows. A record whose target name is not `.` is dropped unless
-/// `policy.other_targets`; `ipv4hint`/`ipv6hint` stay only on an
-/// owner-targeted record (RFC 9460 §2.5) and only when allowed. A removed
+/// `policy` allows. A record counts as the queried name's own only when its
+/// target name is `.` **and** its owner is the question's name: `.` means
+/// "the owner" (RFC 9460 §2.5.1), and an owner reached through a CNAME is
+/// another name no verdict here covered. Any other record is dropped unless
+/// `policy.other_targets`; `ipv4hint`/`ipv6hint` stay only on an own record
+/// and only when allowed. A removed
 /// key also leaves `mandatory` (an RR whose mandatory key is missing is
 /// malformed, §8), and an emptied `mandatory` goes too. When anything
 /// changed, the AD bit is cleared, the answer's RRSIGs are dropped (the data
@@ -402,13 +405,15 @@ pub struct ServiceRecordPolicy {
 /// Returns whether anything changed.
 pub fn restrict_service_records(response: &mut Message, policy: ServiceRecordPolicy) -> bool {
     let mut changed = false;
+    let question = response.queries.first().map(|query| query.name().clone());
     response.answers.retain_mut(|record| {
+        let owned_by_question = question.as_ref() == Some(&record.name);
         let svcb = match &mut record.data {
             RData::HTTPS(https) => &mut https.0,
             RData::SVCB(svcb) => svcb,
             _ => return true,
         };
-        let own = svcb.target_name.is_root();
+        let own = owned_by_question && svcb.target_name.is_root();
         if !own && !policy.other_targets {
             changed = true;
             return false;
@@ -444,6 +449,26 @@ pub fn restrict_service_records(response: &mut Message, policy: ServiceRecordPol
         }
     }
     changed
+}
+
+/// T-299: keeps in `response.answers` only what answers the question — its
+/// own type, the CNAME/DNAME chain to it, and signatures. An A/AAAA record
+/// an upstream put in the answer of an HTTPS/MX/TXT/SRV reply is an address
+/// for the name no verdict here checked. Returns whether anything went.
+pub fn keep_question_types(response: &mut Message) -> bool {
+    let Some(qtype) = response.queries.first().map(Query::query_type) else {
+        return false;
+    };
+    let before = response.answers.len();
+    response.answers.retain(|record| {
+        let rtype = record.record_type();
+        rtype == qtype
+            || matches!(
+                rtype,
+                RecordType::CNAME | RecordType::DNAME | RecordType::RRSIG
+            )
+    });
+    response.answers.len() != before
 }
 
 /// T-39: an honest "resolution failed" response — used when the pipeline has
@@ -765,6 +790,7 @@ mod tests {
         let mut message = Message::query();
         message.metadata.authentic_data = true;
         let owner = Name::from_ascii("example.com.").unwrap_or_else(|_| Name::root());
+        message.add_query(Query::query(owner.clone(), RecordType::SVCB));
         message.answers.push(Record::from_rdata(
             owner.clone(),
             300,
@@ -862,6 +888,33 @@ mod tests {
         let mut response = svcb_answer(vec![v4_hint()]);
         assert!(restrict_service_records(&mut response, NONE));
         assert!(response.answers.iter().all(|r| r.ttl <= BLOCK_WIRE_TTL));
+    }
+
+    #[test]
+    fn an_answer_keeps_only_the_questions_own_records() {
+        // T-299 blind review: an A in the answer of an MX reply is an
+        // address for the name nothing here checked.
+        let mut response = query_of_type(RecordType::MX);
+        let owner = Name::root();
+        response.answers.push(Record::from_rdata(
+            owner.clone(),
+            300,
+            RData::A(A(Ipv4Addr::new(203, 0, 113, 7))),
+        ));
+        response.answers.push(Record::from_rdata(
+            owner.clone(),
+            300,
+            RData::CNAME(hickory_proto::rr::rdata::CNAME(Name::root())),
+        ));
+        response.answers.push(Record::from_rdata(
+            owner,
+            300,
+            RData::MX(hickory_proto::rr::rdata::MX::new(10, Name::root())),
+        ));
+        assert!(super::keep_question_types(&mut response));
+        let kept: Vec<_> = response.answers.iter().map(Record::record_type).collect();
+        assert_eq!(kept, vec![RecordType::CNAME, RecordType::MX]);
+        assert!(!super::keep_question_types(&mut response));
     }
 
     #[test]

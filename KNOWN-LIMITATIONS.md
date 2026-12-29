@@ -121,6 +121,9 @@ TASKS-DONE.md, never here.
   another TargetName (ServiceMode/AliasMode — ECH for such a site starts on the next lookup, ≤ 60 s).
   A DNSSEC-validating client behind us (Unbound/BIND forwarding, systemd-resolved `DNSSEC=yes`) sees
   that changed signed RRset as Bogus (RFC 4035 §5) and loses the HTTPS record; any local change does.
+  That is not only a cold name: while any GeoIP country is blocked, every signed HTTPS record with
+  hints is changed on every query, and so is one with `ipv6hint` for a client that never asks AAAA
+  (IPv4-only hosts) — the hint is always stripped there.
 - **A `BASELINE_FALLBACK` ALLOW is not GeoIP-filtered** (T-155) — filtering already failed that
   round; `resolved_ip_country` (T-161) is still annotated. `BASELINE_FALLBACK` is also the one
   `DecisionSource` whose `LogEntry.voters` is deliberately non-empty (it carries the per-voter

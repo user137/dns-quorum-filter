@@ -7,7 +7,7 @@
 //! TargetName other than the owner (§2.5) never survives.
 
 use dnsqb_service::{requires_quorum, restrict_service_records, ServiceRecordPolicy};
-use hickory_proto::op::Message;
+use hickory_proto::op::{Message, Query};
 use hickory_proto::rr::rdata::svcb::{EchConfigList, IpHint, SvcParamKey, SvcParamValue, SVCB};
 use hickory_proto::rr::rdata::{A, HTTPS};
 use hickory_proto::rr::{Name, RData, Record, RecordType};
@@ -16,6 +16,10 @@ use std::str::FromStr;
 
 fn https_with_hint(target: &str) -> Message {
     let mut message = Message::query();
+    message.add_query(Query::query(
+        Name::from_str("example.com.").expect("valid fixture name"),
+        RecordType::HTTPS,
+    ));
     let svcb = SVCB::new(
         1,
         Name::from_str(target).expect("valid fixture name"),
@@ -82,6 +86,22 @@ fn a_hint_for_another_target_name_never_survives() {
         keys(&own),
         vec![SvcParamKey::Ipv4Hint, SvcParamKey::EchConfigList]
     );
+}
+
+#[test]
+fn a_dot_target_behind_a_cname_is_another_name() {
+    // §2.5.1: TargetName "." means the record's owner. Reached through a
+    // CNAME, that owner is not the name the verdicts here are about.
+    let mut message = https_with_hint(".");
+    message.queries[0] = Query::query(
+        Name::from_str("blocked.example.").expect("valid fixture name"),
+        RecordType::HTTPS,
+    );
+    assert!(restrict_service_records(
+        &mut message,
+        policy(true, true, false)
+    ));
+    assert!(message.answers.is_empty());
 }
 
 #[test]

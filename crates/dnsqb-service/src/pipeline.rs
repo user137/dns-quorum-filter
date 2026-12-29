@@ -853,6 +853,21 @@ fn carries_name_verdict(qtype: RecordType) -> bool {
     )
 }
 
+/// The name a service-record query is about: `domain` without its leading
+/// `_` labels (`_xmpp-client._tcp.example.com` → `example.com`, RFC 2782 /
+/// RFC 8552; `_8443._https.` RFC 9460 §2.3). Only A/AAAA queries leave a
+/// verdict, and they never carry those labels. All-underscore stays as is.
+fn served_name(domain: &str) -> &str {
+    let mut rest = domain;
+    while let Some((label, tail)) = rest.split_once('.') {
+        if !label.starts_with('_') || tail.is_empty() {
+            break;
+        }
+        rest = tail;
+    }
+    rest
+}
+
 /// The cached quorum verdict for `(domain, qtype)`, if fresh.
 async fn fresh_verdict(
     cache: &Cache,
@@ -866,9 +881,10 @@ async fn fresh_verdict(
 
 /// T-299: a [`carries_name_verdict`] query. Quorum never runs for it (SPEC.md
 /// §3, ECH), and no provider is asked anything extra: a fresh cached
-/// `Block` for the name's A or AAAA, or the bubble's out-of-zone verdict,
-/// answers NODATA (logged); otherwise the query goes to the baseline, and
-/// an HTTPS/SVCB answer keeps its address hints only where a fresh ALLOW
+/// `Block` for the served name's A or AAAA ([`served_name`]), or the
+/// bubble's out-of-zone verdict, answers NODATA (logged); otherwise the
+/// query goes to the baseline, its answer keeps only the question's own
+/// records ([`crate::wire::keep_question_types`]), and an HTTPS/SVCB answer keeps its address hints only where a fresh ALLOW
 /// for that family exists and no `GeoIP` country is blocked (the hints'
 /// addresses are never `GeoIP`-checked), and its records pointing at
 /// another name only once the owner has some fresh ALLOW —
@@ -883,8 +899,9 @@ async fn non_quorum_step<C: DohClient + Sync>(
     (domain, log_domain, qtype): (&str, String, RecordType),
 ) -> (PipelineOutcome, Option<QueryLogMeta>) {
     let now = Instant::now();
-    let v4 = fresh_verdict(cache.cache, domain, RecordType::A, now).await;
-    let v6 = fresh_verdict(cache.cache, domain, RecordType::AAAA, now).await;
+    let served = served_name(domain);
+    let v4 = fresh_verdict(cache.cache, served, RecordType::A, now).await;
+    let v6 = fresh_verdict(cache.cache, served, RecordType::AAAA, now).await;
     if let Some(entry) = [&v4, &v6]
         .into_iter()
         .flatten()
@@ -911,6 +928,7 @@ async fn non_quorum_step<C: DohClient + Sync>(
     }
     let mut response =
         resolve_via_baseline(client, query, upstream.timeout, upstream.baseline_url).await;
+    crate::wire::keep_question_types(&mut response);
     if matches!(qtype, RecordType::HTTPS | RecordType::SVCB) {
         let allowed = |entry: &Option<CacheEntry>| {
             entry
@@ -5513,6 +5531,112 @@ mod tests {
         .await
     }
 
+    #[test]
+    fn the_served_name_drops_only_leading_underscore_labels() {
+        for (domain, served) in [
+            ("_xmpp-client._tcp.example.com", "example.com"),
+            ("_dmarc.example.com", "example.com"),
+            ("_8443._https.example.com", "example.com"),
+            ("mail._x.example.com", "mail._x.example.com"),
+            ("example.com", "example.com"),
+            ("_a._b", "_b"),
+            ("_only", "_only"),
+        ] {
+            assert_eq!(super::served_name(domain), served, "{domain}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_service_name_under_a_blocked_name_is_blocked_too() {
+        // T-299 blind review: SRV/TXT/HTTPS names carry `_` labels, and no
+        // A/AAAA verdict is ever kept under them.
+        for (name, qtype) in [
+            ("_xmpp-client._tcp.example.com.", RecordType::SRV),
+            ("_dmarc.example.com.", RecordType::TXT),
+            ("_8443._https.example.com.", RecordType::HTTPS),
+        ] {
+            let cache = Cache::new(&cache_config());
+            insert_verdict(&cache, RecordType::A, Verdict::Block).await;
+            let (outcome, meta) = run_non_quorum(
+                &query_for(name, qtype),
+                &MockClient::all_panic(),
+                &cache,
+                &[],
+                false,
+            )
+            .await;
+            let PipelineOutcome::Response(response) = outcome else {
+                panic!("{name}: expected a Response");
+            };
+            assert!(response.answers.is_empty(), "{name}: NODATA");
+            assert!(meta.is_some_and(|meta| meta.decision == Decision::Blocked));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_https_record_owned_by_a_cname_target_is_not_the_names_own() {
+        // T-299 blind review: TargetName "." means the record's owner (RFC
+        // 9460 §2.5.1); behind a CNAME that is another name, judged by no
+        // verdict here.
+        let Ok(cdn) = Name::from_str("x.cdn.example.net.") else {
+            panic!("valid fixture domain");
+        };
+        let mut upstream = https_answer(Name::root());
+        let Some(https) = upstream.answers.pop() else {
+            panic!("fixture has an HTTPS record");
+        };
+        let Ok(owner) = Name::from_str("example.com.") else {
+            panic!("valid fixture domain");
+        };
+        upstream.answers.push(Record::from_rdata(
+            owner,
+            300,
+            RData::CNAME(hickory_proto::rr::rdata::CNAME(cdn.clone())),
+        ));
+        upstream
+            .answers
+            .push(Record::from_rdata(cdn, 300, https.data));
+
+        let cache = Cache::new(&cache_config());
+        let (outcome, _) = run_non_quorum(
+            &query_for("example.com.", RecordType::HTTPS),
+            &baseline_only_client(upstream.clone()),
+            &cache,
+            &[],
+            false,
+        )
+        .await;
+        let PipelineOutcome::Response(response) = outcome else {
+            panic!("expected a Response");
+        };
+        assert!(hint_keys(&response).is_empty(), "cold: the record goes");
+        assert!(!response.metadata.authentic_data);
+        assert!(response
+            .answers
+            .iter()
+            .all(|r| r.ttl <= crate::wire::BLOCK_WIRE_TTL));
+
+        let allow = || Verdict::Allow(vec![Ipv4Addr::new(203, 0, 113, 7).into()]);
+        insert_verdict(&cache, RecordType::A, allow()).await;
+        insert_verdict(&cache, RecordType::AAAA, allow()).await;
+        let (outcome, _) = run_non_quorum(
+            &query_for("example.com.", RecordType::HTTPS),
+            &baseline_only_client(upstream),
+            &cache,
+            &[],
+            false,
+        )
+        .await;
+        let PipelineOutcome::Response(response) = outcome else {
+            panic!("expected a Response");
+        };
+        assert_eq!(
+            hint_keys(&response),
+            vec![SvcParamKey::Alpn, SvcParamKey::EchConfigList],
+            "allowed: kept as another name's record, without hints"
+        );
+    }
+
     #[tokio::test]
     async fn every_name_type_of_a_quorum_blocked_name_is_nodata_with_soa() {
         for (verdict_type, qtype) in [
@@ -5684,6 +5808,8 @@ mod tests {
 
     #[tokio::test]
     async fn an_expired_verdict_counts_as_none() {
+        // A zero TTL is never inserted at all (`is_cacheable`), so the entries
+        // go in alive and expire while moka still holds them (stale grace).
         let cache = Cache::new(&cache_config());
         for (qtype, verdict) in [
             (RecordType::A, Verdict::Block),
@@ -5696,8 +5822,22 @@ mod tests {
                 panic!("valid domain");
             };
             cache
-                .insert(key, CacheEntry::new(verdict, Duration::ZERO))
+                .insert(
+                    key.clone(),
+                    CacheEntry::new(verdict, Duration::from_millis(1100)),
+                )
                 .await;
+            assert!(cache.get(&key).await.is_some(), "{qtype} was inserted");
+        }
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        for qtype in [RecordType::A, RecordType::AAAA] {
+            let Ok(key) = CacheKey::new("example.com", qtype) else {
+                panic!("valid domain");
+            };
+            assert!(
+                cache.get(&key).await.is_some(),
+                "{qtype} still held (stale)"
+            );
         }
         let (outcome, meta) = run_non_quorum(
             &query_for("example.com.", RecordType::HTTPS),
