@@ -113,7 +113,7 @@ dnsqb-service --supervised --data-dir /var/lib/dnsqb   # шлях лише аб�
   `dot`, ≤ 100 запитів на з'єднання, 10 с на повідомлення. Відповіді DoH (і loopback-DoH теж) і DoT доповнюються до
   кратного 468 байтам, якщо запит мав EDNS Padding; порт 53 — ніколи. У журналі запитів — `Plain` (не браузер
   desktop: не навчає особисту зону). `status` і рядок `lan` у `selftest` — порти, SHA-256 і строк `lan-cert.pem`.
-- **Linux-пакет (батч 7a; у релізі з T-313 — `release.yml` `linux-packages`, ще не випущено).** `.deb`/`.rpm` (x86_64, aarch64; статичний musl,
+- **Linux-пакет (батч 7a; у релізі з T-313 — `release.yml` `linux-packages`, з 1.0.0 ще й підписаний apt/dnf-репозиторій, `packaging/linux/README.md`; ще не випущено).** `.deb`/`.rpm` (x86_64, aarch64; статичний musl,
   `packaging/linux/`): `/usr/bin/dnsqb-service`, unit `dnsqb-service.service`, приклад конфігу й README у
   `/usr/share/doc/dnsqb-service/`. Встановлення нічого не вмикає й не запускає, не чіпає `resolv.conf`,
   systemd-resolved, firewall. Unit: `DynamicUser`, тека даних `/var/lib/dns-quorum-filter` (насправді

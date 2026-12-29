@@ -5,10 +5,38 @@ Releases built after T-313 carry the `.deb` and `.rpm` for x86_64 and aarch64, t
 
 Check a download: `sha256sum -c SHA256SUMS --ignore-missing`, and where it came from (needs the GitHub CLI,
 signed in): `gh attestation verify <file> --repo user137/dns-quorum-filter --signer-workflow
-user137/dns-quorum-filter/.github/workflows/release.yml --source-ref refs/tags/<tag>`. The packages are not
-GPG-signed and there is no apt/rpm repository. Install: `sudo apt install ./dnsqb-service_<version>_amd64.deb` or
+user137/dns-quorum-filter/.github/workflows/release.yml --source-ref refs/tags/<tag>`. Install: `sudo apt install ./dnsqb-service_<version>_amd64.deb` or
 `sudo dnf install ./dnsqb-service-<version>-1.x86_64.rpm`. A pre-release such as `1.0.0-rc.1` carries the package
 version `1.0.0~rc.1`, which sorts below `1.0.0` (the file name keeps the `-`).
+
+## From the signed repository (from 1.0.0)
+
+`apt upgrade` / `dnf upgrade` then keep the service current. The repository holds the three newest releases,
+built by `release.yml` and checked with `gh attestation verify` before signing
+([`dns-quorum-filter-packages`](https://github.com/user137/dns-quorum-filter-packages)). Signing key: RSA 4096, no
+expiry, fingerprint `C1B7 FBD2 2619 C93D 3A29 2ACB C4BA 2F6A 6C61 EC92` — compare it with `gpg --show-keys /etc/apt/keyrings/dns-quorum-filter.asc` or with
+what dnf shows when it imports the key.
+
+Debian 12+, Ubuntu 24.04+ (amd64, arm64):
+
+```sh
+sudo apt-get update && sudo apt-get install -y ca-certificates curl
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSL https://user137.github.io/dns-quorum-filter-packages/key.asc -o /etc/apt/keyrings/dns-quorum-filter.asc
+sudo curl -fsSL https://user137.github.io/dns-quorum-filter-packages/apt/dns-quorum-filter.sources -o /etc/apt/sources.list.d/dns-quorum-filter.sources
+sudo apt-get update && sudo apt-get install dnsqb-service
+```
+
+Fedora, RHEL / Rocky / Alma 8+ (x86_64, aarch64):
+
+```sh
+sudo curl -fsSL https://user137.github.io/dns-quorum-filter-packages/rpm/dns-quorum-filter.repo -o /etc/yum.repos.d/dns-quorum-filter.repo
+sudo dnf install dnsqb-service
+```
+
+The `.deb` files are the release files; the `.rpm` files carry the signature header, so their SHA-256 differs from
+the release's `SHA256SUMS` (the payload is the same). Older version: `sudo apt-get install --allow-downgrades
+dnsqb-service=<version>` or `sudo dnf downgrade dnsqb-service-<version>`.
 
 The package installs `/usr/bin/dnsqb-service` and the `dnsqb-service` systemd unit. It enables
 nothing, starts nothing, and leaves `resolv.conf`, systemd-resolved and the firewall alone; on a first

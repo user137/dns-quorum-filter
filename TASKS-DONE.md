@@ -9488,6 +9488,21 @@ TASKS.md); переклади 35 локалей — машинні, без на�
   test-signed не пропускає непідписаний exe; `persist-credentials: false`; атестація — лише після успішного гейту.
   Dispatch 52172467494 на `eed1e11` — усі джоби зелені, гейт OK для 4 exe (`dnsqb-service`, `dnsqb-watcher`,
   `dnsqb-tray`, серверний `dnsqb-service`), `release` пропущено (не тег).
+- [x] T-313, друга частина — підписаний apt/dnf-репозиторій (2026-12-29). Окремий публічний репо
+  `user137/dns-quorum-filter-packages` (Pages з Actions, environment `publish` з обов'язковим рецензентом-власником,
+  лише `main`). Ключ RSA 4096 без строку й підключа (DECISIONS.md), згенеровано тут, пароль — у pinentry користувача;
+  копії — vault лабораторії й Pi, на машині лише публічний; секрет CI — окремий пароль. `publish.yml`: `tag` (3
+  найновіші стабільні релізи з пакетами, `SHA256SUMS` + `gh attestation verify --source-ref refs/tags/<тег>
+  --deny-self-hosted-runners`, rpm підписуються раз і зберігаються релізом репо пакетів з атестацією, `deploy` лише
+  для найновішого тегу) або `run_id` (одноразовий ключ, без деплою); `selftest.yml` — фікстури, одноразовий ключ,
+  чужий ключ відкидається, атестація чужого workflow відкидається; `clients.yml` — встановлення командами README
+  на Debian 12/13, Ubuntu 24.04/26.04, Fedora 45, Rocky 8/9/10 (amd64) і Ubuntu 26.04/Fedora 45 (arm64), оновлення й
+  відкат між версіями, зіпсовані `InRelease`/`repomd.xml` відмовляються. Знахідки прогону: dnf5 з
+  `skip_if_unavailable=True` (типово у Fedora) приймає репо з поганим підписом як попередження — тест ставить
+  `--setopt=skip_if_unavailable=False`; `systemd-analyze verify` на старих systemd (Debian 12, Rocky 8/9) лише
+  попереджає про невідомі `ImportCredential`/`Protect*` (інформаційно, як і в KNOWN-LIMITATIONS). Перевірено: локально на Pi
+  в Docker (arm64), CI репо пакетів зелений, `publish.yml` з `run_id` 52524897922 (справжні пакети 0.9.0) —
+  `52559065854`, усі 10 клієнтів зелені. Деплою немає до 1.0.0.
 - [x] T-309 — Linux VM смоук (2026-12-27, гілка `t305-port53`, пакети з CI-прогону 51995535534 на `270e8e6`,
   артефакт `dnsqb-service-x86_64-unknown-linux-musl` sha256:4a35ef1b…). Дві VM у Hyper-V (Gen2, Secure Boot «Microsoft
   UEFI CA», Default Switch): Ubuntu Server 26.04 з офіційного хмарного образу (підпис ключем D2EB…7C81 з keyserver і

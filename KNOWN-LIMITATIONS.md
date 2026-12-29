@@ -212,8 +212,11 @@ TASKS-DONE.md, never here.
   running table back — `/admin/reset` warns, an edit without a reset doesn't (the same holds for `[admin]` and
   `[limits]`). The `/admin/ui` port-53 card describes only the loopback listener; the LAN listeners show in
   `status` only.
-  Linux package (batch 7a): in the release from T-313 (with `SHA256SUMS` and build provenance), but not GPG-signed
-  and without an apt/rpm repository; the `.deb`/`.rpm` themselves are not reproducible (file times). The
+  Linux package (batch 7a): in the release from T-313 (with `SHA256SUMS` and build provenance) and, from 1.0.0, in
+  the signed apt/dnf repository (`packaging/linux/README.md`). Its key has no expiry and no subkey: a rotated or
+  revoked key does not reach installed machines (an admin fetches `key.asc` again; no keyring package yet), and
+  `Release` has no `Valid-Until`, so a replayed old signed index is not detected (HTTPS to GitHub Pages prevents it);
+  the `.deb`/`.rpm` themselves are not reproducible (file times). The
   admin socket sits in the 0700 data directory, so the CLI needs `sudo` (no `dnsqb-admin` group). Keys come in
   through `ImportCredential=`, which needs systemd 254 (older: no keys, persistence refused with a reason). The
   data directory exists only after the first start, and the settings file is edited with the service stopped,
