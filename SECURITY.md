@@ -258,7 +258,7 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   From 1.0.0, Linux packages are also served from a signed apt/dnf repository on GitHub Pages
   (`user137/dns-quorum-filter-packages`): RSA 4096 key `C1B7 FBD2 2619 C93D 3A29 2ACB C4BA 2F6A 6C61 EC92`, no expiry and no subkey (rpm 4.14 on EL8 does not
   read EdDSA, and a rotated subkey would never reach installed machines); the key lives only in that repository's
-  `publish` environment (owner approval per run, own passphrase) and offline backups; a run signs nothing that fails
+  `publish` environment (owner approval per run, own passphrase) and the maintainer's passphrase-protected backups (on their PC and home-lab server, not offline); a run signs nothing that fails
   `SHA256SUMS` or `gh attestation verify --deny-self-hosted-runners` for its tag; each `.rpm` is signed once and
   kept, with its own attestation.
 - MSIX packaging (Батч 3.8, T-156) — `runFullTrust`, not an AppContainer sandbox: the app already
