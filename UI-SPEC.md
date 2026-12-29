@@ -473,6 +473,11 @@ Timeout-режим, Кеш, Списки виключень, Лог-фільтр
    машини: systemd-resolved / resolv.conf / Windows Server; пристрої мережі — `[lan]`; без пункту про Wi-Fi зі
    сторінкою входу). Вікно входу й картка «Доступ» показують команду `admin setup-link` для теки пакета Linux і
    Windows Server; фокус — на першому полі пароля.
+   T-324: на місці картки браузера — `#lan-body` «DNS-адреса вашої мережі», лише показ з
+   `plain_dns.lan` (`LanStatusView`): адреси `listen` (без порту), підказка «DHCP роутера → ця адреса, без другого
+   DNS», `allow_from`, DoH/DoT-адреси за наявності портів, термін і SHA-256 `lan-cert.pem`, лічильники
+   (`acl_dropped`, `rate_limited`, `udp_dropped`), рядок «змінюється у `[lan]` файла». Без `[lan]` — одне речення з
+   посиланням на розділ README «Serve your network».
    Картка «Доступ» — §3.6.
 8. **Доступ на desktop (T-307).** Без пароля: `/admin/*` (крім статики UI) — лише з `Authorization: Bearer`
    (токен інсталяції трея/watcher або сесія сторінки), loopback-`Host`, same-origin `Origin` на записах; інакше

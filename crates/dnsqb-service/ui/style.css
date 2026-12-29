@@ -718,3 +718,13 @@ details.bl-sources[open] > summary .chev { transform: rotate(90deg); }
   display: block; margin: var(--s1) 0 0 var(--s5); font-size: var(--fs-sm);
   color: var(--text-muted); overflow-wrap: anywhere;
 }
+
+/* T-324: addresses, URLs and the fingerprint on the server's network card. */
+.lan-values {
+  list-style: none;
+  padding-left: 0;
+}
+
+.lan-values code {
+  overflow-wrap: anywhere;
+}

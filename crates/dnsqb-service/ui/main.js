@@ -770,6 +770,7 @@ function openEventStream(url) {
 function applyEdition() {
   const server = serverEdition();
   document.getElementById("browser-setup-body").hidden = server;
+  document.getElementById("lan-body").hidden = !server;
   document.getElementById("danger-zone-body").hidden = server;
   document.getElementById("uninstall-jump-row").hidden = server;
   document.getElementById("access-body").hidden = !server;
@@ -1942,6 +1943,84 @@ function buildTimeoutConfigHeading() {
   timeoutConfigBody.appendChild(fields);
 }
 
+// T-324: the server's network card. `listening_on` entries are
+// `192.168.1.10:53` / `[fd00::1]:53`; the host keeps its brackets for URLs.
+function lanHost(socketAddress) {
+  return socketAddress.replace(/:\d+$/, "");
+}
+
+function lanCodeList(values) {
+  const list = document.createElement("ul");
+  list.className = "lan-values";
+  values.forEach((value) => {
+    const item = document.createElement("li");
+    const code = document.createElement("code");
+    code.dir = "ltr";
+    code.translate = false;
+    code.textContent = value;
+    item.appendChild(code);
+    list.appendChild(item);
+  });
+  return list;
+}
+
+function lanParagraph(key, params, className) {
+  const p = document.createElement("p");
+  if (className) {
+    p.className = className;
+  }
+  p.textContent = t(key, params);
+  return p;
+}
+
+function renderLan(status) {
+  const fields = document.getElementById("lan-fields");
+  if (!fields || !serverEdition()) {
+    return;
+  }
+  const lan = (status.plain_dns && status.plain_dns.lan) || null;
+  const signature = JSON.stringify([lan, CURRENT_LOCALE]);
+  if (fields.dataset.rendered === signature) {
+    return;
+  }
+  fields.dataset.rendered = signature;
+  fields.textContent = "";
+  if (!lan || (lan.listening_on || []).length === 0) {
+    fields.appendChild(lanParagraph("lan.none"));
+    return;
+  }
+  const hosts = lan.listening_on.map(lanHost);
+  fields.appendChild(lanParagraph("lan.addresses"));
+  fields.appendChild(lanCodeList(hosts.map((host) => host.replace(/^\[|\]$/g, ""))));
+  fields.appendChild(lanParagraph("lan.routerHint"));
+  fields.appendChild(lanParagraph("lan.allowFrom"));
+  fields.appendChild(lanCodeList(lan.allow_from || []));
+  if (typeof lan.doh_port === "number") {
+    fields.appendChild(lanParagraph("lan.doh"));
+    fields.appendChild(lanCodeList(hosts.map((host) => `https://${host}:${lan.doh_port}/dns-query`)));
+  }
+  if (typeof lan.dot_port === "number") {
+    fields.appendChild(lanParagraph("lan.dot"));
+    fields.appendChild(lanCodeList(hosts.map((host) => `${host}:${lan.dot_port}`)));
+  }
+  if (lan.lan_cert_sha256) {
+    const expires =
+      typeof lan.lan_cert_expires_unix === "number"
+        ? new Date(lan.lan_cert_expires_unix * 1000).toLocaleDateString(CURRENT_LOCALE)
+        : "?";
+    fields.appendChild(lanParagraph("lan.certTemplate", { expires }));
+    fields.appendChild(lanCodeList([lan.lan_cert_sha256]));
+  }
+  fields.appendChild(
+    lanParagraph(
+      "lan.countersTemplate",
+      { ignored: lan.acl_dropped || 0, limited: lan.rate_limited || 0, dropped: lan.udp_dropped || 0 },
+      "rf-desc",
+    ),
+  );
+  fields.appendChild(lanParagraph("lan.configHint", undefined, "rf-desc"));
+}
+
 // T-305 batch 3c: the plain-DNS (port 53) card. Status-driven like the
 // timeout card; the open confirm and an in-flight POST hold the rebuild off.
 const plainDnsBody = document.getElementById("plain-dns-body");
@@ -2217,6 +2296,7 @@ function render(status) {
   renderRatingFilterBadge(status.rating_filter);
   renderTimeoutConfig(status);
   renderPlainDns(status);
+  renderLan(status);
   renderLogRetention(status);
   renderConsentControl(status);
   syncDohUrl(status);

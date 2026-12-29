@@ -60,6 +60,44 @@ not check the firewall or queries from other machines.
 Until consent is given, every query gets SERVFAIL. Consent means each queried name is sent to the
 filtering providers; `consent show` prints the text, and `consent grant` shows it before asking.
 
+## Serve your network
+
+After the first start the service answers only this machine. To filter the devices on your network
+(the example: the server is `192.168.1.10`, the network `192.168.1.0/24`):
+
+1. Give the server a fixed address: a DHCP reservation in the router, or a static address. If the
+   address in `listen` is missing at start, the service does not start.
+2. Add the network listener and restart:
+
+   ```sh
+   sudo systemctl stop dnsqb-service
+   sudoedit /var/lib/dns-quorum-filter/resolver_config.toml
+   ```
+
+   Add at the end of the file:
+
+   ```toml
+   [lan]
+   listen = ["192.168.1.10"]
+   allow_from = ["192.168.1.0/24"]
+   ```
+
+   ```sh
+   sudo dnsqb-service config check --data-dir /var/lib/dns-quorum-filter
+   sudo systemctl start dnsqb-service
+   ```
+
+3. Open port 53 to that network: `sudo firewall-cmd --permanent --add-service=dns && sudo firewall-cmd --reload`
+   (Fedora, RHEL) or `sudo ufw allow from 192.168.1.0/24 to any port 53` (Ubuntu with ufw on).
+4. Test from another device on the network: `dig @192.168.1.10 example.com` (Windows:
+   `Resolve-DnsName example.com -Server 192.168.1.10`) gets an answer, and a name from your blocklist
+   gets `0.0.0.0`.
+5. Set `192.168.1.10` as the only DNS server in the router's DHCP settings; a second DNS server there
+   lets devices get around the filter. Devices pick it up when they renew their lease (reconnect).
+
+The settings page shows the address, the allowed networks and the counters (address under Settings); `status`
+prints them too. Encrypted DNS for the same devices (`doh_port`, `dot_port`) is under Settings.
+
 ## Settings
 
 The service writes `/var/lib/dns-quorum-filter/resolver_config.toml` at the first settings change

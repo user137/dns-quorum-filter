@@ -209,9 +209,11 @@ const calls = [
   ["signInDialogs", `["LOGIN_REQUIRED", "WRONG_PASSWORD", "NO_PASSWORD", "PASSWORD_FILE_INVALID", "SETUP_LINK_INVALID"].forEach((reason) => showSignInDialog({ reason, hostname: "srv" }, () => {})); setupToken = "t"; showSignInDialog({ reason: "NO_PASSWORD", hostname: null }, () => {}); setupToken = null; ["TOO_SHORT", "TOO_LONG", "COMMON", "OTHER"].forEach(passwordProblemText); t("signIn.wait", { secs: "3" })`],
   ["sessionNotice", `currentSession = { token: "x", idleMs: 900e3, endsAt: Date.now() + 8 * 3600e3, lastWrite: Date.now() - 14 * 60e3 }; renderSessionControls(); currentSession.endsAt = Date.now() + 60e3; renderSessionControls(); currentSession = null; renderSessionControls()`],
   ["serverEditionTexts", `lastStatus = { edition: "SERVER" }; renderProtectionHero(heroPresentation("SERVICE_UNREACHABLE")); errorMessage(new TypeError("Failed to fetch")); lastStatus = null`],
+  // T-324: the server's network card, without and with a [lan] table.
+  ["lanCard", `lastStatus = { edition: "SERVER" }; renderLan({ plain_dns: null }); renderLan({ plain_dns: { lan: { listening_on: ["192.168.1.10:53", "[fd00::1]:53"], allow_from: ["192.168.1.0/24"], acl_dropped: 3, rate_limited: 0, udp_dropped: 1, doh_port: 443, dot_port: 853, lan_cert_sha256: "AB:CD", lan_cert_expires_unix: 1900000000 } } }); lastStatus = null`],
 ];
 
-const RAW_KEY = /^(hero|consent|startupTask|error|app|warning|common|timeoutConfig|overrides|cacheConfig|cctldBlock|geoip|maxmind|log|providers|filterControls|browserSetup|advanced|danger|rating|blocklist|footer|fieldHelp|localeSwitcher|signIn|session|access|selftest|jobs)\.[A-Za-z0-9.]+$/;
+const RAW_KEY = /^(hero|consent|startupTask|error|app|warning|common|timeoutConfig|overrides|cacheConfig|cctldBlock|geoip|maxmind|log|providers|filterControls|browserSetup|advanced|danger|rating|blocklist|footer|fieldHelp|localeSwitcher|signIn|session|access|selftest|jobs|lan)\.[A-Za-z0-9.]+$/;
 const TOKEN = /\{[A-Za-z_][A-Za-z0-9_]*\}/;
 let failures = 0;
 // Wave 25 (T-285): the project-site link in the footer opens a new tab, so it must carry noopener.
@@ -463,6 +465,13 @@ for (const [fn, data] of xssCalls) {
     if (doc.getElementById("browser-setup-connected-text").textContent !== dicts.en["browserSetup.connected"]) { failures++; console.log("[fold] connected line after the certificate is back"); }
     if (heroLine.hidden) { failures++; console.log("[fold] last-query line hidden with a trusted certificate"); }
     vm.runInContext("browserSetupUserFolded = null; browserSeenConnected = false", ctx);
+  }
+
+  // T-324: a listener's host keeps its IPv6 brackets (for the DoH/DoT lines)
+  // and loses only the port.
+  for (const [input, want] of [["192.168.1.10:53", "192.168.1.10"], ["[fd00::1]:53", "[fd00::1]"]]) {
+    const got = vm.runInContext(`lanHost(${JSON.stringify(input)})`, ctx);
+    if (got !== want) { failures++; console.log(`[lan] lanHost(${input}) = ${got}`); }
   }
 
   // T-277 / T-248: a background re-render (locale switch, server push) keeps

@@ -211,7 +211,7 @@ TASKS-DONE.md, never here.
   `[lan]` takes effect only on restart, and a config write before then (consent, a provider toggle) writes the
   running table back — `/admin/reset` warns, an edit without a reset doesn't (the same holds for `[admin]` and
   `[limits]`). The `/admin/ui` port-53 card describes only the loopback listener; the LAN listeners show in
-  `status` only.
+  `status` and, read-only, on the server's network card (T-324) — `[lan]` is changed only in the file.
   Linux package (batch 7a): in the release from T-313 (with `SHA256SUMS` and build provenance) and, from 1.0.0, in
   the signed apt/dnf repository (`packaging/linux/README.md`). Its key has no expiry and no subkey: a rotated or
   revoked key does not reach installed machines (an admin fetches `key.asc` again; no keyring package yet), and

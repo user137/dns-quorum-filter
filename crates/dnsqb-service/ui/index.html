@@ -179,6 +179,13 @@
     <div id="browser-setup-result" role="status"></div>
   </div>
 
+  <!-- T-324: the server edition's network listener, shown in place of the
+       browser card. Display only: [lan] stays in resolver_config.toml. -->
+  <div id="lan-body" class="card" hidden>
+    <h2 data-i18n="lan.heading">Your network's DNS address</h2>
+    <div id="lan-fields"></div>
+  </div>
+
   <!-- T-176: master filter switch + the three category toggles (malware /
        ads / adult). Its own fetch/render cycle off GET /admin/providers (not
        the 2s status poll) so a toggle click never races a poll - same
