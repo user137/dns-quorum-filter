@@ -9320,6 +9320,11 @@ TASKS.md); переклади 35 локалей — машинні, без на�
   без батареї — KNOWN-LIMITATIONS. Наявний пробіл (не виправлено, названо): на `Desktop`/`ServerDns`/`ServerAdmin`
   між рукостисканням TLS і першими байтами HTTP дедлайну немає (`auto::ReadVersion` hyper-util без таймера) —
   з'єднання, що мовчить, тримає слот `connection_gate`; LAN DoH це закрито `serve_with_deadlines`.
+  VM 2026-12-29 (DQF-Ubuntu2604, `.deb` з CI 52472942683, `6a045b0`): `doh_port = 443`, `dot_port = 853`, клієнт — хост;
+  `openssl s_client` з лише `lan-cert.pem` і `-verify_ip` — OK на обох портах, ALPN `h2` на DoT → alert 120; DoT: 3 запити
+  поспіль, відповіді по порядку, з Padding — рівно 468 байт; DoH GET: 200, з Padding 468, без — 72; `/health`, `/admin/*` → 404;
+  джерело поза `allow_from` — закрито до TLS, «2 not allowed»; рестарт — той самий сертифікат; у журналі служби імен немає.
+  Перший CI впав на смоуці: `dig` 9.18 з `+tls-ca` на IP — «TLS context cannot be created» → сертифікат перевіряє OpenSSL.
 - [x] T-318 — **Заведено 2026-12-28, лишок T-230.** Редагування інтервалів фонових задач у картці «Фонові задачі»,
   по-задачно: watchdog-тик (5 с) — поза редагованим (зав'язаний на голосування 2-з-3, SPEC.md §7); решта — через
   `persist_lock`, `persisted: false` на невдалому збереженні, `serde(default)` + bump схеми; бекенд перед UI. Разом:
