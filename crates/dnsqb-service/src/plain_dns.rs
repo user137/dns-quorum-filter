@@ -1236,7 +1236,7 @@ mod tests {
 
     #[cfg(feature = "server")]
     #[tokio::test]
-    async fn dot_answers_in_order_and_pads_when_asked() {
+    async fn dot_answers_each_query_on_one_connection_and_pads_when_asked() {
         let dot = served_dot(&open_gate(100), 64);
         let mut stream = match crate::lan_tls::test_client(&dot.dir, &[b"dot"], dot.addr).await {
             Ok(stream) => stream,
@@ -1309,7 +1309,7 @@ mod tests {
 
     #[cfg(feature = "server")]
     #[tokio::test]
-    async fn dot_connections_share_the_lan_tls_limit_and_stalled_handshakes_end() {
+    async fn dot_connections_respect_the_lan_tls_limit_and_stalled_handshakes_end() {
         let dot = served_dot(&open_gate(100), 1);
         // A peer that never starts TLS holds the one slot only until the
         // handshake deadline.

@@ -2338,7 +2338,24 @@ mod tests {
             state: Arc<AppState<crate::upstream::ReqwestDohClient>>,
         }
 
+        /// Refuses every connection, as the ACL does an unlisted source.
+        struct Unlisted;
+
+        impl SourceGate for Unlisted {
+            fn admit_query(&self, _peer: IpAddr) -> bool {
+                true
+            }
+
+            fn admit_connection(&self, _peer: IpAddr) -> Option<Box<dyn Send>> {
+                None
+            }
+        }
+
         async fn served(queries: usize, idle: Duration) -> Served {
+            served_with(Arc::new(Budget(AtomicUsize::new(queries))), idle).await
+        }
+
+        async fn served_with(gate: Arc<dyn SourceGate>, idle: Duration) -> Served {
             let Ok(dir) = tempfile::tempdir() else {
                 panic!("tempdir");
             };
@@ -2359,7 +2376,6 @@ mod tests {
                 panic!("local addr");
             };
             let state = state();
-            let gate: Arc<dyn SourceGate> = Arc::new(Budget(AtomicUsize::new(queries)));
             let limits = LimitsConfig {
                 idle_timeout: idle,
                 handshake_timeout: Duration::from_secs(2),
@@ -2450,6 +2466,25 @@ mod tests {
                 Err(err) => panic!("body: {err}"),
             };
             (status, body)
+        }
+
+        // SECURITY.md: a refused source never reaches the TLS handshake,
+        // whether the ACL refuses it or its query budget is spent.
+        #[tokio::test]
+        async fn a_refused_source_never_reaches_the_doh_handshake() {
+            let unlisted = served_with(Arc::new(Unlisted), Duration::from_secs(5)).await;
+            let spent = served(0, Duration::from_secs(5)).await;
+            for served in [&unlisted, &spent] {
+                let handshake = tokio::time::timeout(
+                    Duration::from_secs(5),
+                    crate::lan_tls::test_client(&served.dir, &[b"h2"], served.addr),
+                )
+                .await;
+                assert!(
+                    matches!(handshake, Ok(Err(_))),
+                    "the connection must close before TLS"
+                );
+            }
         }
 
         #[tokio::test]

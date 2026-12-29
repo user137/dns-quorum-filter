@@ -128,6 +128,11 @@ fn replacement_reason(
         return Some("a [lan] listen address is not in the certificate");
     }
     let left = info.expires().duration_since(now).unwrap_or(Duration::ZERO);
+    if left > LAN_CERT_VALIDITY {
+        // Only a certificate issued with the clock ahead expires this late:
+        // clients reject it as not yet valid.
+        return Some("the certificate was issued with the clock ahead");
+    }
     (left < RENEW_BEFORE).then_some("the certificate is in its last days before renewal")
 }
 
@@ -339,6 +344,24 @@ mod tests {
         assert!(replacement_reason(None, &[ip("192.168.1.10")], now).is_some());
         let later = now + Duration::from_secs(2);
         assert!(replacement_reason(Some(&info), &[ip("192.168.1.10")], later).is_some());
+    }
+
+    // A certificate issued while the clock ran ahead is "not yet valid" for
+    // clients once the clock is right; its far expiry must not keep it.
+    #[test]
+    fn a_certificate_from_a_clock_that_ran_ahead_is_replaced() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_hours(500_000);
+        let at = |from_now: Duration| CertInfo {
+            expires_unix: (now + from_now)
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs()),
+            addrs: vec![ip("192.168.1.10")],
+        };
+        let listen = [ip("192.168.1.10")];
+        let issued_now = at(LAN_CERT_VALIDITY.saturating_sub(super::BACKDATE));
+        assert_eq!(replacement_reason(Some(&issued_now), &listen, now), None);
+        let ahead = at(LAN_CERT_VALIDITY + Duration::from_hours(48));
+        assert!(replacement_reason(Some(&ahead), &listen, now).is_some());
     }
 
     #[test]

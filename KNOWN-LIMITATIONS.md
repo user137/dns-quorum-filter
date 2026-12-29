@@ -196,9 +196,11 @@ TASKS-DONE.md, never here.
   LAN DoH/DoT (T-312): the certificate is self-signed with IP SANs only — no host name, no public CA, so
   Android "Private DNS" (needs a host name and a public CA) can't use it; checked with rustls test clients and
   `openssl s_client` (certificate) and `dig +tls`/`+https` (answers) only — iOS/macOS profiles and Windows 11's built-in DoH are not verified, and iOS likely can't
-  trust it at all (its trust toggle lists CA certificates; this leaf is `cA=FALSE`, T-319). The certificate is dated
-  from the clock at start: a machine without a battery-backed clock that starts before NTP (and without
-  `systemd-time-wait-sync`) can issue one clients reject until the next re-issue. DoT answers one query at a
+  trust it at all (its trust toggle lists CA certificates; this leaf is `cA=FALSE`, T-319); Firefox, with its own
+  store, likely refuses it as an authority for the same reason (not tried). The certificate is dated from the clock
+  at start: a machine without a battery-backed clock that starts before NTP (and without `systemd-time-wait-sync`)
+  can issue one dated ahead, which clients reject as not yet valid until the next start replaces it (one issued with
+  the clock behind is accepted and only expires sooner). DoT answers one query at a
   time per connection (RFC 7766 order, head-of-line). The 4-connections-per-address cap is shared by TCP 53, DoT and
   DoH; all LAN TLS connections together cap at 64. A renewal happens only at startup, so a service left running past
   the last 30 days of the 824 serves an expiring certificate (`status`/`selftest` say so). LAN (batch 6): no `allow_from` default from the interfaces' own subnets (std can't list them): the operator

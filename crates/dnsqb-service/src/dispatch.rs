@@ -5144,11 +5144,9 @@ where
                 Err(DohRequestError::UnsupportedContentType)
             }
         }
-        // Unreachable via `serve()` - `ROUTES` only allows GET/POST for this
-        // path, so this arm's response never actually goes out. Kept because
-        // the two real arms above are branching on *behavior*, not just
-        // permission, so this match can't be replaced by a `ROUTES` check
-        // the way the four `serve_admin_*` handlers' checks were.
+        // Through `serve()` unreachable - `ROUTES` only allows GET/POST here.
+        // The LAN DoH channel (`serve_lan_doh`, T-312) has no `ROUTES` and
+        // reaches it: another method gets 405 there.
         _ => return status_response(StatusCode::METHOD_NOT_ALLOWED),
     };
 
