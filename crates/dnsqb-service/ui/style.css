@@ -222,6 +222,7 @@ input:not([type]), select {
 html[dir="rtl"] .switch input:checked + .track + .thumb { transform: translateX(-15px); }
 .switch input:focus-visible + .track { outline: 2px solid var(--focus); outline-offset: 2px; }
 .switch input:disabled + .track { opacity: 0.5; }
+#filter-controls-body.is-pending-consent .switch { opacity: 0.55; }
 
 .radio-group { display: flex; flex-direction: column; gap: 0.4rem; }
 .radio-opt { display: flex; align-items: flex-start; gap: 0.5rem; font-size: var(--fs-body); }

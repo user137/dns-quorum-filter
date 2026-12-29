@@ -454,6 +454,14 @@ for (const [fn, data] of xssCalls) {
     fold("log emptied again", true, true);
     vm.runInContext("browserSetupUserFolded = false; syncBrowserSetupFold()", ctx);
     fold("user unfolded", false, true);
+    // T-321: under a "certificate not installed" hero the connected line says
+    // other browsers can't connect, and the hero's "last query" line hides.
+    vm.runInContext("heroCertMissing = true; syncBrowserSetupFold(); renderLastQuery(Date.now())", ctx);
+    if (doc.getElementById("browser-setup-connected-text").textContent !== dicts.en["browserSetup.connectedNoCert"]) { failures++; console.log("[fold] cert-missing connected line"); }
+    if (!heroLine.hidden) { failures++; console.log("[fold] last-query line shown under the certificate hero"); }
+    vm.runInContext("heroCertMissing = false; syncBrowserSetupFold(); renderLastQuery(Date.now())", ctx);
+    if (doc.getElementById("browser-setup-connected-text").textContent !== dicts.en["browserSetup.connected"]) { failures++; console.log("[fold] connected line after the certificate is back"); }
+    if (heroLine.hidden) { failures++; console.log("[fold] last-query line hidden with a trusted certificate"); }
     vm.runInContext("browserSetupUserFolded = null; browserSeenConnected = false", ctx);
   }
 

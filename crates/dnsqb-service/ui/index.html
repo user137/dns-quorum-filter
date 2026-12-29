@@ -64,7 +64,7 @@
          line (main.js syncBrowserSetupFold); a click unfolds it for the
          rest of the session. -->
     <p id="browser-setup-connected" class="setup-connected" hidden>
-      <span data-i18n="browserSetup.connected">✓ Your browser is connected.</span>
+      <span id="browser-setup-connected-text" data-i18n="browserSetup.connected">✓ Your browser is connected.</span>
       <button type="button" id="browser-setup-unfold" class="link-button" aria-expanded="false" aria-controls="browser-setup-content"></button>
     </p>
     <div id="browser-setup-content">
@@ -185,6 +185,9 @@
        pattern as #providers-body. The fan-out privacy line and the
        "filtering not active" warning render here, in the basic view, not
        hidden in the advanced disclosure (CLAUDE.md / SPEC.md §8.1). -->
+  <!-- T-321: before consent the switches show the saved choice, not what is
+       running; main.js unhides this and dims them from the status frames. -->
+  <p id="filter-consent-pending" class="notice warn" data-i18n="filterControls.consentPending" hidden>Filtering starts once you allow it above; these switches show what will be checked.</p>
   <div id="filter-controls-body" class="card">
     <p data-i18n="common.loading">Loading…</p>
   </div>

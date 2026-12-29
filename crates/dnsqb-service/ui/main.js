@@ -1318,7 +1318,10 @@ function browserLastQuery(status) {
 
 function renderLastQuery(unixMs) {
   lastQueryUnixMs = unixMs;
-  if (unixMs === undefined) {
+  // T-321: "last query: this minute" under a "your browser can't connect"
+  // hero reads as a contradiction (the query came from a client that
+  // accepted the certificate some other way).
+  if (unixMs === undefined || (heroCertMissing && typeof unixMs === "number")) {
     heroLastQuery.hidden = true;
     return;
   }
@@ -1343,7 +1346,12 @@ function renderLastQuery(unixMs) {
 // not reopen it; the user's own unfold/fold wins over both.
 let browserSeenConnected = false;
 let browserSetupUserFolded = null;
+let heroCertMissing = false;
 function syncBrowserSetupFold() {
+  const lineText = document.getElementById("browser-setup-connected-text");
+  if (lineText) {
+    lineText.textContent = t(heroCertMissing ? "browserSetup.connectedNoCert" : "browserSetup.connected");
+  }
   const line = document.getElementById("browser-setup-connected");
   const content = document.getElementById("browser-setup-content");
   const unfold = document.getElementById("browser-setup-unfold");
@@ -2151,6 +2159,14 @@ function render(status) {
   // and lock out the two guarded controls below.
   lastNetworkStatus = status.network || "ONLINE";
   renderProtectionHero(heroPresentation(status.hero_state, status.stats));
+  const certMissing = status.hero_state === "CERT_NOT_TRUSTED";
+  if (certMissing !== heroCertMissing) {
+    heroCertMissing = certMissing;
+    syncBrowserSetupFold();
+  }
+  const consentPending = status.hero_state === "CONSENT_REQUIRED";
+  filterControlsBody.classList.toggle("is-pending-consent", consentPending);
+  document.getElementById("filter-consent-pending").hidden = !consentPending;
   renderLastQuery(browserLastQuery(status));
   renderStartupTask(status.startup_task);
   applyEdition();
