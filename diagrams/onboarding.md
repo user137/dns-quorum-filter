@@ -1,6 +1,6 @@
 SOURCES: SPEC.md §8 («Онбординг першого запуску», T-188), §2, §7.1 #2; DECISIONS.md 2026-09-08
 (T-188 — майстер першого запуску; три-стан `cert-status`), 2026-09-08 (T-191 — «unknown ≠
-untrusted» seed); TASKS.md T-188, T-189, T-190; TASKS-DONE.md §«Батч 3.13»; SERVICES.md §dnsqb-tray
+untrusted» seed); TASKS.md T-188, T-189, T-190, T-325; TASKS-DONE.md §«Батч 3.13»; SERVICES.md §dnsqb-tray
 «Меню», «Онбординг першого запуску»; UI-SPEC.md §2.1 (hero); `diagrams/ui-status-indicator.md`
 (cert-гілка hero); `diagrams/ui-navigation.md` (Dashboard); `review/arch/06-ECONOMY.md`
 (ARCH-19 — латч і пробудження циклу). Код:
@@ -49,7 +49,7 @@ flowchart TD
     Pred -->|Never: seen| Closed["onboarding_offered = true<br/>(рішення остаточне)"]
     Pred -->|Offer| SetLatch["onboarding_offered = true<br/>приховане topmost-вікно-власник (T-269)<br/>run_setup_wizard на власному std::thread (rfd блокує)"]
 
-    SetLatch --> Dialog{"rfd MessageDialog<br/>«Встановити сертифікат зараз?»<br/>[Так] / [Пізніше]"}
+    SetLatch --> Dialog{"rfd MessageDialog<br/>«Встановити сертифікат зараз?»<br/>[Пізніше] (типова) / [Встановити сертифікат]<br/>T-325: X/Esc = Пізніше; з меню — пропуск, якщо вже довірений"}
     Dialog -->|Пізніше| MarkSeen1["mark_onboarding_seen()<br/>(пункт меню «Майстер налаштування» — ручна повторна точка входу)"]
     Dialog -->|Так| Install["spawn_cert_action(«onboarding-install»)<br/>ensure_installed(cert.pem)  [certutil -addstore -user Root]"]
 

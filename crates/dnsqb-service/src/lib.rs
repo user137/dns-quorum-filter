@@ -210,13 +210,13 @@ mod wire;
 mod zone_removal_persist;
 
 pub use admin::{
-    AdminClient, AdminClientError, AdminConfigUpdate, AdminStats, AdminStatusResponse,
-    BaselineEndpointView, BlocklistBundlesStatusView, BlocklistSourceStatusView,
-    CctldBlockStatusView, ConsentStorageView, EditionView, EncryptedPersistenceView, HeroStateView,
-    NetworkStatusView, PlainDnsBindFailureView, PlainDnsConfigUpdate, PlainDnsStateView,
-    PlainDnsStatusView, ProviderStatusView, QueryLogDiskView, RatingFilterStatusView,
-    SelftestCheckView, SelftestOutcomeView, SelftestResponse, StartupTaskView,
-    ADMIN_DTO_SCHEMA_VERSION,
+    AdminClient, AdminClientError, AdminConfigUpdate, AdminFailure, AdminStats,
+    AdminStatusResponse, BaselineEndpointView, BlocklistBundlesStatusView,
+    BlocklistSourceStatusView, CctldBlockStatusView, ConsentStorageView, EditionView,
+    EncryptedPersistenceView, HeroStateView, NetworkStatusView, PlainDnsBindFailureView,
+    PlainDnsConfigUpdate, PlainDnsStateView, PlainDnsStatusView, ProviderStatusView,
+    QueryLogDiskView, RatingFilterStatusView, SelftestCheckView, SelftestOutcomeView,
+    SelftestResponse, StartupTaskView, ADMIN_DTO_SCHEMA_VERSION,
 };
 pub use admission::ConnectionGate;
 pub use baseline_selector::BASELINE_CHAIN;
@@ -271,7 +271,7 @@ pub use watchdog::instance::{
     acquire as acquire_instance_guard, read_pid_file, write_pid_file, GuardError, InstanceGuard,
     PidFile, Role as InstanceRole,
 };
-pub use watchdog::launcher::{ensure_sibling_running, sibling_is_alive};
+pub use watchdog::launcher::{ensure_sibling_running, sibling_is_alive, LaunchOutcome};
 pub use watchdog::loop_driver::{ChannelObs, Direction, Effect, LoopDriver};
 pub use watchdog::pid_check::{verify_pid_alive, PidCheck};
 #[cfg(windows)]

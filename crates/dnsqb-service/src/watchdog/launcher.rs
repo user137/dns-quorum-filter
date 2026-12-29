@@ -58,15 +58,28 @@ pub fn sibling_is_alive(app_data: &Path, role: Role) -> bool {
     )
 }
 
+/// T-325: what [`ensure_sibling_running`] did, for a caller that tells the
+/// user. `Starting` only means the spawn call succeeded: the new process can
+/// still exit at once (a `quit.flag`, a lock already held).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaunchOutcome {
+    /// A live, identity-matching instance already holds the role.
+    AlreadyRunning,
+    /// The sibling was spawned.
+    Starting,
+    /// The spawn failed (logged).
+    Failed,
+}
+
 /// Spawn `role`'s sibling binary if no live, identity-matching instance is
 /// already running (T-150 / T-187). Idempotent: the [`plan_launch`] check runs
 /// before the spawn, and the sibling's own single-instance guard is the final
 /// backstop against a race.
 ///
-/// Best-effort — a spawn failure is logged, not returned: the caller
-/// (`dnsqb-watcher` startup, or `dnsqb-tray`'s standalone-launch safety net)
-/// has nothing useful to do with the error and must keep going.
-pub fn ensure_sibling_running(app_data: &Path, role: Role) {
+/// Best-effort — a spawn failure is logged; the [`LaunchOutcome`] only lets
+/// a caller tell the user (T-325). The watcher and the tray's safety net
+/// ignore it and keep going.
+pub fn ensure_sibling_running(app_data: &Path, role: Role) -> LaunchOutcome {
     let pid_file = read_pid_file(app_data, role).ok();
     let pid_check = pid_file
         .as_ref()
@@ -74,10 +87,17 @@ pub fn ensure_sibling_running(app_data: &Path, role: Role) {
     match plan_launch(pid_file.as_ref(), pid_check) {
         LaunchAction::AlreadyRunning => {
             tracing::info!("{} is already running", role.as_str());
+            LaunchOutcome::AlreadyRunning
         }
         LaunchAction::Spawn => match spawn_sibling(role) {
-            Ok(_child) => tracing::info!("started {}", role.as_str()),
-            Err(err) => tracing::error!("could not start {}: {err}", role.as_str()),
+            Ok(_child) => {
+                tracing::info!("started {}", role.as_str());
+                LaunchOutcome::Starting
+            }
+            Err(err) => {
+                tracing::error!("could not start {}: {err}", role.as_str());
+                LaunchOutcome::Failed
+            }
         },
     }
 }

@@ -2138,6 +2138,39 @@ pub enum AdminClientError {
     Token(#[source] crate::key_store::KeyStoreError),
 }
 
+/// T-325: the part of an [`AdminClientError`] a person can act on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdminFailure {
+    /// No certificate yet, or nothing listening: the service isn't running.
+    NotRunning,
+    /// The service answered 401/403: this client's token isn't accepted.
+    Refused,
+    /// Anything else; the error's own text is the detail.
+    Other,
+}
+
+impl AdminClientError {
+    /// T-325: the one classification the tray turns into a translated reason.
+    #[must_use]
+    pub fn failure(&self) -> AdminFailure {
+        match self {
+            Self::CertRead(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                AdminFailure::NotRunning
+            }
+            Self::Request(err) if err.is_connect() => AdminFailure::NotRunning,
+            Self::Request(err)
+                if err.status().is_some_and(|status| {
+                    status == reqwest::StatusCode::UNAUTHORIZED
+                        || status == reqwest::StatusCode::FORBIDDEN
+                }) =>
+            {
+                AdminFailure::Refused
+            }
+            _ => AdminFailure::Other,
+        }
+    }
+}
+
 /// Where a client's `Authorization` comes from (T-307).
 #[derive(Debug, Clone)]
 enum TokenSource {
@@ -3059,6 +3092,17 @@ pub struct InstallCertResponse {
 
 #[cfg(test)]
 mod tests {
+    // T-325: a missing certificate means the service never started; any
+    // other read error is not that.
+    #[test]
+    fn a_missing_certificate_reads_as_not_running() {
+        use super::{AdminClientError, AdminFailure};
+        let missing = AdminClientError::CertRead(std::io::ErrorKind::NotFound.into());
+        assert_eq!(missing.failure(), AdminFailure::NotRunning);
+        let denied = AdminClientError::CertRead(std::io::ErrorKind::PermissionDenied.into());
+        assert_eq!(denied.failure(), AdminFailure::Other);
+    }
+
     // T-312: the encrypted LAN line of `status` and `selftest`.
     #[test]
     fn the_encrypted_lan_summary_names_ports_and_warns_near_expiry() {

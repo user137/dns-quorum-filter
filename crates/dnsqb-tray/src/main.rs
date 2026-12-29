@@ -54,8 +54,8 @@ use dnsqb_service::{
     acquire_instance_guard, app_data_dir, clear_stop_flag, ensure_sibling_running, init_logging,
     read_pid_file, resolve_sibling_path, set_quit_flag, set_removing_flag, set_reset_config_flag,
     set_retry_flag, set_stop_flag, sibling_is_alive, stop_flag_is_set, take_remove_all_flag,
-    verify_pid_alive, write_pid_file, AdminClient, AdminClientError, GuardError, InstanceGuard,
-    InstanceRole, PidCheck, PidFile, RemoveAllTake, ResolverConfig,
+    verify_pid_alive, write_pid_file, AdminClient, AdminClientError, AdminFailure, GuardError,
+    InstanceGuard, InstanceRole, LaunchOutcome, PidCheck, PidFile, RemoveAllTake, ResolverConfig,
 };
 use dnsqb_service::{
     ensure_installed, remove_all_local_state, rotate_certificate,
@@ -68,7 +68,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 use tao::event_loop::{ControlFlow, EventLoop, EventLoopProxy};
-use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 // Four raw 32x32 RGBA blobs (4096 bytes each, no header), transparent
@@ -134,6 +134,11 @@ const ROTATE_CERT_ID: &str = "rotate-cert";
 const REMOVE_ALL_ID: &str = "remove-all-local-state";
 const RETRY_SERVICE_ID: &str = "retry-service";
 const RESET_CONFIG_ID: &str = "reset-config";
+/// T-325: the copies shown at the top of the menu only while they apply.
+const RETRY_SERVICE_TOP_ID: &str = "retry-service-top";
+const RESET_CONFIG_TOP_ID: &str = "reset-config-top";
+const INSTALL_CERT_TOP_ID: &str = "install-cert-top";
+const STATUS_LINE_ID: &str = "status-line";
 
 /// Fallback wake-up deadline (ARCH-19 b). Menu clicks and status/trust
 /// changes wake the loop at once through [`wake_event_loop`]; this deadline
@@ -319,7 +324,6 @@ fn main() {
     let status_handle = status::spawn(app_data.clone(), port, trust.clone());
 
     let (tray_icon, icons, menu_items) = build_tray_icon(&app_data, locale);
-    let mut last_recovery = (false, false);
 
     let mut refresh_state = TrayRefreshState::starting(trust.is_trusted());
     let mut last_paused = stop_flag_is_set(&app_data);
@@ -356,7 +360,7 @@ fn main() {
         // "starting" frame instead of claiming a red "unreachable".
         if let Some(observed) = status_handle.current() {
             let trusted = trust.is_trusted();
-            menu_items.sync_recovery(observed, &mut last_recovery);
+            menu_items.sync(observed, &trust, locale);
             refresh_tray(
                 &tray_icon,
                 &icons,
@@ -512,129 +516,186 @@ fn build_tray_icon(app_data: &Path, locale: &str) -> (TrayIcon, TrayIcons, MenuI
 }
 
 /// The menu items the event loop changes after the menu is built: the
-/// pause/resume label (T-185) and the two хвиля 13b recovery items' enabled
-/// state.
+/// status line, the pause/resume label (T-185), the хвиля 13b recovery items
+/// and the T-325 top-of-menu copies that appear only while they apply.
 struct MenuItems {
+    menu: Menu,
+    status_line: MenuItem,
     pause_resume: MenuItem,
     retry: MenuItem,
     reset_config: MenuItem,
+    top_retry: MenuItem,
+    top_reset_config: MenuItem,
+    top_install_cert: MenuItem,
+    /// What the status line and the top copies show now, so the native
+    /// menu is touched only on a change.
+    shown: std::cell::RefCell<MenuShown>,
 }
 
+#[derive(Default, PartialEq)]
+struct MenuShown {
+    status: Option<(TrayStatus, bool)>,
+    top: TopActions,
+}
+
+/// T-325: which actions sit at the top of the menu, under the status line.
+/// The tray's texts ("Menu → «Try again»", "menu → «Install certificate»")
+/// point there, so they appear exactly when those texts can be shown.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct TopActions {
+    retry: bool,
+    reset_config: bool,
+    install_cert: bool,
+}
+
+/// Pure: the top actions for one status and certificate reading.
+fn top_actions(status: TrayStatus, trust: Option<bool>) -> TopActions {
+    let (retry, reset_config) = status::recovery_actions(status);
+    TopActions {
+        retry,
+        reset_config,
+        install_cert: trust == Some(false),
+    }
+}
+
+/// Where the top copies go: after the status line and its separator.
+const TOP_ACTIONS_POSITION: usize = 2;
+
 impl MenuItems {
-    /// Хвиля 13b: the recovery items are live only while the service is down
-    /// for good (`GaveUp`); the reset only for an invalid config. `last` keeps
-    /// the native menu from being touched on every event-loop wake-up.
-    fn sync_recovery(&self, status: TrayStatus, last: &mut (bool, bool)) {
-        let wanted = status::recovery_actions(status);
-        if wanted != *last {
-            self.retry.set_enabled(wanted.0);
-            self.reset_config.set_enabled(wanted.1);
-            *last = wanted;
+    /// Status line, recovery items and top copies for this tick.
+    fn sync(&self, status: TrayStatus, trust: &TrustState, locale: &str) {
+        let trusted = trust.is_trusted();
+        let mut shown = self.shown.borrow_mut();
+        if shown.status != Some((status, trusted)) {
+            self.status_line
+                .set_text(status::compose_tooltip(status, trusted, locale));
+            let (retry, reset_config) = status::recovery_actions(status);
+            self.retry.set_enabled(retry);
+            self.reset_config.set_enabled(reset_config);
+            shown.status = Some((status, trusted));
+        }
+        let wanted = top_actions(status, trust.reading());
+        if wanted != shown.top {
+            for item in [
+                &self.top_retry,
+                &self.top_reset_config,
+                &self.top_install_cert,
+            ] {
+                // Err: the item was not in the menu, which is the state wanted.
+                let _ = self.menu.remove(item);
+            }
+            let items: Vec<&dyn tray_icon::menu::IsMenuItem> = [
+                (wanted.retry, &self.top_retry),
+                (wanted.reset_config, &self.top_reset_config),
+                (wanted.install_cert, &self.top_install_cert),
+            ]
+            .into_iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, item)| item as &dyn tray_icon::menu::IsMenuItem)
+            .collect();
+            if let Err(err) = self.menu.insert_items(&items, TOP_ACTIONS_POSITION) {
+                tracing::warn!("could not update the top of the tray menu: {err}");
+            }
+            shown.top = wanted;
         }
     }
 }
 
-/// Builds the tray menu and returns it together with a handle to the
-/// pause/resume item, whose label the event loop flips between
-/// `t(locale, "menu.pause")` and `t(locale, "menu.resume")` as `stop.flag`
-/// comes and goes (T-185; T-151 Батч 5.5 — used to be two fixed constants).
+fn item(id: &str, locale: &str, key: &str, enabled: bool) -> MenuItem {
+    MenuItem::with_id(id, i18n::t(locale, key), enabled, None)
+}
+
+/// Builds the tray menu (T-325):
+///
+/// ```text
+/// <status line, inactive>
+/// ── [Try again] [Reset settings] [Install certificate] — only while they apply
+/// Pause / Resume filtering · Open settings
+/// ── Troubleshooting ▸ (Try again · Reset settings · Restore supervision ·
+///                       Reset cache and log · Setup wizard · ── · Certificate ▸)
+/// ── About · Hide icon · Quit
+/// ── Remove everything
+/// ```
 fn build_menu(app_data: &Path, locale: &str) -> (Menu, MenuItems) {
     let menu = Menu::new();
-    let open_settings = MenuItem::with_id(
-        OPEN_SETTINGS_ID,
-        i18n::t(locale, "menu.openSettings"),
+    let status_line = item(STATUS_LINE_ID, locale, "tooltip.starting", false);
+    let pause_resume = item(
+        PAUSE_RESUME_ID,
+        locale,
+        if stop_flag_is_set(app_data) {
+            "menu.resume"
+        } else {
+            "menu.pause"
+        },
         true,
-        None,
     );
-    let restart = MenuItem::with_id(
-        RESTART_ID,
-        i18n::t(locale, "menu.resetCacheLog"),
-        true,
-        None,
-    );
-    let about = MenuItem::with_id(ABOUT_ID, i18n::t(locale, "menu.about"), true, None);
-    let setup_wizard = MenuItem::with_id(
-        SETUP_WIZARD_ID,
-        i18n::t(locale, "menu.setupWizard"),
-        true,
-        None,
-    );
-    let install_cert = MenuItem::with_id(
-        INSTALL_CERT_ID,
-        i18n::t(locale, "menu.installCert"),
-        true,
-        None,
-    );
-    let uninstall_cert = MenuItem::with_id(
-        UNINSTALL_CERT_ID,
-        i18n::t(locale, "menu.uninstallCert"),
-        true,
-        None,
-    );
-    let rotate_cert = MenuItem::with_id(
-        ROTATE_CERT_ID,
-        i18n::t(locale, "menu.rotateCert"),
-        true,
-        None,
-    );
-    let remove_all =
-        MenuItem::with_id(REMOVE_ALL_ID, i18n::t(locale, "menu.removeAll"), true, None);
-
-    // Lifecycle group (Варіант B): pause/resume · restore supervision · [sep]
-    // · hide icon · quit.
-    let pause_resume_label = if stop_flag_is_set(app_data) {
-        i18n::t(locale, "menu.resume")
-    } else {
-        i18n::t(locale, "menu.pause")
-    };
-    let pause_resume = MenuItem::with_id(PAUSE_RESUME_ID, pause_resume_label, true, None);
     // Хвиля 13b: disabled until the status poll reports the service down.
-    let retry = MenuItem::with_id(RETRY_SERVICE_ID, i18n::t(locale, "menu.retry"), false, None);
-    let reset_config = MenuItem::with_id(
-        RESET_CONFIG_ID,
-        i18n::t(locale, "menu.resetConfig"),
-        false,
-        None,
-    );
-    let restore_supervision = MenuItem::with_id(
-        RESTORE_SUPERVISION_ID,
-        i18n::t(locale, "menu.restoreSupervision"),
+    let retry = item(RETRY_SERVICE_ID, locale, "menu.retry", false);
+    let reset_config = item(RESET_CONFIG_ID, locale, "menu.resetConfig", false);
+    let certificate = Submenu::with_items(
+        i18n::t(locale, "menu.certificate"),
         true,
-        None,
-    );
-    let hide_icon = MenuItem::with_id(CLOSE_ID, i18n::t(locale, "menu.hideIcon"), true, None);
-    let quit_app = MenuItem::with_id(QUIT_APP_ID, i18n::t(locale, "menu.quitApp"), true, None);
+        &[
+            &item(INSTALL_CERT_ID, locale, "menu.installCert", true),
+            &item(UNINSTALL_CERT_ID, locale, "menu.uninstallCert", true),
+            &item(ROTATE_CERT_ID, locale, "menu.rotateCert", true),
+        ],
+    )
+    .unwrap_or_else(|err| {
+        tracing::warn!("failed to build the certificate submenu: {err}");
+        Submenu::new(i18n::t(locale, "menu.certificate"), false)
+    });
+    let troubleshooting = Submenu::with_items(
+        i18n::t(locale, "menu.troubleshooting"),
+        true,
+        &[
+            &retry,
+            &reset_config,
+            &item(
+                RESTORE_SUPERVISION_ID,
+                locale,
+                "menu.restoreSupervision",
+                true,
+            ),
+            &item(RESTART_ID, locale, "menu.resetCacheLog", true),
+            &item(SETUP_WIZARD_ID, locale, "menu.setupWizard", true),
+            &PredefinedMenuItem::separator(),
+            &certificate,
+        ],
+    )
+    .unwrap_or_else(|err| {
+        tracing::warn!("failed to build the troubleshooting submenu: {err}");
+        Submenu::new(i18n::t(locale, "menu.troubleshooting"), false)
+    });
 
     if let Err(err) = menu.append_items(&[
-        &open_settings,
-        &restart,
-        &about,
+        &status_line,
         &PredefinedMenuItem::separator(),
-        &setup_wizard,
-        &install_cert,
-        &uninstall_cert,
-        &rotate_cert,
-        &PredefinedMenuItem::separator(),
-        &remove_all,
-        &PredefinedMenuItem::separator(),
-        &retry,
-        &reset_config,
         &pause_resume,
-        &restore_supervision,
+        &item(OPEN_SETTINGS_ID, locale, "menu.openSettings", true),
         &PredefinedMenuItem::separator(),
-        &hide_icon,
-        &quit_app,
+        &troubleshooting,
+        &PredefinedMenuItem::separator(),
+        &item(ABOUT_ID, locale, "menu.about", true),
+        &item(CLOSE_ID, locale, "menu.hideIcon", true),
+        &item(QUIT_APP_ID, locale, "menu.quitApp", true),
+        &PredefinedMenuItem::separator(),
+        &item(REMOVE_ALL_ID, locale, "menu.removeAll", true),
     ]) {
         tracing::warn!("failed to build the full tray menu: {err}");
     }
-    (
-        menu,
-        MenuItems {
-            pause_resume,
-            retry,
-            reset_config,
-        },
-    )
+    let items = MenuItems {
+        menu: menu.clone(),
+        status_line,
+        pause_resume,
+        retry,
+        reset_config,
+        top_retry: item(RETRY_SERVICE_TOP_ID, locale, "menu.retry", true),
+        top_reset_config: item(RESET_CONFIG_TOP_ID, locale, "menu.resetConfig", true),
+        top_install_cert: item(INSTALL_CERT_TOP_ID, locale, "menu.installCert", true),
+        shown: std::cell::RefCell::new(MenuShown::default()),
+    };
+    (menu, items)
 }
 
 /// Which menu item was clicked — the pure `id -> intent` half of
@@ -685,14 +746,14 @@ fn menu_action_for(id: &str) -> MenuAction {
         RESTART_ID => MenuAction::ResetCacheAndLog,
         ABOUT_ID => MenuAction::ShowAbout,
         SETUP_WIZARD_ID => MenuAction::RunSetupWizard,
-        INSTALL_CERT_ID => MenuAction::InstallCert,
+        INSTALL_CERT_ID | INSTALL_CERT_TOP_ID => MenuAction::InstallCert,
         UNINSTALL_CERT_ID => MenuAction::UninstallCert,
         ROTATE_CERT_ID => MenuAction::RotateCert,
         REMOVE_ALL_ID => MenuAction::RemoveAllLocalState,
         PAUSE_RESUME_ID => MenuAction::TogglePause,
         RESTORE_SUPERVISION_ID => MenuAction::RestoreSupervision,
-        RETRY_SERVICE_ID => MenuAction::RetryService,
-        RESET_CONFIG_ID => MenuAction::ResetConfig,
+        RETRY_SERVICE_ID | RETRY_SERVICE_TOP_ID => MenuAction::RetryService,
+        RESET_CONFIG_ID | RESET_CONFIG_TOP_ID => MenuAction::ResetConfig,
         QUIT_APP_ID => MenuAction::QuitApp,
         CLOSE_ID => MenuAction::HideIcon,
         _ => MenuAction::Unknown,
@@ -716,11 +777,7 @@ fn handle_menu_event(
     }
     match menu_action_for(id) {
         MenuAction::OpenSettings => open_settings(app_data.to_path_buf(), port, locale.to_owned()),
-        MenuAction::ResetCacheAndLog => {
-            spawn_admin_action(app_data.to_path_buf(), port, "reset", |client| async move {
-                client.reset().await.map(|_response| ())
-            });
-        }
+        MenuAction::ResetCacheAndLog => reset_cache_and_log(app_data, port, locale),
         MenuAction::ShowAbout => show_about_dialog(port, locale),
         MenuAction::RunSetupWizard => rerun_setup_wizard(app_data, port, trust, locale),
         MenuAction::InstallCert => {
@@ -759,13 +816,18 @@ fn handle_menu_event(
         MenuAction::RotateCert => {
             if confirm_rotate_cert(locale) {
                 let locale = locale.to_string();
+                let app_data = app_data.to_path_buf();
                 spawn_cert_action(
                     "rotate",
                     dialog_title(&i18n::t(&locale, "menu.rotateCert")),
                     locale.clone(),
                     trust,
                     move || {
+                        // Built before the rotation: it pins the certificate
+                        // the running service still serves.
+                        let old_cert_client = AdminClient::new(&app_data, port);
                         rotate_certificate().map(|report| {
+                            restart_after_rotation(app_data, old_cert_client, locale.clone());
                             i18n::t_args(
                                 &locale,
                                 "certOutcome.rotateSuccessTemplate",
@@ -799,10 +861,11 @@ fn handle_menu_event(
         // T-185: bring the watchdog back if it stopped (idempotent — a no-op
         // when a watcher is already running). This is the only actionable
         // recovery for a dead watcher; there is no automatic one yet.
-        MenuAction::RestoreSupervision => {
-            ensure_sibling_running(app_data, InstanceRole::Watcher);
+        MenuAction::RestoreSupervision => restore_supervision(app_data, locale),
+        MenuAction::RetryService => {
+            request_service_retry(app_data);
+            tell_retry_started(locale);
         }
-        MenuAction::RetryService => request_service_retry(app_data),
         MenuAction::ResetConfig => reset_config_and_retry(app_data, locale),
         // T-185 / T-303: quit the whole app. Write `quit.flag` and exit the
         // tray; the service stops on it within a second and the watcher on its
@@ -838,39 +901,6 @@ fn toggle_pause(app_data: &Path, locale: &str) {
     }
 }
 
-/// Runs one admin-channel action (`reset`/`shutdown`) on its own throwaway
-/// OS thread with its own tiny runtime — these are rare, user-initiated
-/// clicks, not a hot path, so building a fresh [`AdminClient`] per call is
-/// fine here (same cadence the old `dnsqb-ui` Tauri commands already used) —
-/// unlike [`status::spawn`]'s ~30x/minute poll, which specifically must not
-/// rebuild one every tick.
-fn spawn_admin_action<F, Fut>(app_data: PathBuf, port: u16, action_name: &'static str, action: F)
-where
-    F: FnOnce(AdminClient) -> Fut + Send + 'static,
-    Fut: std::future::Future<Output = Result<(), AdminClientError>>,
-{
-    std::thread::spawn(move || {
-        let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-        else {
-            tracing::error!("failed to start a runtime for the {action_name} action");
-            return;
-        };
-        runtime.block_on(async move {
-            match AdminClient::new(&app_data, port) {
-                Ok(client) => match action(client).await {
-                    Ok(()) => tracing::info!("{action_name} succeeded"),
-                    Err(err) => tracing::warn!("{action_name} failed: {err}"),
-                },
-                Err(err) => {
-                    tracing::warn!("{action_name} failed to build an admin client: {err}");
-                }
-            }
-        });
-    });
-}
-
 /// How long "Open settings" waits for the service's one-time code.
 const SETTINGS_CODE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -882,38 +912,222 @@ fn open_settings(app_data: PathBuf, port: u16, locale: String) {
 }
 
 fn open_settings_now(app_data: &Path, port: u16, locale: &str) {
-    let code = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|err| format!("{err}"))
-        .and_then(|runtime| {
-            let client = AdminClient::new(app_data, port).map_err(|err| err.to_string())?;
-            runtime.block_on(async {
-                match tokio::time::timeout(SETTINGS_CODE_TIMEOUT, client.desktop_login_code()).await
-                {
-                    Ok(Ok(code)) => Ok(code),
-                    Ok(Err(err)) => Err(err.to_string()),
-                    Err(_) => Err(String::from("the service did not answer in time")),
-                }
-            })
-        });
+    let code = admin_call(app_data, port, SETTINGS_CODE_TIMEOUT, |client| async move {
+        client.desktop_login_code().await
+    });
     match code {
         Ok(code) => browser::open_in_default_browser(&settings_url(port, &code)),
-        Err(err) => {
-            tracing::warn!("open settings failed: {err}");
-            top_dialog::show(
-                rfd::MessageDialog::new()
-                    .set_title(dialog_title(&i18n::t(locale, "menu.openSettings")))
-                    .set_description(i18n::t_args(
-                        locale,
-                        "dialog.failedTemplate",
-                        &[("err", &err)],
-                    ))
-                    .set_level(rfd::MessageLevel::Error)
-                    .set_buttons(rfd::MessageButtons::Ok),
-            );
-        }
+        Err(reason) => show_failure(&i18n::t(locale, "menu.openSettings"), &reason, locale),
     }
+}
+
+/// T-325: why an admin call failed, before it is put into words.
+enum CallFailure {
+    /// No runtime could be started for the call.
+    Runtime(std::io::Error),
+    Client(AdminClientError),
+    /// The service did not answer within the call's time limit.
+    NoAnswer,
+}
+
+/// One admin request from a worker thread, on its own runtime, with a time
+/// limit: a service that accepts and hangs must not leave the user without
+/// an answer.
+fn admin_call<T, F, Fut>(
+    app_data: &Path,
+    port: u16,
+    limit: Duration,
+    call: F,
+) -> Result<T, CallFailure>
+where
+    F: FnOnce(AdminClient) -> Fut,
+    Fut: std::future::Future<Output = Result<T, AdminClientError>>,
+{
+    call_with(AdminClient::new(app_data, port), limit, call)
+}
+
+/// [`admin_call`] with a client built earlier (the rotation pins the old
+/// certificate before replacing it).
+fn call_with<T, F, Fut>(
+    client: Result<AdminClient, AdminClientError>,
+    limit: Duration,
+    call: F,
+) -> Result<T, CallFailure>
+where
+    F: FnOnce(AdminClient) -> Fut,
+    Fut: std::future::Future<Output = Result<T, AdminClientError>>,
+{
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(CallFailure::Runtime)?;
+    let client = client.map_err(CallFailure::Client)?;
+    runtime.block_on(async {
+        match tokio::time::timeout(limit, call(client)).await {
+            Ok(result) => result.map_err(CallFailure::Client),
+            Err(_) => Err(CallFailure::NoAnswer),
+        }
+    })
+}
+
+/// T-325: a failure in the tray's language, with one next step; only an
+/// unrecognised error carries its own (English) text as the detail.
+fn failure_text(failure: &CallFailure, locale: &str) -> String {
+    let other = |detail: String| {
+        i18n::t_args(
+            locale,
+            "dialog.reason.otherTemplate",
+            &[("detail", &detail)],
+        )
+    };
+    match failure {
+        CallFailure::NoAnswer => i18n::t(locale, "dialog.reason.noAnswer"),
+        CallFailure::Runtime(err) => other(err.to_string()),
+        CallFailure::Client(err) => match err.failure() {
+            AdminFailure::NotRunning => i18n::t(locale, "dialog.reason.notRunning"),
+            AdminFailure::Refused => i18n::t(locale, "dialog.reason.refused"),
+            AdminFailure::Other => other(err.to_string()),
+        },
+    }
+}
+
+/// Logs and shows a failed action. Worker threads only: the dialog blocks.
+fn show_failure(action: &str, failure: &CallFailure, locale: &str) {
+    let text = failure_text(failure, locale);
+    tracing::warn!("{action} failed: {}", log_detail(failure));
+    show_message(action, &text, rfd::MessageLevel::Error);
+}
+
+fn log_detail(failure: &CallFailure) -> String {
+    match failure {
+        CallFailure::NoAnswer => String::from("no answer in time"),
+        CallFailure::Runtime(err) => err.to_string(),
+        CallFailure::Client(err) => err.to_string(),
+    }
+}
+
+/// An OK-only message, raised above other windows. Worker threads only.
+fn show_message(action: &str, text: &str, level: rfd::MessageLevel) {
+    top_dialog::show(
+        rfd::MessageDialog::new()
+            .set_title(dialog_title(action))
+            .set_description(text)
+            .set_level(level)
+            .set_buttons(rfd::MessageButtons::Ok),
+    );
+}
+
+/// How long «Reset cache and log» waits for the service.
+const RESET_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// T-325: the log is the only answer to "why was this blocked?", so the
+/// reset asks first and then says how it went.
+fn reset_cache_and_log(app_data: &Path, port: u16, locale: &str) {
+    let action = i18n::t(locale, "menu.resetCacheLog");
+    if !confirm(
+        &action,
+        &i18n::t(locale, "confirm.resetCacheLog.description"),
+        rfd::MessageLevel::Warning,
+        locale,
+    ) {
+        return;
+    }
+    let app_data = app_data.to_path_buf();
+    let locale = locale.to_owned();
+    std::thread::spawn(move || {
+        match admin_call(&app_data, port, RESET_TIMEOUT, |client| async move {
+            client.reset().await
+        }) {
+            Ok(_) => {
+                tracing::info!("reset succeeded");
+                show_message(
+                    &action,
+                    &i18n::t(&locale, "result.resetDone"),
+                    rfd::MessageLevel::Info,
+                );
+            }
+            Err(failure) => show_failure(&action, &failure, &locale),
+        }
+    });
+}
+
+/// How long the rotation's restart waits for the shutdown request and then
+/// for the old service process to exit.
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+const SERVICE_EXIT_WAIT: Duration = Duration::from_secs(15);
+
+/// T-325: the running service keeps serving the old certificate until it
+/// restarts, so the rotation restarts it: stop it through `client` (pinned to
+/// the old certificate — a client built now would pin the new one and fail),
+/// wait for the process to exit, then ask the watcher to start it
+/// (`retry.flag`: the watcher drops its own old-certificate clients and
+/// starts the service once, with a fresh budget). A service that wasn't
+/// running needs nothing: it starts with the new certificate.
+fn restart_after_rotation(
+    app_data: PathBuf,
+    client: Result<AdminClient, AdminClientError>,
+    locale: String,
+) {
+    std::thread::spawn(move || {
+        let action = i18n::t(&locale, "menu.rotateCert");
+        match call_with(client, SHUTDOWN_TIMEOUT, |client| async move {
+            client.shutdown().await
+        }) {
+            Ok(()) => {}
+            Err(CallFailure::Client(err)) if err.failure() == AdminFailure::NotRunning => {
+                tracing::info!("no running service to restart after the rotation");
+                return;
+            }
+            Err(failure) => {
+                tracing::warn!(
+                    "rotation restart: shutdown failed: {}",
+                    log_detail(&failure)
+                );
+                show_message(
+                    &action,
+                    &i18n::t(&locale, "result.restartFailed"),
+                    rfd::MessageLevel::Error,
+                );
+                return;
+            }
+        }
+        let deadline = Instant::now() + SERVICE_EXIT_WAIT;
+        while sibling_is_alive(&app_data, InstanceRole::Service) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        if sibling_is_alive(&app_data, InstanceRole::Service) {
+            tracing::warn!("rotation restart: the old service did not exit");
+            show_message(
+                &action,
+                &i18n::t(&locale, "result.restartFailed"),
+                rfd::MessageLevel::Error,
+            );
+            return;
+        }
+        if REMOVAL_IN_PROGRESS.load(Ordering::SeqCst) {
+            return;
+        }
+        tracing::info!("restarting the service with the new certificate");
+        request_service_retry(&app_data);
+    });
+}
+
+/// T-325: «Restore supervision» says what it did.
+fn restore_supervision(app_data: &Path, locale: &str) {
+    let app_data = app_data.to_path_buf();
+    let locale = locale.to_owned();
+    std::thread::spawn(move || {
+        let (key, level) = match ensure_sibling_running(&app_data, InstanceRole::Watcher) {
+            LaunchOutcome::AlreadyRunning => ("result.supervisionRunning", rfd::MessageLevel::Info),
+            LaunchOutcome::Starting => ("result.supervisionStarting", rfd::MessageLevel::Info),
+            LaunchOutcome::Failed => ("result.supervisionFailed", rfd::MessageLevel::Error),
+        };
+        show_message(
+            &i18n::t(&locale, "menu.restoreSupervision"),
+            &i18n::t(&locale, key),
+            level,
+        );
+    });
 }
 
 /// The page reads the code from the fragment, which the browser never sends
@@ -1047,8 +1261,8 @@ fn show_trust_store_result<E: std::fmt::Display>(
                     .set_title(dialog_title)
                     .set_description(i18n::t_args(
                         locale,
-                        "dialog.failedTemplate",
-                        &[("err", &err)],
+                        "dialog.certFailedTemplate",
+                        &[("detail", &err)],
                     ))
                     .set_level(rfd::MessageLevel::Error)
                     .set_buttons(rfd::MessageButtons::Ok),
@@ -1275,6 +1489,7 @@ fn poll_remove_all_request(
         &i18n::t(locale, "menu.removeAll"),
         &with_plain_dns_note(i18n::t(locale, "confirm.removeAll.description"), locale),
         rfd::MessageLevel::Warning,
+        locale,
     );
     if let Some(owner) = owner.as_ref() {
         dialog = dialog.set_parent(owner);
@@ -1282,7 +1497,7 @@ fn poll_remove_all_request(
     let app_data = app_data.to_path_buf();
     let locale = locale.to_string();
     std::thread::spawn(move || {
-        if dialog.show() == rfd::MessageDialogResult::Yes {
+        if dialog.confirmed() {
             tracing::info!("full removal requested from /admin/ui confirmed by the user");
             // The latch stays set: the app is going down, nothing may prompt
             // again before `QUIT_REQUESTED` lands.
@@ -1339,6 +1554,7 @@ fn maybe_offer_onboarding(
     let steps = WizardSteps {
         consent: consent == OfferCheck::Offer,
         cert: cert == OfferCheck::Offer,
+        manual: false,
     };
     if steps.consent || steps.cert {
         state.owner = topmost_owner(target);
@@ -1376,6 +1592,8 @@ impl OnboardingReadings {
 struct WizardSteps {
     consent: bool,
     cert: bool,
+    /// T-325: the menu re-entry — says so when nothing is left to set up.
+    manual: bool,
 }
 
 /// T-269: an automatic offer comes from a background process — the tray was
@@ -1501,25 +1719,42 @@ fn run_setup_wizard(
     if WIZARD_ACTIVE.swap(true, Ordering::SeqCst) {
         return; // a welcome dialog is already open
     }
-    let with_owner = |dialog: rfd::MessageDialog| match owner {
+    let with_owner = |dialog: Confirm| match owner {
         Some(owner) => dialog.set_parent(owner),
         None => dialog,
     };
+    // T-325: «Don't allow» first (the default: nothing is sent without a
+    // yes), «Allow» second; X or Esc is «later».
     let consent_dialog = steps.consent.then(|| {
-        with_owner(confirm_dialog(
-            &i18n::t(locale, "onboarding.consentTitle"),
-            "",
-            rfd::MessageLevel::Info,
-        ))
+        with_owner(Confirm {
+            dialog: rfd::MessageDialog::new()
+                .set_title(dialog_title(&i18n::t(locale, "onboarding.consentTitle")))
+                .set_level(rfd::MessageLevel::Info),
+            decline: i18n::t(locale, "onboarding.consentDecline"),
+            verb: i18n::t(locale, "onboarding.consentAllow"),
+        })
     });
     // The description is set after the consent step: a declined consent
     // changes what the user should (not) do with the browser next.
     let cert_dialog = steps.cert.then(|| {
-        with_owner(confirm_dialog(
-            &i18n::t(locale, "onboarding.title"),
-            "",
-            rfd::MessageLevel::Info,
-        ))
+        with_owner(Confirm {
+            dialog: rfd::MessageDialog::new()
+                .set_title(dialog_title(&i18n::t(locale, "onboarding.title")))
+                .set_level(rfd::MessageLevel::Info),
+            decline: i18n::t(locale, "onboarding.later"),
+            verb: i18n::t(locale, "menu.installCert"),
+        })
+    });
+    let all_set = (steps.manual && !steps.cert).then(|| {
+        let dialog = rfd::MessageDialog::new()
+            .set_title(dialog_title(&i18n::t(locale, "menu.setupWizard")))
+            .set_description(i18n::t(locale, "onboarding.allSet"))
+            .set_level(rfd::MessageLevel::Info)
+            .set_buttons(rfd::MessageButtons::Ok);
+        match owner {
+            Some(owner) => dialog.set_parent(owner),
+            None => dialog,
+        }
     });
     let app_data = app_data.to_path_buf();
     let trust = trust.clone();
@@ -1528,14 +1763,20 @@ fn run_setup_wizard(
         let consent = consent_dialog.map_or(ConsentStep::NotAsked, |dialog| {
             ask_for_consent(&app_data, port, dialog, &locale)
         });
-        let cert_key = if consent == ConsentStep::Declined {
+        if consent == ConsentStep::AlreadyGiven {
+            if let Some(dialog) = all_set {
+                dialog.show();
+            }
+        }
+        let cert_key = if matches!(consent, ConsentStep::Declined | ConsentStep::Later) {
             "onboarding.descriptionNoConsent"
         } else {
             "onboarding.description"
         };
         let proceed = cert_dialog.map(|dialog| {
-            dialog.set_description(i18n::t(&locale, cert_key)).show()
-                == rfd::MessageDialogResult::Yes
+            dialog
+                .set_description(i18n::t(&locale, cert_key))
+                .confirmed()
         });
         WIZARD_ACTIVE.store(false, Ordering::SeqCst);
         match proceed {
@@ -1596,9 +1837,11 @@ fn refresh_service_cert_trust(app_data: &Path, port: u16) {
 /// The "Майстер налаштування" menu item: every step. The consent step
 /// re-checks the service itself and is skipped when consent is already given.
 fn rerun_setup_wizard(app_data: &Path, port: u16, trust: &TrustState, locale: &str) {
+    // T-325: a certificate already trusted is not offered again.
     let steps = WizardSteps {
         consent: true,
-        cert: true,
+        cert: trust.reading() != Some(true),
+        manual: true,
     };
     run_setup_wizard(app_data, port, trust, locale, None, steps);
 }
@@ -1612,16 +1855,24 @@ fn privacy_policy_url(locale: &str) -> &'static str {
     }
 }
 
-/// What the consent step ended with; only [`ConsentStep::Declined`] changes
-/// the certificate step's text (don't point the browser at the filter yet).
+/// What the consent step ended with; [`ConsentStep::Declined`] and
+/// [`ConsentStep::Later`] change the certificate step's text (don't point
+/// the browser at the filter yet).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ConsentStep {
-    /// Not shown: not part of this run, service unreachable, or already given.
+    /// Not part of this run.
     NotAsked,
+    /// Not shown: the service can't be reached (nothing to show, and the
+    /// answer couldn't be saved).
+    Unavailable,
+    /// Not shown: consent is already given.
+    AlreadyGiven,
     /// The user said yes (whether or not it reached the disk).
     Granted,
-    /// The user said no.
+    /// The user said no; not asked again on the next launch.
     Declined,
+    /// T-325: closed with X or Esc — asked again on the next launch.
+    Later,
 }
 
 /// Wizard step 1 (T-286): asks the service whether consent is still missing
@@ -1629,37 +1880,32 @@ enum ConsentStep {
 /// the answer. Runs on the wizard's own thread. Nothing is asked when the
 /// service can't be reached (no list to show, and the answer couldn't be
 /// saved) or consent is already given. `consent-offer.seen` is written on
-/// «Ні» and on a grant that reached the disk — never on a failure, so the
+/// «Не дозволяти» and on a grant that reached the disk — never on X, Esc or a failure, so the
 /// next launch asks again.
-fn ask_for_consent(
-    app_data: &Path,
-    port: u16,
-    dialog: rfd::MessageDialog,
-    locale: &str,
-) -> ConsentStep {
+fn ask_for_consent(app_data: &Path, port: u16, dialog: Confirm, locale: &str) -> ConsentStep {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
     else {
         tracing::error!("failed to start a runtime for the consent step");
-        return ConsentStep::NotAsked;
+        return ConsentStep::Unavailable;
     };
     let client = match AdminClient::new(app_data, port) {
         Ok(client) => client,
         Err(err) => {
             tracing::warn!("consent step skipped, no admin client: {err}");
-            return ConsentStep::NotAsked;
+            return ConsentStep::Unavailable;
         }
     };
     let status = match runtime.block_on(client.status()) {
         Ok(status) => status,
         Err(err) => {
             tracing::warn!("consent step skipped, service unreachable: {err}");
-            return ConsentStep::NotAsked;
+            return ConsentStep::Unavailable;
         }
     };
     if status.domain_sharing_consent.is_given() {
-        return ConsentStep::NotAsked;
+        return ConsentStep::AlreadyGiven;
     }
     let names: Vec<&str> = status
         .active_providers
@@ -1683,9 +1929,13 @@ fn ask_for_consent(
             ("privacyUrl", privacy_policy_url(locale)),
         ],
     );
-    if dialog.set_description(description).show() != rfd::MessageDialogResult::Yes {
-        onboarding::mark_consent_offer_seen(app_data);
-        return ConsentStep::Declined;
+    match dialog.set_description(description).answer() {
+        Answer::Confirmed => {}
+        Answer::Declined => {
+            onboarding::mark_consent_offer_seen(app_data);
+            return ConsentStep::Declined;
+        }
+        Answer::Dismissed => return ConsentStep::Later,
     }
     // A fresh client, not `client`: while the dialog was open nothing drove
     // this current-thread runtime, so the pooled connection never saw the
@@ -1699,47 +1949,96 @@ fn ask_for_consent(
     match sent {
         Ok(response) if response.persisted => onboarding::mark_consent_offer_seen(app_data),
         Ok(_) => tracing::warn!("consent granted but not saved; asking again next launch"),
-        Err(err) => {
-            let err = err.to_string();
-            tracing::warn!("consent could not be sent: {err}");
-            top_dialog::show(
-                rfd::MessageDialog::new()
-                    .set_title(dialog_title(&i18n::t(locale, "onboarding.consentTitle")))
-                    .set_description(i18n::t_args(
-                        locale,
-                        "dialog.failedTemplate",
-                        &[("err", &err)],
-                    ))
-                    .set_level(rfd::MessageLevel::Error)
-                    .set_buttons(rfd::MessageButtons::Ok),
-            );
-        }
+        Err(err) => show_failure(
+            &i18n::t(locale, "onboarding.consentTitle"),
+            &CallFailure::Client(err),
+            locale,
+        ),
     }
     ConsentStep::Granted
 }
 
-/// The one shape every "are you sure?" dialog below shares: [`dialog_title`]
-/// for the header, always Yes/No buttons, always "did they pick Yes" as the
-/// answer. Only the description text and severity actually differ per
-/// dialog, so those stay ordinary arguments at each named `confirm_*`
-/// call site below — this collapses the six-line `MessageDialog` builder
-/// that used to be copy-pasted at every one of those sites (user question,
-/// 2026-09-22: "чи можна винести це в одне місце" — this is that place),
-/// without losing the named function + doc comment that explains *why*
-/// that particular dialog exists, which a single generic call from the
-/// menu-dispatch match arm would have.
-fn confirm(action: &str, description: &str, level: rfd::MessageLevel) -> bool {
-    confirm_dialog(action, description, level).show() == rfd::MessageDialogResult::Yes
+/// T-325: what a [`Confirm`] dialog ended with. `Dismissed` is Esc, X or
+/// Alt+F4 (and a dialog that failed to open) — never an answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    Confirmed,
+    Declined,
+    Dismissed,
 }
 
-/// The dialog [`confirm`] shows, unshown — for a caller that must attach an
-/// owner window on the event-loop thread before showing it elsewhere.
-fn confirm_dialog(action: &str, description: &str, level: rfd::MessageLevel) -> rfd::MessageDialog {
-    rfd::MessageDialog::new()
-        .set_title(dialog_title(action))
-        .set_description(description)
-        .set_level(level)
-        .set_buttons(rfd::MessageButtons::YesNo)
+/// The one reading of a [`Confirm`] result: only the button that carries
+/// the verb confirms.
+fn answer_of(result: &rfd::MessageDialogResult, decline: &str, verb: &str) -> Answer {
+    match result {
+        rfd::MessageDialogResult::Custom(label) if label == verb => Answer::Confirmed,
+        rfd::MessageDialogResult::Custom(label) if label == decline => Answer::Declined,
+        _ => Answer::Dismissed,
+    }
+}
+
+/// T-325: every "are you sure?" dialog. Two buttons in the tray's own
+/// language: the safe one (`decline`) first, the action (`verb`) second.
+/// rfd's `TaskDialogIndirect` makes the first custom button the default, so
+/// Enter never confirms a removal, a pause or a quit — no `unsafe` needed.
+struct Confirm {
+    dialog: rfd::MessageDialog,
+    decline: String,
+    verb: String,
+}
+
+impl Confirm {
+    fn set_parent(self, owner: &tao::window::Window) -> Self {
+        Self {
+            dialog: self.dialog.set_parent(owner),
+            ..self
+        }
+    }
+
+    fn set_description(self, description: String) -> Self {
+        Self {
+            dialog: self.dialog.set_description(description),
+            ..self
+        }
+    }
+
+    fn answer(self) -> Answer {
+        let result = self
+            .dialog
+            .set_buttons(rfd::MessageButtons::OkCancelCustom(
+                self.decline.clone(),
+                self.verb.clone(),
+            ))
+            .show();
+        answer_of(&result, &self.decline, &self.verb)
+    }
+
+    fn confirmed(self) -> bool {
+        self.answer() == Answer::Confirmed
+    }
+}
+
+/// A [`Confirm`] titled after `action`, with «Cancel» as the safe button and
+/// `action` itself (the menu item's own text) as the verb.
+fn confirm_dialog(
+    action: &str,
+    description: &str,
+    level: rfd::MessageLevel,
+    locale: &str,
+) -> Confirm {
+    Confirm {
+        dialog: rfd::MessageDialog::new()
+            .set_title(dialog_title(action))
+            .set_description(description)
+            .set_level(level),
+        decline: i18n::t(locale, "dialog.cancel"),
+        verb: action.to_owned(),
+    }
+}
+
+/// Shows a [`confirm_dialog`]; true only on the action button.
+fn confirm(action: &str, description: &str, level: rfd::MessageLevel, locale: &str) -> bool {
+    confirm_dialog(action, description, level, locale).confirmed()
 }
 
 /// Native confirm dialog before `certutil -addstore` — this pops the OS's
@@ -1751,6 +2050,7 @@ fn confirm_install_cert(locale: &str) -> bool {
         &i18n::t(locale, "menu.installCert"),
         &i18n::t(locale, "confirm.installCert.description"),
         rfd::MessageLevel::Info,
+        locale,
     )
 }
 
@@ -1761,6 +2061,7 @@ fn confirm_uninstall_cert(locale: &str) -> bool {
         &i18n::t(locale, "menu.uninstallCert"),
         &i18n::t(locale, "confirm.uninstallCert.description"),
         rfd::MessageLevel::Warning,
+        locale,
     )
 }
 
@@ -1779,6 +2080,7 @@ fn confirm_rotate_cert(locale: &str) -> bool {
         &i18n::t(locale, "menu.rotateCert"),
         &i18n::t(locale, "confirm.rotateCert.description"),
         rfd::MessageLevel::Warning,
+        locale,
     )
 }
 
@@ -1792,6 +2094,7 @@ fn confirm_remove_all_local_state(locale: &str) -> bool {
         &i18n::t(locale, "menu.removeAll"),
         &with_plain_dns_note(i18n::t(locale, "confirm.removeAll.description"), locale),
         rfd::MessageLevel::Warning,
+        locale,
     )
 }
 
@@ -1881,6 +2184,7 @@ fn confirm_pause(locale: &str) -> bool {
         &i18n::t(locale, "menu.pause"),
         &i18n::t(locale, "confirm.pause.description"),
         rfd::MessageLevel::Warning,
+        locale,
     )
 }
 
@@ -1903,7 +2207,20 @@ fn reset_config_and_retry(app_data: &Path, locale: &str) {
             tracing::warn!("could not write reset-config.flag: {err}");
         }
         request_service_retry(app_data);
+        tell_retry_started(locale);
     }
+}
+
+/// T-325: «Try again» starts something that takes a few seconds; say so.
+fn tell_retry_started(locale: &str) {
+    let locale = locale.to_owned();
+    std::thread::spawn(move || {
+        show_message(
+            &i18n::t(&locale, "menu.retry"),
+            &i18n::t(&locale, "result.retryStarted"),
+            rfd::MessageLevel::Info,
+        );
+    });
 }
 
 /// Native confirm dialog before «Скинути налаштування» (хвиля 13b) — the
@@ -1913,6 +2230,7 @@ fn confirm_reset_config(locale: &str) -> bool {
         &i18n::t(locale, "menu.resetConfig"),
         &i18n::t(locale, "confirm.resetConfig.description"),
         rfd::MessageLevel::Warning,
+        locale,
     )
 }
 
@@ -1921,9 +2239,10 @@ fn confirm_reset_config(locale: &str) -> bool {
 /// [`confirm_pause`], stronger wording.
 fn confirm_quit(locale: &str) -> bool {
     confirm(
-        &i18n::t(locale, "confirm.quit.title"),
+        &i18n::t(locale, "menu.quitApp"),
         &with_plain_dns_note(i18n::t(locale, "confirm.quit.description"), locale),
         rfd::MessageLevel::Warning,
+        locale,
     )
 }
 
@@ -1948,6 +2267,70 @@ mod tests {
         menu_action_for, trust_store_outcome_text, MenuAction,
     };
     use dnsqb_service::{ArtifactOutcome, ResolverConfig, TrustStoreOutcome, UninstallReport};
+
+    // T-325: the top of the menu carries exactly what the tray's texts
+    // point to: recovery while the service is down, the certificate while
+    // it is confirmed untrusted (an unknown reading offers nothing).
+    #[test]
+    fn top_actions_follow_the_status_and_the_certificate() {
+        use super::{top_actions, TopActions};
+        use crate::status::TrayStatus;
+        assert_eq!(
+            top_actions(TrayStatus::Paused, Some(true)),
+            TopActions::default()
+        );
+        assert_eq!(top_actions(TrayStatus::Paused, None), TopActions::default());
+        assert!(top_actions(TrayStatus::Paused, Some(false)).install_cert);
+        let down = top_actions(TrayStatus::ServiceGaveUp, Some(true));
+        assert!(down.retry && !down.reset_config && !down.install_cert);
+        let bad_config = top_actions(
+            TrayStatus::ServiceStartupFailed(dnsqb_service::StartupFailure::ConfigInvalid),
+            None,
+        );
+        assert!(bad_config.retry && bad_config.reset_config);
+    }
+
+    // T-325: only the verb button confirms; the safe button declines; X,
+    // Esc and a failed dialog are neither.
+    #[test]
+    fn only_the_verb_button_confirms() {
+        use rfd::MessageDialogResult as R;
+        let answer = |result: R| super::answer_of(&result, "Cancel", "Remove everything");
+        assert_eq!(
+            answer(R::Custom("Remove everything".into())),
+            super::Answer::Confirmed
+        );
+        assert_eq!(answer(R::Custom("Cancel".into())), super::Answer::Declined);
+        for other in [R::Cancel, R::Ok, R::Yes, R::No, R::Custom("Other".into())] {
+            assert_eq!(answer(other), super::Answer::Dismissed);
+        }
+    }
+
+    // T-325: a translation that gave the safe button the action's own label
+    // would turn the default (Enter) into a confirmation.
+    #[test]
+    fn no_locale_gives_the_safe_button_the_action_label() {
+        let pairs = [
+            ("dialog.cancel", "menu.removeAll"),
+            ("dialog.cancel", "menu.uninstallCert"),
+            ("dialog.cancel", "menu.installCert"),
+            ("dialog.cancel", "menu.rotateCert"),
+            ("dialog.cancel", "menu.pause"),
+            ("dialog.cancel", "menu.quitApp"),
+            ("dialog.cancel", "menu.resetConfig"),
+            ("dialog.cancel", "menu.resetCacheLog"),
+            ("onboarding.consentDecline", "onboarding.consentAllow"),
+            ("onboarding.later", "menu.installCert"),
+        ];
+        for (locale, _) in crate::i18n::I18N_DICTS {
+            for (safe, verb) in pairs {
+                let (safe_text, verb_text) =
+                    (crate::i18n::t(locale, safe), crate::i18n::t(locale, verb));
+                assert_ne!(safe_text, verb_text, "{locale}: {safe} = {verb}");
+                assert!(!safe_text.is_empty(), "{locale}: {safe} empty");
+            }
+        }
+    }
 
     // Security review 2026-11-28: only a verified live sibling is killed.
     // T-305 batch 3c: the quit / remove-all note appears only when port 53
@@ -2061,6 +2444,10 @@ mod tests {
             ("restore-supervision", MenuAction::RestoreSupervision),
             ("retry-service", MenuAction::RetryService),
             ("reset-config", MenuAction::ResetConfig),
+            ("retry-service-top", MenuAction::RetryService),
+            ("reset-config-top", MenuAction::ResetConfig),
+            ("install-cert-top", MenuAction::InstallCert),
+            ("status-line", MenuAction::Unknown),
             ("quit-app", MenuAction::QuitApp),
             ("close", MenuAction::HideIcon),
         ];

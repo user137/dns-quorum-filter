@@ -84,7 +84,7 @@ stateDiagram-v2
     Removed --> [*]: користувач тисне «Видалити» в Параметрах Windows
 
     Filtering --> Filtering: трей «Сховати іконку»<br/>(виходить лише трей; служба+watcher живі;<br/>повернути — клік плитки → 2-й watcher піднімає трей)
-    Filtering --> Filtering: трей «Відновити нагляд»<br/>(завжди в меню; ensure_sibling_running(Watcher),<br/>no-op якщо watcher живий)
+    Filtering --> Filtering: трей «Запустити фонового наглядача»<br/>(завжди в меню; ensure_sibling_running(Watcher),<br/>no-op якщо watcher живий)
 ```
 
 **S6 (служба крашиться)** — не показано тут: це вже нагляд, `watchdog-state.md` (респавн за
