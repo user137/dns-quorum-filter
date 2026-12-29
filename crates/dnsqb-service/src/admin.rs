@@ -54,7 +54,7 @@ use std::time::SystemTime;
 /// every other cross-process contract in the repo already follows
 /// (`watchdog::frame::FRAME_VERSION`, `watchdog::state::STATE_SCHEMA_VERSION`,
 /// `persist_dto::PersistedFileV1`, `encrypted_file`'s header byte).
-pub const ADMIN_DTO_SCHEMA_VERSION: u32 = 15;
+pub const ADMIN_DTO_SCHEMA_VERSION: u32 = 16;
 
 /// [`AdminStatusResponse::domain_sharing_consent`]'s serde default.
 const fn consent_absent_reads_as_granted() -> crate::config::DomainSharingConsent {
@@ -622,6 +622,57 @@ pub struct LanStatusView {
     /// Allowed UDP queries dropped because too many were already running.
     #[serde(default)]
     pub udp_dropped: u64,
+    /// T-312: the LAN `DoH` port, when `[lan] doh_port` is set.
+    #[serde(default)]
+    pub doh_port: Option<u16>,
+    /// T-312: the LAN `DoT` port, when `[lan] dot_port` is set.
+    #[serde(default)]
+    pub dot_port: Option<u16>,
+    /// T-312: `AB:CD:..` SHA-256 of `lan-cert.pem`, with either port set.
+    #[serde(default)]
+    pub lan_cert_sha256: Option<String>,
+    /// T-312: when `lan-cert.pem` expires, Unix seconds.
+    #[serde(default)]
+    pub lan_cert_expires_unix: Option<u64>,
+}
+
+/// T-312: `lan-cert.pem` is re-issued at startup inside its last this many
+/// days (the one place; `lan_tls` and the `status` hint both read it).
+pub(crate) const LAN_CERT_RENEW_DAYS: u64 = 30;
+
+impl LanStatusView {
+    /// T-312: one line on the encrypted LAN listeners for `status` and
+    /// `selftest` (`None` without them). `now_unix` dates the expiry; inside
+    /// the last 30 days it says a restart renews the certificate.
+    #[must_use]
+    pub fn encrypted_summary(&self, now_unix: u64) -> Option<String> {
+        if self.doh_port.is_none() && self.dot_port.is_none() {
+            return None;
+        }
+        let port = |port: Option<u16>| port.map_or_else(|| "off".to_owned(), |p| p.to_string());
+        let sha = self
+            .lan_cert_sha256
+            .as_ref()
+            .map(|sha| format!("; lan-cert.pem SHA-256 {sha}"))
+            .unwrap_or_default();
+        let expiry = self
+            .lan_cert_expires_unix
+            .map(|expires| {
+                let days = expires.saturating_sub(now_unix) / 86_400;
+                let renew = if days < LAN_CERT_RENEW_DAYS {
+                    " - restart the service to renew it, then trust the new one"
+                } else {
+                    ""
+                };
+                format!(", expires in {days} days{renew}")
+            })
+            .unwrap_or_default();
+        Some(format!(
+            "LAN DoH port {}, DoT port {}{sha}{expiry}",
+            port(self.doh_port),
+            port(self.dot_port)
+        ))
+    }
 }
 
 /// T-305 batch 3b — the plain-DNS listener state.
@@ -3008,6 +3059,38 @@ pub struct InstallCertResponse {
 
 #[cfg(test)]
 mod tests {
+    // T-312: the encrypted LAN line of `status` and `selftest`.
+    #[test]
+    fn the_encrypted_lan_summary_names_ports_and_warns_near_expiry() {
+        let day = 86_400;
+        let mut view = super::LanStatusView::default();
+        assert_eq!(view.encrypted_summary(0), None, "no encrypted listeners");
+        view.dot_port = Some(853);
+        view.lan_cert_sha256 = Some("AB:CD".to_owned());
+        view.lan_cert_expires_unix = Some(100 * day);
+        let Some(far) = view.encrypted_summary(0) else {
+            panic!("a DoT port is a line");
+        };
+        assert!(far.contains("DoH port off, DoT port 853"), "{far}");
+        assert!(
+            far.contains("AB:CD") && far.contains("in 100 days"),
+            "{far}"
+        );
+        assert!(!far.contains("restart"), "{far}");
+        let Some(near) = view.encrypted_summary(71 * day) else {
+            panic!("still a line");
+        };
+        assert!(
+            near.contains("in 29 days") && near.contains("restart"),
+            "{near}"
+        );
+        // Past expiry saturates, never wraps.
+        let Some(past) = view.encrypted_summary(200 * day) else {
+            panic!("still a line");
+        };
+        assert!(past.contains("in 0 days"), "{past}");
+    }
+
     use super::{compute_stats, degraded_counts, AdminStats, DEGRADED_LOOKBACK};
     use crate::query_log::{Decision, DecisionSource, LogEntry};
     // VoterRecord/VoterVerdict/Provider are already `use`d further down in

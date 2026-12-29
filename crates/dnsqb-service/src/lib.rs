@@ -162,6 +162,8 @@ mod jobs;
 mod key_store;
 #[cfg(feature = "server")]
 mod lan_gate;
+#[cfg(feature = "server")]
+mod lan_tls;
 mod lifecycle;
 mod listener;
 mod local_forward;
@@ -283,10 +285,10 @@ pub use watchdog::state::{
 #[cfg(all(windows, feature = "server"))]
 pub use windows_service::run_windows_service;
 pub use wire::{
-    attach_edns, build_block_response, decode_wire_message, encode_wire_message,
+    attach_edns, build_block_response, decode_wire_message, encode_padded, encode_wire_message,
     formerr_for_undecodable, forward_response, precheck_query, precheck_raw,
     restrict_service_records, upstream_query, QueryPrecheck, RawPrecheck, ServiceRecordPolicy,
-    BLOCK_WIRE_TTL, EDNS_UDP_PAYLOAD_SIZE,
+    BLOCK_WIRE_TTL, EDNS_UDP_PAYLOAD_SIZE, RESPONSE_PADDING_BLOCK,
 };
 
 /// The watchdog tick (SPEC.md §7) — `dnsqb-watcher`'s loop and this service's

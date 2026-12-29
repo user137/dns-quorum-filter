@@ -77,9 +77,7 @@ use crate::watchdog::heartbeat_file::is_stale;
 use crate::watchdog::state::{
     read as read_watchdog_state, WatchdogState, STATE_FILE_NAME, WATCHDOG_STATE_STALE_AFTER,
 };
-use crate::wire::{
-    build_servfail_response, decode_wire_message, encode_wire_message, QueryPrecheck,
-};
+use crate::wire::{build_servfail_response, decode_wire_message, QueryPrecheck};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use bytes::Bytes;
@@ -629,7 +627,8 @@ pub(crate) async fn resolve_doh_request<C: DohClient + Sync>(
     }
     let query = decode_wire_message(wire_bytes)?;
     match resolve_message(&query, state, transport).await {
-        Some(response) => encode_wire_message(&response),
+        // T-312: RFC 7830 §3 — a padded query gets a padded response.
+        Some(response) => crate::wire::encode_padded(&query, &response),
         None => Err(ProtoError::from("a DNS response is not a query")),
     }
 }
@@ -1354,6 +1353,11 @@ impl<C: DohClient + Sync> AppState<C> {
         *self.query_log_policy.read()
     }
 
+    #[cfg(all(test, feature = "server"))]
+    pub(crate) fn query_log_for_test(&self) -> &QueryLog {
+        &self.query_log
+    }
+
     /// Applies `policy` live (T-291): the log takes the new window at once
     /// (a shorter one trims it). Switching persistence off erases the disk
     /// copy; switching it on fetches the key now (a failure shows in this
@@ -2017,15 +2021,21 @@ impl<C: DohClient + Sync> AppState<C> {
     /// [`Self::install_plain_dns_resolver`]; `RuntimeInit::lan_active` must
     /// already have been `true`, so bootstrap mode was on before any client
     /// was built. A second call, or one without a resolver, serves nothing.
+    ///
+    /// T-312: `encrypted` adds `DoT` on its port, served here, and returns
+    /// the `DoH` listeners for the caller's HTTP accept loop. One
+    /// [`LAN_TLS_CONNECTIONS`] limit covers both, beside each source's own.
     #[cfg(feature = "server")]
     pub(crate) fn serve_lan(
         &self,
         sockets: crate::plain_dns::Sockets,
         allow_from: Vec<crate::ip_prefix::IpPrefix>,
-    ) {
+        encrypted: Option<LanEncrypted>,
+        handshake_timeout: std::time::Duration,
+    ) -> Option<LanDoh> {
         let Some(resolve) = self.plain_dns_resolve.get() else {
             tracing::error!("LAN listeners: no resolver installed, not serving");
-            return;
+            return None;
         };
         self.lan_active
             .store(true, std::sync::atomic::Ordering::Relaxed);
@@ -2036,18 +2046,49 @@ impl<C: DohClient + Sync> AppState<C> {
         // Own counters: a LAN drop must not show as the loopback card's.
         let counters = Arc::new(crate::plain_dns::Counters::default());
         let tasks = crate::plain_dns::spawn(sockets, resolve, &counters, &dyn_gate);
+        let mut dot_tasks = tokio::task::JoinSet::new();
         tracing::info!("LAN listeners: plain DNS on {} address(es)", addrs.len());
+        let mut encrypted_view = LanEncryptedView::default();
+        let mut doh = None;
+        if let Some(encrypted) = encrypted {
+            let connections = Arc::new(crate::admission::ConnectionGate::new(LAN_TLS_CONNECTIONS));
+            encrypted_view.cert = Some((encrypted.tls.sha256.clone(), encrypted.tls.expires));
+            if let Some((port, listeners)) = encrypted.dot {
+                let source_gate: Arc<dyn crate::plain_dns::SourceGate> = gate.clone();
+                let dot = crate::plain_dns::DotTls {
+                    acceptor: tokio_rustls::TlsAcceptor::from(Arc::clone(&encrypted.tls.dot)),
+                    handshake_timeout,
+                    connections: Arc::clone(&connections),
+                };
+                dot_tasks = crate::plain_dns::spawn_dot(listeners, resolve, &source_gate, &dot);
+                encrypted_view.dot_port = Some(port);
+                tracing::info!("LAN listeners: DoT on port {port}");
+            }
+            if let Some((port, listeners)) = encrypted.doh {
+                encrypted_view.doh_port = Some(port);
+                doh = Some(LanDoh {
+                    listeners,
+                    acceptor: tokio_rustls::TlsAcceptor::from(Arc::clone(&encrypted.tls.doh)),
+                    gate: Arc::clone(&gate),
+                    connections,
+                });
+            }
+        }
         self.prewarm_providers();
         let listening = LanListening {
             _tasks: tasks,
+            _dot_tasks: dot_tasks,
             addrs,
             allow_from,
             gate,
             counters,
+            encrypted: encrypted_view,
         };
         if self.lan.set(listening).is_err() {
             tracing::error!("LAN listeners started twice; the second set was dropped");
+            return None;
         }
+        doh
     }
 
     /// T-305 batch 6 — whether `server` is a LAN listener this process runs.
@@ -2414,10 +2455,45 @@ fn plain_dns_status_view<C: DohClient + Sync>(state: &AppState<C>) -> PlainDnsSt
 struct LanListening {
     /// Dropping it stops the listeners.
     _tasks: tokio::task::JoinSet<()>,
+    /// T-312: the `DoT` listeners, likewise.
+    _dot_tasks: tokio::task::JoinSet<()>,
     addrs: Vec<std::net::SocketAddr>,
     allow_from: Vec<crate::ip_prefix::IpPrefix>,
     gate: Arc<crate::lan_gate::LanGate>,
     counters: Arc<crate::plain_dns::Counters>,
+    encrypted: LanEncryptedView,
+}
+
+/// T-312: TLS connections the LAN `DoH` and `DoT` listeners hold at once, all
+/// sources together (each source also has its own cap, shared with TCP 53).
+#[cfg(feature = "server")]
+pub(crate) const LAN_TLS_CONNECTIONS: u32 = 64;
+
+/// T-312: the LAN `DoH`/`DoT` listeners bound beside port 53, and their
+/// certificate. A port is `None` when `[lan]` doesn't set it.
+#[cfg(feature = "server")]
+pub(crate) struct LanEncrypted {
+    pub(crate) tls: crate::lan_tls::LanTls,
+    pub(crate) dot: Option<(u16, Vec<tokio::net::TcpListener>)>,
+    pub(crate) doh: Option<(u16, Vec<tokio::net::TcpListener>)>,
+}
+
+/// T-312: what the LAN `DoH` accept loops need.
+#[cfg(feature = "server")]
+pub(crate) struct LanDoh {
+    pub(crate) listeners: Vec<tokio::net::TcpListener>,
+    pub(crate) acceptor: tokio_rustls::TlsAcceptor,
+    pub(crate) gate: Arc<crate::lan_gate::LanGate>,
+    pub(crate) connections: Arc<crate::admission::ConnectionGate>,
+}
+
+/// T-312: what the status shows of the encrypted LAN listeners.
+#[cfg(feature = "server")]
+#[derive(Debug, Default)]
+struct LanEncryptedView {
+    doh_port: Option<u16>,
+    dot_port: Option<u16>,
+    cert: Option<(String, std::time::SystemTime)>,
 }
 
 /// T-305 batch 6 — [`crate::admin::LanStatusView`] of `state`.
@@ -2435,6 +2511,14 @@ fn lan_status_view<C: DohClient + Sync>(
                 .counters
                 .udp_dropped
                 .load(std::sync::atomic::Ordering::Relaxed),
+            doh_port: lan.encrypted.doh_port,
+            dot_port: lan.encrypted.dot_port,
+            lan_cert_sha256: lan.encrypted.cert.as_ref().map(|(sha, _)| sha.clone()),
+            lan_cert_expires_unix: lan.encrypted.cert.as_ref().map(|(_, expires)| {
+                expires
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |since| since.as_secs())
+            }),
         })
     }
     #[cfg(not(feature = "server"))]
@@ -4998,6 +5082,44 @@ where
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
     let transport = doh_transport(req.headers(), state);
+    serve_dns_query_as(req, state, transport).await
+}
+
+/// T-312: the server edition's LAN `DoH` port. Each request costs its
+/// source a query token, whatever the path (over the rate → `429`, no
+/// body: that stream only, not the connection); only `/dns-query` is
+/// served, logged as [`Transport::Plain`] — not the desktop browser.
+#[cfg(feature = "server")]
+pub(crate) async fn serve_lan_doh<C, B>(
+    req: Request<B>,
+    state: &AppState<C>,
+    gate: &dyn crate::plain_dns::SourceGate,
+    peer: std::net::IpAddr,
+) -> Response<Full<Bytes>>
+where
+    C: DohClient + Sync,
+    B: Body<Data = Bytes> + Send + 'static,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    if !gate.admit_query(peer) {
+        return status_response(StatusCode::TOO_MANY_REQUESTS);
+    }
+    if req.uri().path() != DNS_QUERY_PATH {
+        return status_response(StatusCode::NOT_FOUND);
+    }
+    serve_dns_query_as(req, state, Transport::Plain).await
+}
+
+async fn serve_dns_query_as<C, B>(
+    req: Request<B>,
+    state: &AppState<C>,
+    transport: Transport,
+) -> Response<Full<Bytes>>
+where
+    C: DohClient + Sync,
+    B: Body<Data = Bytes> + Send + 'static,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
     let wire_bytes = match *req.method() {
         Method::GET => wire_bytes_from_get(req.uri().query().unwrap_or_default()),
         Method::POST => {
@@ -10559,6 +10681,32 @@ pub(crate) mod tests {
         assert!(!state.resolver_mode().is_bootstrap());
     }
 
+    /// T-312: `DoT` on "853" and `DoH` on "443" (really port 0) on loopback, with
+    /// the certificate's expiry and fingerprint.
+    #[cfg(feature = "server")]
+    fn lan_encrypted_on_loopback(
+        dir: &std::path::Path,
+    ) -> (super::LanEncrypted, std::time::SystemTime, String) {
+        let localhost = [std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)];
+        let tls =
+            match crate::lan_tls::load_or_generate(dir, &localhost, std::time::SystemTime::now()) {
+                Ok(tls) => tls,
+                Err(err) => panic!("LAN certificate: {err}"),
+            };
+        let expires = tls.expires;
+        let sha = tls.sha256.clone();
+        let tcp = || match crate::plain_dns::bind_tcp_addrs(&localhost, 0) {
+            Ok(listeners) => listeners,
+            Err((_, err)) => panic!("bind: {err}"),
+        };
+        let encrypted = super::LanEncrypted {
+            tls,
+            dot: Some((853, tcp())),
+            doh: Some((443, tcp())),
+        };
+        (encrypted, expires, sha)
+    }
+
     // T-305 batch 6: with LAN listeners up, the loopback toggle never turns
     // bootstrap mode off; every config rewrite keeps `[lan]`; the status
     // shows the LAN listeners.
@@ -10577,6 +10725,7 @@ pub(crate) mod tests {
         let lan = crate::config::LanConfig {
             listen: vec![std::net::IpAddr::from([192, 168, 1, 10])],
             allow_from: vec![parse("192.168.1.0/24")],
+            ..crate::config::LanConfig::default()
         };
         let state = state_with_persist(
             no_op_client(),
@@ -10602,7 +10751,15 @@ pub(crate) mod tests {
             Ok(sockets) => sockets,
             Err(err) => panic!("bind: {err:?}"),
         };
-        state.serve_lan(sockets, vec![parse("127.0.0.0/8")]);
+        // T-312: DoT and DoH beside it, on loopback too.
+        let (encrypted, expires, sha) = lan_encrypted_on_loopback(dir.path());
+        let doh = state.serve_lan(
+            sockets,
+            vec![parse("127.0.0.0/8")],
+            Some(encrypted),
+            std::time::Duration::from_secs(5),
+        );
+        assert!(doh.is_some_and(|doh| doh.listeners.len() == 1));
         assert!(state.resolver_mode().is_bootstrap());
         state.set_cert_sha256("AB:CD".to_owned());
 
@@ -10617,6 +10774,13 @@ pub(crate) mod tests {
         };
         assert_eq!(view.allow_from, ["127.0.0.0/8"]);
         assert_eq!(off.cert_sha256.as_deref(), Some("AB:CD"));
+        assert_eq!((view.doh_port, view.dot_port), (Some(443), Some(853)));
+        assert_eq!(view.lan_cert_sha256.as_deref(), Some(sha.as_str()));
+        let expires_unix = expires
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
+        assert_eq!(view.lan_cert_expires_unix, Some(expires_unix));
+        assert_ne!(view.lan_cert_sha256, off.cert_sha256, "its own certificate");
         assert!(!view.listening_on.is_empty());
         // A forwarder pointed at one of these listeners would loop.
         let Ok(own) = view.listening_on[0].parse::<std::net::SocketAddr>() else {

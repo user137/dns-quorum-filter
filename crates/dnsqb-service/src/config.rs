@@ -347,6 +347,14 @@ pub enum ConfigError {
     /// default, an open resolver is never the fallback.
     #[error("[lan] listen is set but allow_from is empty; list the networks that may query")]
     LanListenWithoutAllowFrom,
+    /// `[lan] doh_port` / `dot_port` refused (T-312).
+    #[error("[lan] {field} {reason}")]
+    InvalidLanPort {
+        /// Which field.
+        field: &'static str,
+        /// Why.
+        reason: &'static str,
+    },
     /// `[local_forwarder] server` is one of our own `[lan] listen` addresses
     /// on port 53 (T-305 batch 6): it would forward to itself.
     #[error("[local_forwarder] server is one of this service's own [lan] listen addresses")]
@@ -688,6 +696,10 @@ pub struct LanConfig {
     pub listen: Vec<std::net::IpAddr>,
     /// The only source networks answered; each inside a private block.
     pub allow_from: Vec<crate::ip_prefix::IpPrefix>,
+    /// T-312: `DoH` (RFC 8484) on the same addresses, this port; off when absent.
+    pub doh_port: Option<u16>,
+    /// T-312: `DoT` (RFC 7858) on the same addresses, this port; off when absent.
+    pub dot_port: Option<u16>,
 }
 
 impl LanConfig {
@@ -799,7 +811,31 @@ fn validate_lan(file: &LanConfigFile) -> Result<LanConfig, ConfigError> {
     if !listen.is_empty() && allow_from.is_empty() {
         return Err(ConfigError::LanListenWithoutAllowFrom);
     }
-    Ok(LanConfig { listen, allow_from })
+    let encrypted_port = |field: &'static str, port: Option<u16>| match port {
+        Some(0 | crate::plain_dns::PLAIN_DNS_PORT) => Err(ConfigError::InvalidLanPort {
+            field,
+            reason: "must not be 0 or 53",
+        }),
+        Some(_) if listen.is_empty() => Err(ConfigError::InvalidLanPort {
+            field,
+            reason: "needs [lan] listen",
+        }),
+        _ => Ok(port),
+    };
+    let https_port = encrypted_port("doh_port", file.doh_port)?;
+    let tls_port = encrypted_port("dot_port", file.dot_port)?;
+    if https_port.is_some() && https_port == tls_port {
+        return Err(ConfigError::InvalidLanPort {
+            field: "dot_port",
+            reason: "must differ from doh_port",
+        });
+    }
+    Ok(LanConfig {
+        listen,
+        allow_from,
+        doh_port: https_port,
+        dot_port: tls_port,
+    })
 }
 
 /// `[lan]` from the file — always empty in the desktop build — and the one
@@ -1344,6 +1380,8 @@ impl ResolverConfig {
                     .iter()
                     .map(ToString::to_string)
                     .collect(),
+                doh_port: self.lan.doh_port,
+                dot_port: self.lan.dot_port,
             },
             jobs: JobsConfigFile::from_live(&self.jobs),
         };
@@ -1848,12 +1886,19 @@ fn default_admin_port() -> u16 {
 struct LanConfigFile {
     listen: Vec<String>,
     allow_from: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    doh_port: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dot_port: Option<u16>,
 }
 
 #[cfg(feature = "server")]
 impl LanConfigFile {
     fn is_empty(&self) -> bool {
-        self.listen.is_empty() && self.allow_from.is_empty()
+        self.listen.is_empty()
+            && self.allow_from.is_empty()
+            && self.doh_port.is_none()
+            && self.dot_port.is_none()
     }
 }
 
@@ -3226,6 +3271,61 @@ mod tests {
         }
         let text = fs::read_to_string(&path).unwrap_or_default();
         assert!(!text.contains("[lan]"), "{text}");
+    }
+
+    #[cfg(feature = "server")]
+    #[test]
+    fn lan_encrypted_ports_load_round_trip_and_are_checked() {
+        let base = "[lan]\nlisten = [\"192.168.1.10\"]\nallow_from = [\"192.168.1.0/24\"]\n";
+        let config = match load_text(&format!("{base}doh_port = 443\ndot_port = 853\n")) {
+            Ok(config) => config,
+            Err(err) => panic!("must load: {err}"),
+        };
+        assert_eq!(
+            (config.lan.doh_port, config.lan.dot_port),
+            (Some(443), Some(853))
+        );
+        let (_dir, path) = temp_config_path();
+        if let Err(err) = config.save(&path) {
+            panic!("must be able to save: {err}");
+        }
+        match ResolverConfig::load(&path) {
+            Ok(loaded) => assert_eq!(loaded.lan, config.lan),
+            Err(err) => panic!("must reload what was saved: {err}"),
+        }
+        let plain = match load_text(base) {
+            Ok(config) => config,
+            Err(err) => panic!("must load: {err}"),
+        };
+        let (_dir, path) = temp_config_path();
+        if let Err(err) = plain.save(&path) {
+            panic!("must be able to save: {err}");
+        }
+        let text = fs::read_to_string(&path).unwrap_or_default();
+        assert!(!text.contains("_port"), "absent ports stay absent: {text}");
+
+        for (extra, field) in [
+            ("doh_port = 0\n", "doh_port"),
+            ("dot_port = 53\n", "dot_port"),
+            ("doh_port = 8853\ndot_port = 8853\n", "dot_port"),
+        ] {
+            assert!(
+                matches!(
+                    load_text(&format!("{base}{extra}")),
+                    Err(ConfigError::InvalidLanPort { field: f, .. }) if f == field
+                ),
+                "{extra}"
+            );
+        }
+        assert!(matches!(
+            load_text("[lan]\nallow_from = [\"10.0.0.0/8\"]\ndoh_port = 443\n"),
+            Err(ConfigError::InvalidLanPort {
+                field: "doh_port",
+                ..
+            })
+        ));
+        assert!(load_text(&format!("{base}doh_port = 65535\n")).is_ok());
+        assert!(load_text(&format!("{base}doh_port = 65536\n")).is_err());
     }
 
     #[cfg(feature = "server")]

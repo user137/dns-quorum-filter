@@ -208,7 +208,9 @@ udp_dropped: u64, listening_on: Vec<String> }` (`serde(default)`, `ADMIN_DTO_SCH
 
 **T-305 батч 6 (2026-12-25, без UI):** `PlainDnsStatusView.lan: Option<LanStatusView { listening_on, allow_from:
 Vec<String>, acl_dropped: u64, rate_limited: u64, udp_dropped: u64 }>` (`serde(default)`, `None` на desktop; schema 15) — показує
-лише `dnsqb-service status`; картка порту 53 описує лише loopback.
+лише `dnsqb-service status`; картка порту 53 описує лише loopback. **T-312 (2026-12-29):** + `doh_port: Option<u16>`,
+`dot_port: Option<u16>`, `lan_cert_sha256: Option<String>`, `lan_cert_expires_unix: Option<u64>` (усі `serde(default)`,
+schema 16) — теж лише `status` і рядок `lan` у `selftest`; UI їх не показує.
 
 **T-305 батч 3c (2026-11-29):** картка `#plain-dns-body` у «Розширених» після «Поведінки при збої»,
 кнопки лише (з опитування статусу, як `#timeout-config-body`). `OFF` — опис + «Увімкнути…» →

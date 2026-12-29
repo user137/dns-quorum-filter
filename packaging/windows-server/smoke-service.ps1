@@ -249,7 +249,8 @@ if ($lanIp -and (Get-NetUDPEndpoint -LocalAddress $lanIp -LocalPort 53 -ErrorAct
 }
 $extra = "`n[plain_dns]`nenabled = true`n"
 if ($lanIp) {
-    $extra += "`n[lan]`nlisten = [`"$lanIp`"]`nallow_from = [`"$lanIp/32`"]`n"
+    # Not 443: HTTP.sys may hold it on a Windows Server.
+    $extra += "`n[lan]`nlisten = [`"$lanIp`"]`nallow_from = [`"$lanIp/32`"]`ndoh_port = 8453`ndot_port = 8853`n"
 } else {
     Write-Output 'no private IPv4 address here: the LAN part is skipped'
 }
@@ -282,6 +283,14 @@ if ($lanIp) {
     if ((Resolve-A $lanIp $Blocked) -ne '0.0.0.0') { Fail "LAN: no answer on $lanIp" }
     $said = & $exe status --data-dir $DataDir | Out-String
     if ($said -notmatch [regex]::Escape("LAN: ${lanIp}:53")) { Fail 'status does not show the LAN listener' }
+    # T-312: the TLS answers themselves are checked by the Linux package smoke
+    # (dig +tls/+https against lan-cert.pem); here, the ports and the certificate.
+    if (-not (Test-Path -LiteralPath (Join-Path $DataDir 'lan-cert.pem'))) { Fail 'no lan-cert.pem' }
+    foreach ($port in 8453, 8853) {
+        $listening = Get-NetTCPConnection -LocalAddress $lanIp -LocalPort $port -State Listen -ErrorAction SilentlyContinue
+        if (-not $listening -or $listening.OwningProcess -ne $servicePid) { Fail "nothing of ours listens on ${lanIp}:$port" }
+    }
+    if ($said -notmatch 'LAN DoH port 8453, DoT port 8853') { Fail 'status does not show the encrypted LAN listeners' }
 }
 
 Step 'selftest: port 53 and the blocklist answer'

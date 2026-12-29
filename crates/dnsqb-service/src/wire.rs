@@ -32,6 +32,49 @@ pub fn encode_wire_message(message: &Message) -> Result<Vec<u8>, ProtoError> {
     message.to_vec()
 }
 
+/// RFC 8467 §4.1: responses are padded to a multiple of this many bytes.
+pub const RESPONSE_PADDING_BLOCK: usize = 468;
+
+/// T-312 — RFC 7830 §3 / RFC 8467 §4.1: encodes `response`, padded with the
+/// EDNS Padding option to a multiple of [`RESPONSE_PADDING_BLOCK`] when
+/// `query` carried that option (the responder MUST then pad) and `response`
+/// has an OPT to put it in. Only for encrypted transports (`DoH`, `DoT`);
+/// never for port 53, where padding hides nothing. A message that would pass
+/// 65535 bytes padded goes unpadded.
+///
+/// # Errors
+///
+/// An encoding failure, as [`encode_wire_message`].
+pub fn encode_padded(query: &Message, response: &Message) -> Result<Vec<u8>, ProtoError> {
+    use hickory_proto::rr::rdata::opt::{EdnsCode, EdnsOption};
+    let asked = query
+        .edns
+        .as_ref()
+        .is_some_and(|edns| edns.options().get(EdnsCode::Padding).is_some());
+    if !asked || response.edns.is_none() {
+        return encode_wire_message(response);
+    }
+    let mut padded = response.clone();
+    if let Some(edns) = padded.edns.as_mut() {
+        edns.options_mut().remove(EdnsCode::Padding);
+    }
+    let bare = encode_wire_message(&padded)?;
+    // The option itself costs 4 bytes (code + length) before its zeros.
+    let with_option = bare.len().saturating_add(4);
+    let fill =
+        (RESPONSE_PADDING_BLOCK - with_option % RESPONSE_PADDING_BLOCK) % RESPONSE_PADDING_BLOCK;
+    if with_option.saturating_add(fill) > usize::from(u16::MAX) {
+        return Ok(bare);
+    }
+    if let Some(edns) = padded.edns.as_mut() {
+        edns.options_mut().insert(EdnsOption::Unknown(
+            u16::from(EdnsCode::Padding),
+            vec![0; fill],
+        ));
+    }
+    encode_wire_message(&padded)
+}
+
 /// RFC 6891 §6.2.3 (T-7): the post-DNS-Flag-Day-2020 safe UDP payload size —
 /// large enough to avoid needless truncation, small enough to avoid IP
 /// fragmentation (SPEC.md §3.4). `hickory-proto`'s own EDNS default is 512,
@@ -888,6 +931,48 @@ mod tests {
         let mut response = svcb_answer(vec![v4_hint()]);
         assert!(restrict_service_records(&mut response, NONE));
         assert!(response.answers.iter().all(|r| r.ttl <= BLOCK_WIRE_TTL));
+    }
+
+    #[test]
+    fn a_response_that_padding_would_push_past_65535_goes_unpadded() {
+        use hickory_proto::op::Edns;
+        use hickory_proto::rr::rdata::opt::{EdnsCode, EdnsOption};
+        let mut query = query_of_type(RecordType::A);
+        let mut opt = Edns::new();
+        opt.options_mut().insert(EdnsOption::Unknown(
+            u16::from(EdnsCode::Padding),
+            Vec::new(),
+        ));
+        query.set_edns(opt);
+        let mut response = query.clone();
+        response.set_edns(Edns::new());
+        let record = Record::from_rdata(Name::root(), 60, RData::A(A(Ipv4Addr::new(192, 0, 2, 1))));
+        loop {
+            let Ok(len) = encode_wire_message(&response).map(|bytes| bytes.len()) else {
+                panic!("encodes");
+            };
+            // The last whole block under 65535 ends at 65520 (140 × 468).
+            let last_block_end = usize::from(u16::MAX) / super::RESPONSE_PADDING_BLOCK
+                * super::RESPONSE_PADDING_BLOCK;
+            if len + 4 > last_block_end {
+                assert!(u16::try_from(len).is_ok(), "fixture still fits a message");
+                break;
+            }
+            response.answers.push(record.clone());
+        }
+        let (Ok(padded), Ok(bare)) = (
+            super::encode_padded(&query, &response),
+            encode_wire_message(&response),
+        ) else {
+            panic!("encodes");
+        };
+        assert!(u16::try_from(padded.len()).is_ok());
+        assert!(
+            padded == bare,
+            "padded {} bytes, bare {}",
+            padded.len(),
+            bare.len()
+        );
     }
 
     #[test]

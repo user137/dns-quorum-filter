@@ -13,6 +13,7 @@ mod rfc_5891;
 mod rfc_6303;
 mod rfc_6761;
 mod rfc_6891;
+mod rfc_7830;
 mod rfc_7871;
 mod rfc_8482;
 mod rfc_8484;

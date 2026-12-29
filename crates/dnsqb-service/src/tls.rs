@@ -100,8 +100,17 @@ pub(crate) fn server_config_from_certified_key(
     let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
         certified_key.signing_key.serialize_der(),
     ));
-    build_server_config(vec![cert_der], key_der)
+    build_server_config(vec![cert_der], key_der, DOH_ALPN)
 }
+
+/// ALPN offered on a `DoH` port: h2 preferred, http/1.1 as fallback.
+pub(crate) const DOH_ALPN: &[&[u8]] = &[b"h2", b"http/1.1"];
+
+/// ALPN offered on a `DoT` port (RFC 7858 §3.2, IANA "dot"): a client that
+/// offers ALPN without it is refused by rustls (no shared protocol); one that
+/// offers none is served.
+#[cfg(feature = "server")]
+pub(crate) const DOT_ALPN: &[&[u8]] = &[b"dot"];
 
 /// Load `cert.pem` from `dir` and its private key from the OS credential store
 /// ([`key_store`], keyed on `dir`), then build a [`ServerConfig`]. `dir` is a
@@ -129,16 +138,17 @@ pub(crate) fn load_server_config_from_dir(dir: &Path) -> Result<ServerConfig, Tl
     // no PEM-header round-trip needed.
     let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_bytes.to_vec()));
 
-    build_server_config(vec![cert_der], key_der)
+    build_server_config(vec![cert_der], key_der, DOH_ALPN)
 }
 
 /// Shared builder tail for both the fresh-generation and load-from-disk
 /// paths — see this module's own doc comment for why the crypto provider is
 /// named explicitly (`builder_with_provider`) rather than relying on
 /// `ServerConfig::builder()`'s ambient crate-feature resolution.
-fn build_server_config(
+pub(crate) fn build_server_config(
     cert_chain: Vec<CertificateDer<'static>>,
     key_der: PrivateKeyDer<'static>,
+    alpn: &[&[u8]],
 ) -> Result<ServerConfig, TlsError> {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut config = ServerConfig::builder_with_provider(provider)
@@ -149,7 +159,7 @@ fn build_server_config(
     // selected and a strict client's HTTP/2 negotiation isn't guaranteed to
     // land predictably (T-143) — h2 preferred, http/1.1 as fallback, matching
     // hyper-util's `auto` builder's own ability to serve either.
-    config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    config.alpn_protocols = alpn.iter().map(|protocol| protocol.to_vec()).collect();
     Ok(config)
 }
 

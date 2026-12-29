@@ -27,9 +27,14 @@ enabled = false
 # Plain DNS for the local network. Only private addresses of this machine, and
 # only the networks in allow_from are answered; others get nothing. On a rented
 # server, 10.0.0.0/8 may be other customers' network: list your own subnet.
+# Optional: encrypted DNS for the same clients, DoH (https://<listen>/dns-query)
+# and DoT. The certificate is lan-cert.pem in the data directory; clients must
+# trust it (see README.md).
 # [lan]
 # listen = ["192.168.1.10"]
 # allow_from = ["192.168.1.0/24"]
+# doh_port = 443
+# dot_port = 853
 
 # Names of your own network (a domain controller, a router) go to its DNS server.
 # [local_forwarder]

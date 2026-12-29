@@ -272,21 +272,7 @@ pub(crate) async fn run_with(mode: RunMode, hooks: Option<ServiceHooks>) {
         personal_zone_restore,
         resolver_config.personal_zone,
     );
-    // T-218 Фаза 7, Батч 7.3: seed the live `[blocklist_bundles]` config the
-    // same way — `AppState::new` always constructs the placeholder `Default`
-    // (see that field's own doc), so this call is what actually observes a
-    // hand-edited `resolver_config.toml` value until an `/admin/reset`. No
-    // disk-warm-start here (see `blocklist_updater::load_blocklist_bundles_from_disk`'s
-    // own doc for why that stays deferred) — `run_blocklist_updater`'s first
-    // cycle, spawned below, fills `AppState.blocklist_bundles` instead.
-    state.update_blocklist_bundles_config(resolver_config.blocklist_bundles.clone());
-    // Фаза 5, T-115: seed the live `[cctld_block]` list the same way —
-    // `AppState::new` always constructs the empty placeholder (see that
-    // field's own doc), so this call is what actually observes a
-    // hand-edited `resolver_config.toml` value until an `/admin/reset`.
-    state.update_cctld_block(resolver_config.cctld_block.blocked_codes.clone());
-    // T-318: the background-task intervals, before any task starts.
-    state.update_job_intervals(resolver_config.jobs);
+    seed_live_settings(&state, &resolver_config);
     state.install_query_log_disk(query_log_disk);
     let persisters: Vec<JoinHandle<()>> = [
         spawn_query_log_persister(&state, app_data.is_some()),
@@ -311,13 +297,14 @@ pub(crate) async fn run_with(mode: RunMode, hooks: Option<ServiceHooks>) {
     // Nothing is listening yet, so nothing can be stopped here.
     state.install_plain_dns_resolver();
     drop(state.apply_plain_dns(resolver_config.plain_dns.enabled));
-    serve_lan_listeners(&state, lan);
+    let lan_doh = serve_lan_listeners(&state, lan);
 
     // Every listener is bound by now: a start that was going to fail has.
     if let Some(ready) = ready {
         ready();
     }
-    serve_listeners(listener, admin, acceptor, state, resolver_config.limits).await;
+    let limits = resolver_config.limits;
+    serve_listeners(listener, admin, acceptor, state, limits, lan_doh).await;
     await_final_flushes(persisters, FINAL_FLUSH_LIMIT).await;
 }
 
@@ -333,6 +320,10 @@ enum Channel {
     /// The server edition's signed-in admin port.
     #[cfg(feature = "server")]
     ServerAdmin(Arc<crate::admin_gate::AdminGate>),
+    /// T-312: the server edition's LAN `DoH` port, `/dns-query` only, for
+    /// one connection from `peer`.
+    #[cfg(feature = "server")]
+    LanDoh(Arc<dyn crate::plain_dns::SourceGate>, std::net::IpAddr),
 }
 
 async fn serve_on(
@@ -346,6 +337,12 @@ async fn serve_on(
         Channel::ServerDns => crate::admin_gate::serve_dns(req, state).await,
         #[cfg(feature = "server")]
         Channel::ServerAdmin(gate) => crate::admin_gate::serve_admin(req, state, gate).await,
+        #[cfg(feature = "server")]
+        Channel::LanDoh(gate, peer) => {
+            use http_body_util::BodyExt;
+            let response = crate::dispatch::serve_lan_doh(req, &state, &*gate, peer).await;
+            Ok(response.map(BodyExt::boxed))
+        }
     }
 }
 
@@ -368,6 +365,28 @@ enum ServerAdmin {}
 struct LanListeners {
     sockets: crate::plain_dns::Sockets,
     allow_from: Vec<crate::ip_prefix::IpPrefix>,
+    /// T-312: `DoH`/`DoT` when `[lan]` sets a port for them.
+    encrypted: Option<crate::dispatch::LanEncrypted>,
+    handshake_timeout: Duration,
+}
+
+/// Seeds the live settings `AppState::new` leaves at placeholders.
+fn seed_live_settings(state: &AppState<ReqwestDohClient>, resolver_config: &ResolverConfig) {
+    // T-218 Фаза 7, Батч 7.3: seed the live `[blocklist_bundles]` config the
+    // same way — `AppState::new` always constructs the placeholder `Default`
+    // (see that field's own doc), so this call is what actually observes a
+    // hand-edited `resolver_config.toml` value until an `/admin/reset`. No
+    // disk-warm-start here (see `blocklist_updater::load_blocklist_bundles_from_disk`'s
+    // own doc for why that stays deferred) — `run_blocklist_updater`'s first
+    // cycle, spawned below, fills `AppState.blocklist_bundles` instead.
+    state.update_blocklist_bundles_config(resolver_config.blocklist_bundles.clone());
+    // Фаза 5, T-115: seed the live `[cctld_block]` list the same way —
+    // `AppState::new` always constructs the empty placeholder (see that
+    // field's own doc), so this call is what actually observes a
+    // hand-edited `resolver_config.toml` value until an `/admin/reset`.
+    state.update_cctld_block(resolver_config.cctld_block.blocked_codes.clone());
+    // T-318: the background-task intervals, before any task starts.
+    state.update_job_intervals(resolver_config.jobs);
 }
 
 /// The `DoH` listener on `127.0.0.1:port`; a failure ends startup.
@@ -424,22 +443,54 @@ fn bind_lan_listeners(mode: &RunMode, config: &ResolverConfig) -> Option<LanList
     if !config.lan.is_active() {
         return None;
     }
+    let dir = options.data_dir();
     let port = crate::plain_dns::PLAIN_DNS_PORT;
-    match crate::plain_dns::bind_addrs(&config.lan.listen, port) {
-        Ok(sockets) => Some(LanListeners {
-            sockets,
-            allow_from: config.lan.allow_from.clone(),
-        }),
-        Err((ip, err)) => {
-            tracing::error!("[lan] listen {ip} port {port}: {err}");
-            let reason = if err.kind() == std::io::ErrorKind::AddrInUse {
-                StartupFailure::PortInUse { port }
-            } else {
-                StartupFailure::BindFailed
-            };
-            fail_startup(Some(options.data_dir()), reason);
-        }
-    }
+    let sockets = match crate::plain_dns::bind_addrs(&config.lan.listen, port) {
+        Ok(sockets) => sockets,
+        Err((ip, err)) => fail_lan_bind(dir, ip, port, &err),
+    };
+    let bind_tls = |port: Option<u16>| {
+        port.map(
+            |port| match crate::plain_dns::bind_tcp_addrs(&config.lan.listen, port) {
+                Ok(listeners) => (port, listeners),
+                Err((ip, err)) => fail_lan_bind(dir, ip, port, &err),
+            },
+        )
+    };
+    let dot = bind_tls(config.lan.dot_port);
+    let doh = bind_tls(config.lan.doh_port);
+    let encrypted =
+        (dot.is_some() || doh.is_some()).then(|| {
+            match crate::lan_tls::load_or_generate(
+                dir,
+                &config.lan.listen,
+                std::time::SystemTime::now(),
+            ) {
+                Ok(tls) => crate::dispatch::LanEncrypted { tls, dot, doh },
+                Err(err) => {
+                    tracing::error!("failed to obtain the LAN TLS certificate: {err}");
+                    fail_startup(Some(dir), StartupFailure::CertificateUnavailable);
+                }
+            }
+        });
+    Some(LanListeners {
+        sockets,
+        allow_from: config.lan.allow_from.clone(),
+        encrypted,
+        handshake_timeout: config.limits.handshake_timeout,
+    })
+}
+
+/// Ends startup over a `[lan]` address that did not bind, naming it.
+#[cfg(feature = "server")]
+fn fail_lan_bind(dir: &Path, ip: std::net::IpAddr, port: u16, err: &std::io::Error) -> ! {
+    tracing::error!("[lan] listen {ip} port {port}: {err}");
+    let reason = if err.kind() == std::io::ErrorKind::AddrInUse {
+        StartupFailure::PortInUse { port }
+    } else {
+        StartupFailure::BindFailed
+    };
+    fail_startup(Some(dir), reason);
 }
 
 #[cfg(not(feature = "server"))]
@@ -447,20 +498,39 @@ fn bind_lan_listeners(_mode: &RunMode, _config: &ResolverConfig) -> Option<LanLi
     None
 }
 
-/// T-305 batch 6: starts serving what [`bind_lan_listeners`] bound.
+/// T-305 batch 6: starts serving what [`bind_lan_listeners`] bound. The LAN
+/// `DoH` listeners (T-312) come back for [`serve_listeners`]' HTTP loops.
 #[cfg(feature = "server")]
-fn serve_lan_listeners(state: &AppState<ReqwestDohClient>, lan: Option<LanListeners>) {
-    if let Some(lan) = lan {
-        state.serve_lan(lan.sockets, lan.allow_from);
-    }
+fn serve_lan_listeners(
+    state: &AppState<ReqwestDohClient>,
+    lan: Option<LanListeners>,
+) -> Option<LanDoh> {
+    let lan = lan?;
+    state.serve_lan(
+        lan.sockets,
+        lan.allow_from,
+        lan.encrypted,
+        lan.handshake_timeout,
+    )
 }
 
 #[cfg(not(feature = "server"))]
-fn serve_lan_listeners(_state: &AppState<ReqwestDohClient>, lan: Option<LanListeners>) {
+fn serve_lan_listeners(
+    _state: &AppState<ReqwestDohClient>,
+    lan: Option<LanListeners>,
+) -> Option<LanDoh> {
     if let Some(never) = lan {
         match never {}
     }
+    None
 }
+
+#[cfg(feature = "server")]
+use crate::dispatch::LanDoh;
+
+/// No LAN `DoH` without the `server` feature.
+#[cfg(not(feature = "server"))]
+enum LanDoh {}
 
 /// Connections the admin listener holds at once — its own gate, so a flood on
 /// the `DoH` port can't lock the operator out.
@@ -524,8 +594,16 @@ async fn serve_listeners(
     acceptor: TlsAcceptor,
     state: Arc<AppState<ReqwestDohClient>>,
     limits: LimitsConfig,
+    lan_doh: Option<LanDoh>,
 ) {
     let Some(admin) = admin else {
+        // The LAN listeners need `--supervised`, and so does the admin one.
+        #[cfg(feature = "server")]
+        drop(lan_doh);
+        #[cfg(not(feature = "server"))]
+        if let Some(never) = lan_doh {
+            match never {}
+        }
         let app_data = state.app_data_dir();
         let auth = Arc::new(crate::desktop_auth::DesktopAuth::load(app_data.as_deref()));
         serve_until_shutdown(
@@ -534,7 +612,7 @@ async fn serve_listeners(
             state,
             limits,
             Channel::Desktop(auth),
-            None,
+            ListenerGates::default(),
         )
         .await;
         return;
@@ -542,14 +620,38 @@ async fn serve_listeners(
     #[cfg(feature = "server")]
     {
         let gate = Arc::new(crate::admin_gate::AdminGate::new(admin.auth));
+        let lan_loops = futures_util::future::join_all(lan_doh.into_iter().flat_map(|lan| {
+            let LanDoh {
+                listeners,
+                acceptor,
+                gate,
+                connections,
+            } = lan;
+            let state = Arc::clone(&state);
+            let gate: Arc<dyn crate::plain_dns::SourceGate> = gate;
+            listeners.into_iter().map(move |listener| {
+                serve_until_shutdown(
+                    listener,
+                    acceptor.clone(),
+                    Arc::clone(&state),
+                    limits,
+                    Channel::LanDoh(Arc::clone(&gate), std::net::Ipv4Addr::UNSPECIFIED.into()),
+                    ListenerGates {
+                        connections: Some(Arc::clone(&connections)),
+                        source: Some(Arc::clone(&gate)),
+                    },
+                )
+            })
+        }));
         tokio::join!(
+            lan_loops,
             serve_until_shutdown(
                 listener,
                 acceptor.clone(),
                 Arc::clone(&state),
                 limits,
                 Channel::ServerDns,
-                None,
+                ListenerGates::default(),
             ),
             serve_until_shutdown(
                 admin.listener,
@@ -557,12 +659,130 @@ async fn serve_listeners(
                 state,
                 limits,
                 Channel::ServerAdmin(gate),
-                Some(crate::admission::ConnectionGate::new(ADMIN_MAX_CONNECTIONS)),
+                ListenerGates {
+                    connections: Some(Arc::new(crate::admission::ConnectionGate::new(
+                        ADMIN_MAX_CONNECTIONS,
+                    ))),
+                    ..ListenerGates::default()
+                },
             ),
         );
     }
     #[cfg(not(feature = "server"))]
     match admin {}
+}
+
+/// What a listener checks on `accept` besides TLS (T-312 made it a struct).
+#[derive(Default)]
+struct ListenerGates {
+    /// Own connection limit; `None`: the state's shared one.
+    connections: Option<Arc<crate::admission::ConnectionGate>>,
+    /// T-312: who may connect (the LAN listeners); `None`: anyone (loopback).
+    source: Option<Arc<SourceGateType>>,
+}
+
+#[cfg(feature = "server")]
+type SourceGateType = dyn crate::plain_dns::SourceGate;
+/// No source gates without the `server` feature.
+#[cfg(not(feature = "server"))]
+type SourceGateType = ();
+
+/// Concurrent requests one LAN `DoH` connection may have open (T-312).
+const LAN_DOH_STREAMS: u32 = 16;
+/// The longest a LAN `DoH` connection lives (T-312): then it is closed
+/// gracefully and the client opens a new one.
+const LAN_DOH_MAX_AGE: Duration = Duration::from_mins(10);
+/// How long a connection closed by a deadline may take to finish its last
+/// requests before it is dropped.
+const DEADLINE_GRACE: Duration = Duration::from_secs(10);
+
+impl Channel {
+    /// The channel for one connection from `peer`.
+    #[cfg_attr(not(feature = "server"), allow(unused_variables))]
+    fn for_peer(&self, peer: std::net::IpAddr) -> Self {
+        match self {
+            #[cfg(feature = "server")]
+            Self::LanDoh(gate, _) => Self::LanDoh(Arc::clone(gate), peer),
+            _ => self.clone(),
+        }
+    }
+
+    fn is_lan(&self) -> bool {
+        match self {
+            #[cfg(feature = "server")]
+            Self::LanDoh(..) => true,
+            _ => false,
+        }
+    }
+}
+
+/// What the source gate said about a new connection.
+enum SourceAdmission {
+    /// Close it.
+    #[cfg_attr(not(feature = "server"), allow(dead_code))]
+    Refused,
+    /// Serve it; the source's slot (if a gate applies) lives as long.
+    Admitted(Option<Box<dyn Send>>),
+}
+
+/// Asks `gate` (if any) whether `peer` may open a connection now.
+#[cfg(feature = "server")]
+fn admit_source(gate: Option<&SourceGateType>, peer: std::net::IpAddr) -> SourceAdmission {
+    let Some(gate) = gate else {
+        return SourceAdmission::Admitted(None);
+    };
+    match gate.admit_connection(peer) {
+        Some(slot) if gate.admit_query(peer) => SourceAdmission::Admitted(Some(slot)),
+        _ => SourceAdmission::Refused,
+    }
+}
+
+#[cfg(not(feature = "server"))]
+fn admit_source(_gate: Option<&SourceGateType>, _peer: std::net::IpAddr) -> SourceAdmission {
+    SourceAdmission::Admitted(None)
+}
+
+/// When a deadline-bound connection is closed.
+#[derive(Clone, Copy)]
+struct Deadlines {
+    idle: Duration,
+    max_age: Duration,
+}
+
+/// Drives `conn` until it ends, closing it gracefully once `deadlines.idle`
+/// passed since the last request began (`last_request`), at
+/// `deadlines.max_age`, or on shutdown; one that still hasn't ended
+/// [`DEADLINE_GRACE`] later is dropped (`None`). `_drain` keeps the
+/// listener's graceful shutdown waiting for this connection.
+async fn serve_with_deadlines<C>(
+    conn: C,
+    _drain: hyper_util::server::graceful::Watcher,
+    last_request: &parking_lot::Mutex<tokio::time::Instant>,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
+    deadlines: Deadlines,
+) -> Option<C::Output>
+where
+    C: hyper_util::server::graceful::GracefulConnection,
+{
+    let started = tokio::time::Instant::now();
+    tokio::pin!(conn);
+    loop {
+        let idle_at = *last_request.lock() + deadlines.idle;
+        let deadline = idle_at.min(started + deadlines.max_age);
+        tokio::select! {
+            output = conn.as_mut() => return Some(output),
+            () = tokio::time::sleep_until(deadline) => {
+                let now = tokio::time::Instant::now();
+                let idle = now >= *last_request.lock() + deadlines.idle;
+                if idle || now >= started + deadlines.max_age {
+                    break;
+                }
+            }
+            _ = shutdown.wait_for(|stop| *stop) => break,
+        }
+    }
+    conn.as_mut().graceful_shutdown();
+    tokio::time::timeout(DEADLINE_GRACE, conn).await.ok()
 }
 
 /// Pause after a listener-level `accept` error (see `serve_until_shutdown`).
@@ -1553,17 +1773,19 @@ async fn serve_until_shutdown(
     state: Arc<AppState<ReqwestDohClient>>,
     limits: LimitsConfig,
     channel: Channel,
-    own_gate: Option<crate::admission::ConnectionGate>,
+    gates: ListenerGates,
 ) {
     let mut shutdown_rx = state.shutdown_handle();
     let graceful = GracefulShutdown::new();
-    let handshake_warn = Arc::new(parking_lot::Mutex::new(WarnThrottle::default()));
+    // T-312: with LAN listeners every line below can be one per connection,
+    // and the Windows service's log file rotates only at startup.
+    let warnings = ConnectionWarnings::default();
     let mut accept_warn = WarnThrottle::default();
 
     loop {
         tokio::select! {
             accepted = listener.accept() => {
-                let (stream, _peer) = match accepted {
+                let (stream, peer) = match accepted {
                     Ok(accepted) => accepted,
                     // A peer that reset before we accepted is its own
                     // problem; only a listener-level error backs off.
@@ -1588,81 +1810,39 @@ async fn serve_until_shutdown(
                 // T-169 / SPEC.md §1.1: the concurrency backstop. At the
                 // ceiling, close the TCP connection before TLS — zero bytes,
                 // zero CPU on a rejected connection, no deep queue.
-                let gate = own_gate.as_ref().unwrap_or_else(|| state.connection_gate());
+                // T-312: a LAN source passes the ACL, its own connection cap
+                // and one query token (a handshake costs more than a query)
+                // before anything else.
+                let SourceAdmission::Admitted(source_slot) =
+                    admit_source(gates.source.as_deref(), peer.ip())
+                else {
+                    drop(stream);
+                    continue;
+                };
+                let gate = gates.connections.as_deref().unwrap_or_else(|| state.connection_gate());
                 let Some(permit) = gate.try_admit() else {
                     drop(stream);
                     continue;
                 };
-                let acceptor = acceptor.clone();
-                let state = Arc::clone(&state);
-                let channel = channel.clone();
-                let watcher = graceful.watcher();
-                let handshake_warn = Arc::clone(&handshake_warn);
-                tokio::spawn(async move {
-                    // Permit acquired before the spawn (above) and moved in
-                    // here: held for the whole connection, released on drop
-                    // (RAII) — including on the handshake timeout below, so a
-                    // stalled peer can't pin a slot. Acquiring it inside the
-                    // task would re-open that hole.
-                    let _permit = permit;
-
-                    // T-169: a peer that opens TCP but never completes the
-                    // TLS handshake would otherwise hold this task (and its
-                    // permit) forever.
-                    let tls_stream = match tokio::time::timeout(
-                        limits.handshake_timeout,
-                        acceptor.accept(stream),
-                    )
-                    .await
-                    {
-                        Ok(Ok(stream)) => stream,
-                        Ok(Err(err)) => {
-                            let admitted = handshake_warn.lock().admit(Instant::now());
-                            if let Some(suppressed) = admitted {
-                                tracing::warn!(
-                                    "TLS handshake failed: {err} \
-                                     ({suppressed} more suppressed since the last such line)"
-                                );
-                            }
-                            return;
-                        }
-                        Err(_elapsed) => {
-                            tracing::warn!("TLS handshake timed out");
-                            return;
-                        }
-                    };
-                    let io = TokioIo::new(tls_stream);
-                    let service = service_fn(move |req| {
-                        serve_on(channel.clone(), req, Arc::clone(&state))
-                    });
-                    // T-169: idle/read deadlines so a peer that finishes the
-                    // handshake but never sends a request is reaped too —
-                    // HTTP/1 header-read timeout, plus HTTP/2 keep-alive PINGs
-                    // (the h2 equivalent; `header_read_timeout` "does not
-                    // affect HTTP/2"). Each protocol needs its own `timer`
-                    // set or the builder panics on this serve path.
-                    // `keep_alive_timeout` (the PING-ACK deadline) is left at
-                    // hyper's own 20s default rather than tied to a `[limits]`
-                    // field, so neither knob silently changes the other.
-                    let mut builder = auto::Builder::new(TokioExecutor::new());
-                    builder
-                        .http1()
-                        .timer(TokioTimer::new())
-                        .header_read_timeout(limits.idle_timeout)
-                        .http2()
-                        .timer(TokioTimer::new())
-                        .keep_alive_interval(limits.idle_timeout);
-                    let conn = builder.serve_connection(io, service);
-                    if let Err(err) = watcher.watch(conn).await {
-                        tracing::warn!("connection error: {err}");
-                    }
-                });
+                let connection = Connection {
+                    acceptor: acceptor.clone(),
+                    state: Arc::clone(&state),
+                    channel: channel.for_peer(peer.ip()),
+                    watcher: graceful.watcher(),
+                    warnings: warnings.clone(),
+                    limits,
+                    permit,
+                    source_slot,
+                };
+                tokio::spawn(serve_connection(stream, connection));
             }
             // `wait_for` checks the current value first: a shutdown requested
             // before this loop subscribed (`pause_watch` seeing quit.flag
             // during startup, T-303) still ends it. `changed()` would not -
             // `subscribe` marks the current value as seen.
-            _ = shutdown_rx.wait_for(|stop| *stop) => {
+            // The `Ref` it returns is dropped inside: held in `select!`'s
+            // output it would make this future `!Send`.
+            () = async { drop(shutdown_rx.wait_for(|stop| *stop).await) } => {
                 tracing::info!(
                     "shutdown requested (/admin/shutdown or quit.flag) - draining active connections"
                 );
@@ -1687,6 +1867,130 @@ async fn serve_until_shutdown(
         }
         () = tokio::time::sleep(Duration::from_secs(5)) => {
             tracing::warn!("graceful shutdown timed out after 5s - exiting anyway");
+        }
+    }
+}
+
+/// One admitted connection, moved into its task. The permit and the
+/// source slot are taken before the spawn and held until the task ends.
+struct Connection {
+    acceptor: TlsAcceptor,
+    state: Arc<AppState<ReqwestDohClient>>,
+    channel: Channel,
+    watcher: hyper_util::server::graceful::Watcher,
+    warnings: ConnectionWarnings,
+    limits: LimitsConfig,
+    permit: tokio::sync::OwnedSemaphorePermit,
+    source_slot: Option<Box<dyn Send>>,
+}
+
+/// Log throttles shared by every connection of one listener.
+#[derive(Clone, Default)]
+struct ConnectionWarnings {
+    handshake: Arc<parking_lot::Mutex<WarnThrottle>>,
+    timeout: Arc<parking_lot::Mutex<WarnThrottle>>,
+    connection: Arc<parking_lot::Mutex<WarnThrottle>>,
+}
+
+async fn serve_connection(stream: tokio::net::TcpStream, connection: Connection) {
+    let Connection {
+        acceptor,
+        state,
+        channel,
+        watcher,
+        warnings,
+        limits,
+        permit,
+        source_slot,
+    } = connection;
+    let handshake_warn = warnings.handshake;
+    let timeout_warn = warnings.timeout;
+    let connection_warn = warnings.connection;
+    let shutdown = state.shutdown_handle();
+    // Permit acquired before the spawn (above) and moved in
+    // here: held for the whole connection, released on drop
+    // (RAII) — including on the handshake timeout below, so a
+    // stalled peer can't pin a slot. Acquiring it inside the
+    // task would re-open that hole.
+    let _permit = permit;
+    let _source_slot = source_slot;
+
+    // T-169: a peer that opens TCP but never completes the
+    // TLS handshake would otherwise hold this task (and its
+    // permit) forever.
+    let tls_stream =
+        match tokio::time::timeout(limits.handshake_timeout, acceptor.accept(stream)).await {
+            Ok(Ok(stream)) => stream,
+            Ok(Err(err)) => {
+                let admitted = handshake_warn.lock().admit(Instant::now());
+                if let Some(suppressed) = admitted {
+                    tracing::warn!(
+                        "TLS handshake failed: {err} \
+                     ({suppressed} more suppressed since the last such line)"
+                    );
+                }
+                return;
+            }
+            Err(_elapsed) => {
+                let admitted = timeout_warn.lock().admit(Instant::now());
+                if let Some(suppressed) = admitted {
+                    tracing::warn!(
+                        "TLS handshake timed out \
+                     ({suppressed} more suppressed since the last such line)"
+                    );
+                }
+                return;
+            }
+        };
+    let io = TokioIo::new(tls_stream);
+    let activity = Arc::new(parking_lot::Mutex::new(tokio::time::Instant::now()));
+    let lan = channel.is_lan();
+    let seen = Arc::clone(&activity);
+    let service = service_fn(move |req| {
+        *seen.lock() = tokio::time::Instant::now();
+        serve_on(channel.clone(), req, Arc::clone(&state))
+    });
+    // T-169: idle/read deadlines so a peer that finishes the
+    // handshake but never sends a request is reaped too —
+    // HTTP/1 header-read timeout, plus HTTP/2 keep-alive PINGs
+    // (the h2 equivalent; `header_read_timeout` "does not
+    // affect HTTP/2"). Each protocol needs its own `timer`
+    // set or the builder panics on this serve path.
+    // `keep_alive_timeout` (the PING-ACK deadline) is left at
+    // hyper's own 20s default rather than tied to a `[limits]`
+    // field, so neither knob silently changes the other.
+    let mut builder = auto::Builder::new(TokioExecutor::new());
+    builder
+        .http1()
+        .timer(TokioTimer::new())
+        .header_read_timeout(limits.idle_timeout)
+        .http2()
+        .timer(TokioTimer::new())
+        .keep_alive_interval(limits.idle_timeout);
+    if lan {
+        builder.http2().max_concurrent_streams(LAN_DOH_STREAMS);
+    }
+    let conn = builder.serve_connection(io, service);
+    // T-312: PINGs only catch a dead peer; a live one that
+    // sends nothing would hold its slot for ever. A LAN
+    // connection ends after `idle_timeout` without a request,
+    // and at `LAN_DOH_MAX_AGE` whatever it does.
+    let outcome = if lan {
+        let deadlines = Deadlines {
+            idle: limits.idle_timeout,
+            max_age: LAN_DOH_MAX_AGE,
+        };
+        serve_with_deadlines(conn, watcher, &activity, shutdown, deadlines).await
+    } else {
+        Some(watcher.watch(conn).await)
+    };
+    if let Some(Err(err)) = outcome {
+        let admitted = connection_warn.lock().admit(Instant::now());
+        if let Some(suppressed) = admitted {
+            tracing::warn!(
+                "connection error: {err} \
+                 ({suppressed} more suppressed since the last such line)"
+            );
         }
     }
 }
@@ -1938,10 +2242,265 @@ mod tests {
         let config = crate::config::ResolverConfig {
             lan: crate::config::LanConfig {
                 listen: vec![std::net::IpAddr::from([192, 168, 1, 10])],
-                allow_from: Vec::new(),
+                ..crate::config::LanConfig::default()
             },
             ..crate::config::ResolverConfig::default()
         };
         assert!(super::bind_lan_listeners(&crate::run_mode::RunMode::Desktop, &config).is_none());
+    }
+    // T-312: the LAN `DoH` channel.
+
+    #[cfg(feature = "server")]
+    mod lan_doh {
+        use super::super::{serve_until_shutdown, Channel, ListenerGates};
+        use crate::config::LimitsConfig;
+        use crate::dispatch::{
+            AppState, CacheState, GeoipInit, GeoipState, OverridesState, PersistTarget, RuntimeInit,
+        };
+        use crate::plain_dns::SourceGate;
+        use bytes::Bytes;
+        use http_body_util::{BodyExt, Full};
+        use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        /// Admits every connection, and `queries` queries in all.
+        struct Budget(AtomicUsize);
+
+        impl SourceGate for Budget {
+            fn admit_query(&self, _peer: IpAddr) -> bool {
+                self.0
+                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                        left.checked_sub(1)
+                    })
+                    .is_ok()
+            }
+
+            fn admit_connection(&self, _peer: IpAddr) -> Option<Box<dyn Send>> {
+                Some(Box::new(()))
+            }
+        }
+
+        fn state() -> Arc<AppState<crate::upstream::ReqwestDohClient>> {
+            let runtime = RuntimeInit {
+                domain_sharing_consent: crate::config::DomainSharingConsent::Given,
+                ..RuntimeInit::default()
+            };
+            let lists = crate::overrides::OverrideLists::empty()
+                .with_entry_added("blocked.test", crate::overrides::ListKind::Blocklist);
+            let Ok(lists) = lists else {
+                panic!("fixture blocklist entry");
+            };
+            let client = match crate::upstream::ReqwestDohClient::with_mode(&runtime.resolver_mode)
+            {
+                Ok(client) => client,
+                Err(err) => panic!("client: {err}"),
+            };
+            Arc::new(AppState::new(
+                client,
+                OverridesState {
+                    lists,
+                    invalid: Vec::new(),
+                },
+                runtime,
+                CacheState {
+                    cache: crate::cache::Cache::new(&crate::cache::CacheConfig::default()),
+                    config: crate::cache::CacheConfig::default(),
+                },
+                GeoipInit {
+                    database: GeoipState::default(),
+                    blocked_countries: Vec::new(),
+                    source: crate::geoip_updater::GeoipSource::UserCountry,
+                    rating_filter_config: crate::config::RatingFilterConfig::default(),
+                    rating_filter_zone: crate::rating_filter::ZoneLists::default(),
+                    system_region: None,
+                },
+                crate::query_log::QueryLog::default(),
+                PersistTarget {
+                    port: 8443,
+                    persist_query_log: false,
+                    query_log_retention: crate::query_log::LogRetention::Day,
+                    persist_cache: false,
+                    rating_filter: crate::config::RatingFilterConfig::default(),
+                    limits: LimitsConfig::default(),
+                    admin: crate::config::AdminConfig::default(),
+                    lan: crate::config::LanConfig::default(),
+                    paths: None,
+                },
+            ))
+        }
+
+        struct Served {
+            _dir: tempfile::TempDir,
+            dir: std::path::PathBuf,
+            addr: SocketAddr,
+            state: Arc<AppState<crate::upstream::ReqwestDohClient>>,
+        }
+
+        async fn served(queries: usize, idle: Duration) -> Served {
+            let Ok(dir) = tempfile::tempdir() else {
+                panic!("tempdir");
+            };
+            let localhost = IpAddr::V4(Ipv4Addr::LOCALHOST);
+            let tls = match crate::lan_tls::load_or_generate(
+                dir.path(),
+                &[localhost],
+                std::time::SystemTime::now(),
+            ) {
+                Ok(tls) => tls,
+                Err(err) => panic!("LAN certificate: {err}"),
+            };
+            let listener = match tokio::net::TcpListener::bind((localhost, 0)).await {
+                Ok(listener) => listener,
+                Err(err) => panic!("bind: {err}"),
+            };
+            let Ok(addr) = listener.local_addr() else {
+                panic!("local addr");
+            };
+            let state = state();
+            let gate: Arc<dyn SourceGate> = Arc::new(Budget(AtomicUsize::new(queries)));
+            let limits = LimitsConfig {
+                idle_timeout: idle,
+                handshake_timeout: Duration::from_secs(2),
+                ..LimitsConfig::default()
+            };
+            tokio::spawn(serve_until_shutdown(
+                listener,
+                tokio_rustls::TlsAcceptor::from(Arc::clone(&tls.doh)),
+                Arc::clone(&state),
+                limits,
+                Channel::LanDoh(Arc::clone(&gate), Ipv4Addr::UNSPECIFIED.into()),
+                ListenerGates {
+                    connections: Some(Arc::new(crate::admission::ConnectionGate::new(64))),
+                    source: Some(gate),
+                },
+            ));
+            Served {
+                dir: dir.path().to_path_buf(),
+                _dir: dir,
+                addr,
+                state,
+            }
+        }
+
+        type Sender = hyper::client::conn::http2::SendRequest<Full<Bytes>>;
+
+        /// An HTTP/2 client connection; the task ends when the server
+        /// closes it. Hyper answers the server's PINGs on its own.
+        async fn connect(served: &Served) -> (Sender, tokio::task::JoinHandle<()>) {
+            let tls = match crate::lan_tls::test_client(&served.dir, &[b"h2"], served.addr).await {
+                Ok(tls) => tls,
+                Err(err) => panic!("handshake: {err}"),
+            };
+            let io = hyper_util::rt::TokioIo::new(tls);
+            let handshake =
+                hyper::client::conn::http2::Builder::new(hyper_util::rt::TokioExecutor::new())
+                    .timer(hyper_util::rt::TokioTimer::new())
+                    .handshake(io)
+                    .await;
+            let (sender, conn) = match handshake {
+                Ok(pair) => pair,
+                Err(err) => panic!("h2 handshake: {err}"),
+            };
+            let task = tokio::spawn(async move {
+                // The test only cares that the connection ended.
+                drop(conn.await);
+            });
+            (sender, task)
+        }
+
+        /// A blocklisted name: answered and logged with no upstream.
+        fn blocked_query() -> Vec<u8> {
+            let mut query = hickory_proto::op::Message::query();
+            let Ok(name) = hickory_proto::rr::Name::from_ascii("blocked.test.") else {
+                panic!("name");
+            };
+            query.add_query(hickory_proto::op::Query::query(
+                name,
+                hickory_proto::rr::RecordType::A,
+            ));
+            match crate::wire::encode_wire_message(&query) {
+                Ok(bytes) => bytes,
+                Err(err) => panic!("encode: {err}"),
+            }
+        }
+
+        async fn send(sender: &mut Sender, method: &str, path: &str) -> (u16, Bytes) {
+            let body = if method == "POST" {
+                Bytes::from(blocked_query())
+            } else {
+                Bytes::new()
+            };
+            let request = http::Request::builder()
+                .method(method)
+                .uri(format!("https://127.0.0.1{path}"))
+                .header(http::header::CONTENT_TYPE, "application/dns-message")
+                .body(Full::new(body));
+            let Ok(request) = request else {
+                panic!("request");
+            };
+            let response = match sender.send_request(request).await {
+                Ok(response) => response,
+                Err(err) => panic!("send: {err}"),
+            };
+            let status = response.status().as_u16();
+            let body = match response.into_body().collect().await {
+                Ok(collected) => collected.to_bytes(),
+                Err(err) => panic!("body: {err}"),
+            };
+            (status, body)
+        }
+
+        #[tokio::test]
+        async fn only_dns_query_is_served_and_logged_as_plain() {
+            let served = served(100, Duration::from_secs(30)).await;
+            let (mut sender, _conn) = connect(&served).await;
+            let (status, body) = send(&mut sender, "POST", "/dns-query").await;
+            assert_eq!(status, 200);
+            let reply = match crate::wire::decode_wire_message(&body) {
+                Ok(reply) => reply,
+                Err(err) => panic!("decode: {err}"),
+            };
+            assert!(!reply.answers.is_empty(), "the block answer");
+            for path in ["/health", "/admin/status", "/admin/ui"] {
+                assert_eq!(send(&mut sender, "GET", path).await.0, 404, "{path}");
+            }
+            let logged = served
+                .state
+                .query_log_for_test()
+                .snapshot(std::time::SystemTime::now());
+            assert_eq!(logged.len(), 1);
+            assert!(
+                logged
+                    .iter()
+                    .all(|entry| entry.transport == crate::query_log::Transport::Plain),
+                "the LAN is not the desktop browser"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_source_over_its_rate_gets_429_on_the_stream_not_a_dead_connection() {
+            // One token for the connection, one for the first request.
+            let served = served(2, Duration::from_secs(30)).await;
+            let (mut sender, conn) = connect(&served).await;
+            assert_eq!(send(&mut sender, "POST", "/dns-query").await.0, 200);
+            let (status, body) = send(&mut sender, "POST", "/dns-query").await;
+            assert_eq!(status, 429);
+            assert!(body.is_empty());
+            assert!(!conn.is_finished(), "only the stream is refused");
+        }
+
+        #[tokio::test]
+        async fn a_connection_that_answers_pings_but_asks_nothing_is_closed() {
+            let served = served(100, Duration::from_millis(300)).await;
+            let (mut sender, conn) = connect(&served).await;
+            assert_eq!(send(&mut sender, "POST", "/dns-query").await.0, 200);
+            let ended = tokio::time::timeout(Duration::from_secs(5), conn).await;
+            assert!(
+                ended.is_ok(),
+                "an idle LAN connection must not hold its slot"
+            );
+        }
     }
 }

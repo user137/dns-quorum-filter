@@ -60,6 +60,14 @@ tables (`[admin]`, `[plain_dns]`, `[lan]`, `[local_forwarder]`).
   until you allow them, for example
   `sudo firewall-cmd --permanent --add-service=dns && sudo firewall-cmd --reload` or
   `sudo ufw allow from 192.168.1.0/24 to any port 53`.
+- `[lan] doh_port` / `dot_port` (usually 443 / 853): DoH and DoT for the same clients, TCP only. The
+  certificate is `/var/lib/dns-quorum-filter/lan-cert.pem`, self-signed for the `listen` addresses only;
+  `sudo dnsqb-service status --data-dir /var/lib/dns-quorum-filter` prints its SHA-256 and expiry. Copy
+  it to each client and trust it as a root certificate (CONFIGURATION.md `[lan]`); a new address in
+  `listen`, or the last 30 days of its 824, makes a new one at the next start, which clients must trust
+  again. Open the ports too, for example `sudo firewall-cmd --permanent --add-service=dns-over-tls
+  --add-service=https` or `sudo ufw allow from 192.168.1.0/24 to any port 853 proto tcp`. Test from a
+  client: `dig +https +tls-ca=lan-cert.pem -p 443 @192.168.1.10 example.com` (DoT: `+tls -p 853`).
 - DoH: `https://127.0.0.1:8443/dns-query`.
 - Settings page: `127.0.0.1:8444`, over `ssh -L 8444:127.0.0.1:8444`; the first password via
   `sudo dnsqb-service admin setup-link --data-dir /var/lib/dns-quorum-filter`.

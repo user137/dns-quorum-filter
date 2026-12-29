@@ -132,7 +132,8 @@ case "$lan_ip" in
     *) lan_ip="" ;;
 esac
 if [ -n "$lan_ip" ]; then
-    printf '\n[lan]\nlisten = ["%s"]\nallow_from = ["%s/32"]\n' "$lan_ip" "$lan_ip" >> "$config"
+    printf '\n[lan]\nlisten = ["%s"]\nallow_from = ["%s/32"]\ndoh_port = 443\ndot_port = 853\n' \
+        "$lan_ip" "$lan_ip" >> "$config"
 else
     echo "no private IPv4 address here: the LAN part is skipped"
 fi
@@ -154,6 +155,15 @@ if [ -n "$lan_ip" ]; then
     step "LAN listener on $lan_ip:53"
     [ "$(answer "$lan_ip" "$blocked")" = 0.0.0.0 ] || fail "LAN: no answer to an allowed source"
     "$cli" status --data-dir "$data" | grep -q "LAN: $lan_ip:53" || fail "status does not show the LAN listener"
+    step "LAN DoT on $lan_ip:853 and DoH on $lan_ip:443, trusting lan-cert.pem only"
+    ca="$data/lan-cert.pem"
+    [ -f "$ca" ] || fail "no lan-cert.pem"
+    [ "$(answer "$lan_ip" "$blocked" +tls +tls-ca="$ca" -p 853)" = 0.0.0.0 ] || fail "DoT: no verified answer"
+    [ "$(answer "$lan_ip" "$blocked" +https +tls-ca="$ca" -p 443)" = 0.0.0.0 ] || fail "DoH: no verified answer"
+    code=$(curl -s -o /dev/null -w '%{http_code}' --cacert "$ca" "https://$lan_ip/health")
+    [ "$code" = 404 ] || fail "LAN DoH serves /health ($code)"
+    "$cli" status --data-dir "$data" | grep -q "LAN DoH port 443, DoT port 853" \
+        || fail "status does not show the encrypted LAN listeners"
 fi
 
 step "selftest: port 53 and the blocklist answer"

@@ -313,7 +313,7 @@ pub(crate) fn store_tls_key(app_data_dir: &Path, pkcs8_der: &[u8]) -> Result<(),
 /// Readable by other accounts is a warning, not a refusal: refusing would
 /// replace the certificate an operator trusts, and the mode is theirs to fix.
 #[cfg(any(not(windows), test, feature = "server"))]
-fn read_tls_key_file(path: &Path) -> Result<Option<Zeroizing<Vec<u8>>>, KeyStoreError> {
+pub(crate) fn read_tls_key_file(path: &Path) -> Result<Option<Zeroizing<Vec<u8>>>, KeyStoreError> {
     use rustls::pki_types::pem::PemObject;
     use rustls::pki_types::PrivateKeyDer;
     use std::io::Read;
@@ -356,7 +356,7 @@ fn read_tls_key_file(path: &Path) -> Result<Option<Zeroizing<Vec<u8>>>, KeyStore
 /// Writes `pkcs8_der` as a `PRIVATE KEY` PEM, owner-only
 /// ([`crate::paths::write_private_atomic`]).
 #[cfg(any(not(windows), test, feature = "server"))]
-fn write_tls_key_file(path: &Path, pkcs8_der: &[u8]) -> Result<(), KeyStoreError> {
+pub(crate) fn write_tls_key_file(path: &Path, pkcs8_der: &[u8]) -> Result<(), KeyStoreError> {
     use base64::Engine as _;
     // Sized up front so neither buffer reallocates and leaves an unwiped copy.
     let encoded_len = pkcs8_der.len().div_ceil(3) * 4;

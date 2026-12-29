@@ -22,7 +22,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::task::JoinSet;
 
@@ -46,6 +46,8 @@ const TCP_QUERIES_PER_CONNECTION: usize = 100;
 /// Deadline for reading one whole TCP message (length + body), and for
 /// writing one answer: a trickling peer can't hold a slot.
 const TCP_MESSAGE_TIMEOUT: Duration = Duration::from_secs(10);
+/// T-312: the longest a `DoT` connection lives, as a LAN `DoH` one.
+const DOT_MAX_AGE: Duration = Duration::from_mins(10);
 /// RFC 1035 §4.2.1: the UDP size without EDNS.
 const UDP_PLAIN_LIMIT: u16 = 512;
 /// The largest UDP answer we send whatever the client's OPT says (DNS Flag
@@ -70,6 +72,28 @@ pub(crate) trait SourceGate: Send + Sync {
 
 /// The optional gate every serving loop carries.
 pub(crate) type Gate = Option<Arc<dyn SourceGate>>;
+
+/// How a message arrived: decides truncation (UDP) and padding (TLS).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Framing {
+    Udp,
+    Tcp,
+    /// `DoT` (RFC 7858): TCP framing inside TLS; responses padded (RFC 8467).
+    #[cfg_attr(not(feature = "server"), allow(dead_code))]
+    Tls,
+}
+
+/// T-312: what a `DoT` listener adds to a TCP one.
+#[cfg(feature = "server")]
+#[derive(Clone)]
+pub(crate) struct DotTls {
+    /// The LAN certificate with ALPN `dot`.
+    pub(crate) acceptor: tokio_rustls::TlsAcceptor,
+    /// Deadline for the TLS handshake (`[limits] handshake_timeout_ms`).
+    pub(crate) handshake_timeout: Duration,
+    /// Shared by every LAN TLS listener, `DoH` and `DoT` alike.
+    pub(crate) connections: Arc<crate::admission::ConnectionGate>,
+}
 
 /// Runs one decoded query through the pipeline. `None`: send nothing.
 pub(crate) type Resolve = Arc<dyn Fn(Message) -> BoxFuture<'static, Option<Message>> + Send + Sync>;
@@ -222,7 +246,48 @@ pub(crate) fn spawn(
         ));
     }
     for listener in sockets.tcp {
-        tasks.spawn(serve_tcp(listener, Arc::clone(resolve), gate.clone()));
+        tasks.spawn(serve_tcp(listener, Arc::clone(resolve), gate.clone(), None));
+    }
+    tasks
+}
+
+/// Binds TCP only on each of `ips` at `port` (T-312, LAN `DoH`/`DoT`). Every
+/// address must bind; the first failure names its address. Must run inside
+/// a Tokio runtime.
+#[cfg(feature = "server")]
+pub(crate) fn bind_tcp_addrs(
+    ips: &[IpAddr],
+    port: u16,
+) -> Result<Vec<TcpListener>, (IpAddr, io::Error)> {
+    ips.iter()
+        .map(|&ip| {
+            std::net::TcpListener::bind(SocketAddr::new(ip, port))
+                .and_then(|listener| {
+                    listener.set_nonblocking(true)?;
+                    TcpListener::from_std(listener)
+                })
+                .map_err(|err| (ip, err))
+        })
+        .collect()
+}
+
+/// T-312: serves `DoT` (RFC 7858) on `listeners` until the set is dropped.
+/// `gate` screens every source before TLS.
+#[cfg(feature = "server")]
+pub(crate) fn spawn_dot(
+    listeners: Vec<TcpListener>,
+    resolve: &Resolve,
+    gate: &Arc<dyn SourceGate>,
+    tls: &DotTls,
+) -> JoinSet<()> {
+    let mut tasks = JoinSet::new();
+    for listener in listeners {
+        tasks.spawn(serve_tcp(
+            listener,
+            Arc::clone(resolve),
+            Some(Arc::clone(gate)),
+            Some(tls.clone()),
+        ));
     }
     tasks
 }
@@ -270,7 +335,7 @@ async fn serve_udp(socket: UdpSocket, resolve: Resolve, counters: Arc<Counters>,
                 }
                 let wire = buf.get(..len).unwrap_or_default().to_vec();
                 let resolve = Arc::clone(&resolve);
-                queries.spawn(async move { (answer(&wire, &resolve, true).await, peer) });
+                queries.spawn(async move { (answer(&wire, &resolve, Framing::Udp).await, peer) });
             }
             Some(done) = queries.join_next(), if !queries.is_empty() => {
                 // A query task only ends by returning: nothing aborts it
@@ -284,7 +349,15 @@ async fn serve_udp(socket: UdpSocket, resolve: Resolve, counters: Arc<Counters>,
     }
 }
 
-async fn serve_tcp(listener: TcpListener, resolve: Resolve, gate: Gate) {
+/// No `DoT` without the `server` feature.
+#[cfg(not(feature = "server"))]
+#[derive(Clone)]
+enum DotTls {}
+
+/// TCP 53, or `DoT` when `tls` is set. A `DoT` connection also costs its
+/// source one query token before the handshake (a handshake is the costly
+/// part), and needs a slot of the shared LAN TLS limit.
+async fn serve_tcp(listener: TcpListener, resolve: Resolve, gate: Gate, tls: Option<DotTls>) {
     let mut connections: JoinSet<()> = JoinSet::new();
     let mut throttle = WarnThrottle::default();
     loop {
@@ -301,15 +374,32 @@ async fn serve_tcp(listener: TcpListener, resolve: Resolve, gate: Gate) {
                         } else {
                             None
                         };
+                        let tls_permit = match &tls {
+                            Some(tls) => {
+                                if gate.as_ref().is_some_and(|gate| !gate.admit_query(peer.ip())) {
+                                    drop(stream);
+                                    continue;
+                                }
+                                let Some(permit) = dot_permit(tls) else {
+                                    drop(stream);
+                                    continue;
+                                };
+                                Some(permit)
+                            }
+                            None => None,
+                        };
                         if connections.len() >= TCP_CONNECTIONS {
                             drop(stream);
                             continue;
                         }
                         let resolve = Arc::clone(&resolve);
                         let gate = gate.clone();
+                        let tls = tls.clone();
                         connections.spawn(async move {
-                            serve_tcp_connection(stream, resolve, gate.as_deref(), peer.ip()).await;
-                            // The source's slot is held for the whole connection.
+                            serve_accepted(stream, resolve, gate.as_deref(), peer.ip(), tls).await;
+                            // The source's slot and the TLS slot are held for
+                            // the whole connection, handshake included.
+                            drop(tls_permit);
                             drop(slot);
                         });
                     }
@@ -330,25 +420,82 @@ async fn serve_tcp(listener: TcpListener, resolve: Resolve, gate: Gate) {
     }
 }
 
-/// RFC 7766: length-prefixed messages, answered in order. Closes on EOF, a
-/// zero length, a message not read within [`TCP_MESSAGE_TIMEOUT`], a failed
-/// write, after [`TCP_QUERIES_PER_CONNECTION`] queries, or when `gate`
-/// refuses a query (over the source's rate).
-async fn serve_tcp_connection(
-    mut stream: TcpStream,
+#[cfg(feature = "server")]
+fn dot_permit(tls: &DotTls) -> Option<tokio::sync::OwnedSemaphorePermit> {
+    tls.connections.try_admit()
+}
+
+#[cfg(not(feature = "server"))]
+fn dot_permit(tls: &DotTls) -> Option<tokio::sync::OwnedSemaphorePermit> {
+    match *tls {}
+}
+
+/// One accepted connection: plain, or after a TLS handshake within its
+/// deadline (a failed or late handshake just closes it).
+async fn serve_accepted(
+    stream: TcpStream,
     resolve: Resolve,
     gate: Option<&dyn SourceGate>,
     peer: IpAddr,
+    tls: Option<DotTls>,
+) {
+    let Some(tls) = tls else {
+        serve_tcp_connection(stream, resolve, gate, peer, Framing::Tcp).await;
+        return;
+    };
+    #[cfg(feature = "server")]
+    {
+        let handshake = tokio::time::timeout(tls.handshake_timeout, tls.acceptor.accept(stream));
+        if let Ok(Ok(stream)) = handshake.await {
+            serve_tcp_connection(stream, resolve, gate, peer, Framing::Tls).await;
+        }
+    }
+    #[cfg(not(feature = "server"))]
+    match tls {}
+}
+
+/// RFC 7766: length-prefixed messages, answered in order. Closes on EOF, a
+/// zero length, a message not read within [`TCP_MESSAGE_TIMEOUT`], a failed
+/// write, after [`TCP_QUERIES_PER_CONNECTION`] queries, or when `gate`
+/// refuses a query (over the source's rate). Each answer is flushed: TLS
+/// can hold written bytes in its buffer, and the peer would wait for them
+/// until the next query.
+async fn serve_tcp_connection<S: AsyncRead + AsyncWrite + Unpin>(
+    mut stream: S,
+    resolve: Resolve,
+    gate: Option<&dyn SourceGate>,
+    peer: IpAddr,
+    framing: Framing,
+) {
+    let messages = serve_messages(&mut stream, &resolve, gate, peer, framing);
+    if framing == Framing::Tls {
+        // T-312: a slot of the shared LAN TLS limit is released by this age
+        // at the latest, as the LAN `DoH` connections are (elapsed = done).
+        drop(tokio::time::timeout(DOT_MAX_AGE, messages).await);
+    } else {
+        messages.await;
+    }
+    // Ending cleanly (TLS close_notify, TCP FIN) is best effort: the
+    // connection is done either way.
+    let _ = tokio::time::timeout(TCP_MESSAGE_TIMEOUT, stream.shutdown()).await;
+}
+
+async fn serve_messages<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    resolve: &Resolve,
+    gate: Option<&dyn SourceGate>,
+    peer: IpAddr,
+    framing: Framing,
 ) {
     for _ in 0..TCP_QUERIES_PER_CONNECTION {
-        let read = tokio::time::timeout(TCP_MESSAGE_TIMEOUT, read_message(&mut stream)).await;
+        let read = tokio::time::timeout(TCP_MESSAGE_TIMEOUT, read_message(stream)).await;
         let Ok(Ok(Some(wire))) = read else {
             return;
         };
         if gate.is_some_and(|gate| !gate.admit_query(peer)) {
             return;
         }
-        let Some(reply) = answer(&wire, &resolve, false).await else {
+        let Some(reply) = answer(&wire, resolve, framing).await else {
             continue;
         };
         let Ok(len) = u16::try_from(reply.len()) else {
@@ -357,7 +504,11 @@ async fn serve_tcp_connection(
         let mut framed = Vec::with_capacity(reply.len().saturating_add(2));
         framed.extend_from_slice(&len.to_be_bytes());
         framed.extend_from_slice(&reply);
-        let written = tokio::time::timeout(TCP_MESSAGE_TIMEOUT, stream.write_all(&framed)).await;
+        let written = tokio::time::timeout(TCP_MESSAGE_TIMEOUT, async {
+            stream.write_all(&framed).await?;
+            stream.flush().await
+        })
+        .await;
         if !matches!(written, Ok(Ok(()))) {
             return;
         }
@@ -365,7 +516,7 @@ async fn serve_tcp_connection(
 }
 
 /// One length-prefixed message; `None` on a clean EOF or a zero length.
-async fn read_message(stream: &mut TcpStream) -> io::Result<Option<Vec<u8>>> {
+async fn read_message<S: AsyncRead + Unpin>(stream: &mut S) -> io::Result<Option<Vec<u8>>> {
     let mut len = [0u8; 2];
     match stream.read_exact(&mut len).await {
         Ok(_) => {}
@@ -382,8 +533,9 @@ async fn read_message(stream: &mut TcpStream) -> io::Result<Option<Vec<u8>>> {
 }
 
 /// The wire answer to one query, or `None` to send nothing (shorter than a
-/// header, or a response). UDP answers are cut to the client's size limit.
-async fn answer(wire: &[u8], resolve: &Resolve, udp: bool) -> Option<Vec<u8>> {
+/// header, or a response). UDP answers are cut to the client's size limit;
+/// TLS answers are padded when the query asked (RFC 7830 §3).
+async fn answer(wire: &[u8], resolve: &Resolve, framing: Framing) -> Option<Vec<u8>> {
     match crate::wire::precheck_raw(wire) {
         crate::wire::RawPrecheck::Drop => return None,
         crate::wire::RawPrecheck::Reply(bytes) => return Some(bytes),
@@ -392,9 +544,14 @@ async fn answer(wire: &[u8], resolve: &Resolve, udp: bool) -> Option<Vec<u8>> {
     let Ok(query) = decode_wire_message(wire) else {
         return formerr_for_undecodable(wire);
     };
-    let limit = udp.then(|| udp_limit(&query));
+    let limit = (framing == Framing::Udp).then(|| udp_limit(&query));
+    let padding_query = (framing == Framing::Tls).then(|| query.clone());
     let response = resolve(query).await?;
-    let bytes = encode_wire_message(&response).ok()?;
+    let bytes = match &padding_query {
+        Some(query) => crate::wire::encode_padded(query, &response),
+        None => encode_wire_message(&response),
+    }
+    .ok()?;
     match limit {
         Some(limit) if bytes.len() > usize::from(limit) => {
             // RFC 1035 §4.2.1 / RFC 6891 §7: TC=1 with the question (and our
@@ -498,7 +655,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_small_answer_goes_out_whole() {
-        let Some(bytes) = answer(&wire(&query(None)), &answering(2), true).await else {
+        let Some(bytes) = answer(&wire(&query(None)), &answering(2), super::Framing::Udp).await
+        else {
             panic!("must answer");
         };
         let reply = decoded(&bytes);
@@ -510,7 +668,8 @@ mod tests {
     // larger one is cut to the question with TC=1.
     #[tokio::test]
     async fn a_large_udp_answer_without_opt_is_truncated_to_512() {
-        let Some(bytes) = answer(&wire(&query(None)), &answering(60), true).await else {
+        let Some(bytes) = answer(&wire(&query(None)), &answering(60), super::Framing::Udp).await
+        else {
             panic!("must answer");
         };
         assert!(bytes.len() <= 512, "{}", bytes.len());
@@ -524,11 +683,22 @@ mod tests {
     // OPT 4096 is honoured only up to 1232; the truncated answer keeps OPT.
     #[tokio::test]
     async fn an_opt_size_above_1232_is_capped() {
-        let Some(bytes) = answer(&wire(&query(Some(4096))), &answering(100), true).await else {
+        let Some(bytes) = answer(
+            &wire(&query(Some(4096))),
+            &answering(100),
+            super::Framing::Udp,
+        )
+        .await
+        else {
             panic!("must answer");
         };
         assert!(bytes.len() <= 1232);
-        let medium = answer(&wire(&query(Some(4096))), &answering(40), true).await;
+        let medium = answer(
+            &wire(&query(Some(4096))),
+            &answering(40),
+            super::Framing::Udp,
+        )
+        .await;
         let Some(medium) = medium else {
             panic!("must answer");
         };
@@ -541,7 +711,8 @@ mod tests {
 
     #[tokio::test]
     async fn tcp_answers_are_never_truncated() {
-        let Some(bytes) = answer(&wire(&query(None)), &answering(60), false).await else {
+        let Some(bytes) = answer(&wire(&query(None)), &answering(60), super::Framing::Tcp).await
+        else {
             panic!("must answer");
         };
         let reply = decoded(&bytes);
@@ -555,7 +726,7 @@ mod tests {
     async fn garbage_is_formerr_and_responses_or_runts_are_silent() {
         let mut garbage = vec![0xab, 0xcd, 0x01, 0, 0, 1, 0, 0, 0, 0, 0, 0];
         garbage.extend_from_slice(&[0xff; 7]);
-        let Some(bytes) = answer(&garbage, &answering(1), true).await else {
+        let Some(bytes) = answer(&garbage, &answering(1), super::Framing::Udp).await else {
             panic!("garbage gets FORMERR");
         };
         assert_eq!(
@@ -564,8 +735,14 @@ mod tests {
         );
         let mut response = query(None);
         response.metadata.message_type = MessageType::Response;
-        assert_eq!(answer(&wire(&response), &answering(1), true).await, None);
-        assert_eq!(answer(&[0u8; 11], &answering(1), true).await, None);
+        assert_eq!(
+            answer(&wire(&response), &answering(1), super::Framing::Udp).await,
+            None
+        );
+        assert_eq!(
+            answer(&[0u8; 11], &answering(1), super::Framing::Udp).await,
+            None
+        );
     }
 
     fn served() -> (tokio::task::JoinSet<()>, SocketAddr, Arc<Counters>) {
@@ -645,7 +822,10 @@ mod tests {
         );
     }
 
-    async fn tcp_exchange(stream: &mut tokio::net::TcpStream, message: &[u8]) -> Message {
+    async fn tcp_exchange<S>(stream: &mut S, message: &[u8]) -> Message
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
         let Ok(len) = u16::try_from(message.len()) else {
             panic!("fixture fits");
         };
@@ -653,6 +833,9 @@ mod tests {
         framed.extend_from_slice(message);
         if let Err(err) = stream.write_all(&framed).await {
             panic!("write: {err}");
+        }
+        if let Err(err) = stream.flush().await {
+            panic!("flush: {err}");
         }
         let mut len = [0u8; 2];
         if let Err(err) = stream.read_exact(&mut len).await {
@@ -973,5 +1156,171 @@ mod tests {
             Ok(_) => panic!("a taken port must fail"),
         }
         drop(taken);
+    }
+    // T-312: a stream that buffers writes (TLS does) gets each answer
+    // without waiting for the next query: the connection flushes.
+    #[tokio::test]
+    async fn each_answer_is_flushed_to_a_buffering_stream() {
+        let (server, mut client) = tokio::io::duplex(4096);
+        let connection = tokio::spawn(super::serve_tcp_connection(
+            tokio::io::BufWriter::new(server),
+            answering(1),
+            None,
+            std::net::IpAddr::V4(Ipv4Addr::LOCALHOST),
+            super::Framing::Tcp,
+        ));
+        let reply = tokio::time::timeout(
+            Duration::from_secs(2),
+            tcp_exchange(&mut client, &wire(&query(None))),
+        )
+        .await;
+        assert!(
+            reply.is_ok_and(|reply| reply.metadata.id == 0x1234),
+            "the answer stayed buffered"
+        );
+        connection.abort();
+    }
+
+    // T-312: DoT (RFC 7858) — TCP framing inside TLS with ALPN `dot`.
+
+    #[cfg(feature = "server")]
+    struct Dot {
+        _tasks: tokio::task::JoinSet<()>,
+        _dir: tempfile::TempDir,
+        dir: std::path::PathBuf,
+        addr: SocketAddr,
+    }
+
+    #[cfg(feature = "server")]
+    fn served_dot(gate: &Arc<dyn super::SourceGate>, tls_connections: u32) -> Dot {
+        let Ok(dir) = tempfile::tempdir() else {
+            panic!("tempdir");
+        };
+        let localhost = std::net::IpAddr::V4(Ipv4Addr::LOCALHOST);
+        let tls = match crate::lan_tls::load_or_generate(
+            dir.path(),
+            &[localhost],
+            std::time::SystemTime::now(),
+        ) {
+            Ok(tls) => tls,
+            Err(err) => panic!("LAN certificate: {err}"),
+        };
+        let listeners = match super::bind_tcp_addrs(&[localhost], 0) {
+            Ok(listeners) => listeners,
+            Err((_, err)) => panic!("bind: {err}"),
+        };
+        let Some(Ok(addr)) = listeners.first().map(tokio::net::TcpListener::local_addr) else {
+            panic!("one listener");
+        };
+        let dot = super::DotTls {
+            acceptor: tokio_rustls::TlsAcceptor::from(Arc::clone(&tls.dot)),
+            handshake_timeout: Duration::from_millis(500),
+            connections: Arc::new(crate::admission::ConnectionGate::new(tls_connections)),
+        };
+        let tasks = super::spawn_dot(listeners, &answering(1), gate, &dot);
+        Dot {
+            _tasks: tasks,
+            dir: dir.path().to_path_buf(),
+            _dir: dir,
+            addr,
+        }
+    }
+
+    #[cfg(feature = "server")]
+    fn open_gate(queries: usize) -> Arc<dyn super::SourceGate> {
+        Arc::new(CountingGate {
+            connect: true,
+            queries: AtomicUsize::new(queries),
+        })
+    }
+
+    #[cfg(feature = "server")]
+    #[tokio::test]
+    async fn dot_answers_in_order_and_pads_when_asked() {
+        let dot = served_dot(&open_gate(100), 64);
+        let mut stream = match crate::lan_tls::test_client(&dot.dir, &[b"dot"], dot.addr).await {
+            Ok(stream) => stream,
+            Err(err) => panic!("DoT handshake: {err}"),
+        };
+        assert_eq!(stream.get_ref().1.alpn_protocol(), Some(&b"dot"[..]));
+        let mut padded = query(Some(1232));
+        if let Some(edns) = padded.edns.as_mut() {
+            edns.options_mut()
+                .insert(hickory_proto::rr::rdata::opt::EdnsOption::Unknown(
+                    12,
+                    Vec::new(),
+                ));
+        }
+        for id in [7u16, 8] {
+            padded.metadata.id = id;
+            let reply = tcp_exchange(&mut stream, &wire(&padded)).await;
+            assert_eq!(reply.metadata.id, id);
+            assert_eq!(wire(&reply).len() % crate::wire::RESPONSE_PADDING_BLOCK, 0);
+        }
+        // No Padding option in the query: none in the answer (RFC 7830 §3).
+        let bare = tcp_exchange(&mut stream, &wire(&query(Some(1232)))).await;
+        let has_padding = bare.edns.as_ref().is_some_and(|edns| {
+            edns.options()
+                .get(hickory_proto::rr::rdata::opt::EdnsCode::Padding)
+                .is_some()
+        });
+        assert!(!has_padding);
+    }
+
+    #[cfg(feature = "server")]
+    #[tokio::test]
+    async fn dot_needs_its_alpn_when_one_is_offered() {
+        let dot = served_dot(&open_gate(100), 64);
+        let refused = crate::lan_tls::test_client(&dot.dir, &[b"h2"], dot.addr).await;
+        assert!(refused.is_err(), "a DoH ALPN on the DoT port must fail");
+        // No ALPN at all is still DoT (RFC 7858 predates ALPN `dot`).
+        let mut stream = match crate::lan_tls::test_client(&dot.dir, &[], dot.addr).await {
+            Ok(stream) => stream,
+            Err(err) => panic!("handshake without ALPN: {err}"),
+        };
+        assert_eq!(
+            tcp_exchange(&mut stream, &wire(&query(None)))
+                .await
+                .metadata
+                .id,
+            0x1234
+        );
+    }
+
+    #[cfg(feature = "server")]
+    #[tokio::test]
+    async fn a_refused_source_never_reaches_the_dot_handshake() {
+        let refused: Arc<dyn super::SourceGate> = Arc::new(CountingGate {
+            connect: false,
+            queries: AtomicUsize::new(100),
+        });
+        let dot = served_dot(&refused, 64);
+        assert!(crate::lan_tls::test_client(&dot.dir, &[b"dot"], dot.addr)
+            .await
+            .is_err());
+        // A source with no query token left can't start a handshake either.
+        let spent = served_dot(&open_gate(0), 64);
+        assert!(
+            crate::lan_tls::test_client(&spent.dir, &[b"dot"], spent.addr)
+                .await
+                .is_err()
+        );
+    }
+
+    #[cfg(feature = "server")]
+    #[tokio::test]
+    async fn dot_connections_share_the_lan_tls_limit_and_stalled_handshakes_end() {
+        let dot = served_dot(&open_gate(100), 1);
+        // A peer that never starts TLS holds the one slot only until the
+        // handshake deadline.
+        let mut stalled = match tokio::net::TcpStream::connect(dot.addr).await {
+            Ok(stream) => stream,
+            Err(err) => panic!("connect: {err}"),
+        };
+        let second = crate::lan_tls::test_client(&dot.dir, &[b"dot"], dot.addr).await;
+        assert!(second.is_err(), "the limit of 1 is taken");
+        assert!(closed_without_a_reply(&mut stalled).await);
+        let third = crate::lan_tls::test_client(&dot.dir, &[b"dot"], dot.addr).await;
+        assert!(third.is_ok(), "the slot came back: {:?}", third.err());
     }
 }

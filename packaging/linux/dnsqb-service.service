@@ -7,6 +7,9 @@ Documentation=https://github.com/user137/dns-quorum-filter
 # A [lan] address that is not up yet fails the bind, and the start with it.
 Wants=network-online.target
 After=network-online.target
+# lan-cert.pem (T-312) is dated from the clock at start: after NTP where a
+# service such as systemd-time-wait-sync provides that ordering.
+After=time-sync.target
 # The same restart budget as the desktop watchdog: 5 starts in 10 minutes.
 StartLimitIntervalSec=600
 StartLimitBurst=5

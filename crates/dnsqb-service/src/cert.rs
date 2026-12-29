@@ -301,16 +301,63 @@ pub(crate) fn migration_action(store_has_key: bool, legacy_pem_present: bool) ->
 /// show it (T-305 batches 5b and 6). `None` if it can't be read or parsed.
 #[cfg(feature = "server")]
 pub(crate) fn sha256_fingerprint(path: &Path) -> Option<String> {
-    use rustls::pki_types::pem::PemObject;
     use rustls::pki_types::CertificateDer;
-    use sha2::{Digest, Sha256};
     let pem = std::fs::read(path).ok()?;
     let der = CertificateDer::from_pem_slice(&pem).ok()?;
-    let hex: Vec<String> = Sha256::digest(der.as_ref())
+    Some(der_fingerprint(der.as_ref()))
+}
+
+/// `AB:CD:..` SHA-256 of a certificate's DER.
+#[cfg(feature = "server")]
+pub(crate) fn der_fingerprint(der: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let hex: Vec<String> = Sha256::digest(der)
         .iter()
         .map(|byte| format!("{byte:02X}"))
         .collect();
-    Some(hex.join(":"))
+    hex.join(":")
+}
+
+/// Subject `CommonName` of the LAN certificate (T-312) — not
+/// [`CERT_COMMON_NAME`]: the desktop's trust-store sweep removes every
+/// certificate with that name, and must never touch a LAN one an operator
+/// trusted on the same machine.
+#[cfg(feature = "server")]
+pub(crate) const LAN_CERT_COMMON_NAME: &str = "dns-quorum-filter LAN DNS";
+
+/// T-312: the self-signed leaf for LAN `DoH`/`DoT` — SAN = the `[lan] listen`
+/// addresses only (no names: an operator certificate with names is a later
+/// task), not a CA, server auth, valid from `not_before` for `validity`
+/// (kept within Apple's 825-day limit by the caller).
+///
+/// # Errors
+///
+/// [`CertError::Generation`] if key generation or signing fails.
+#[cfg(feature = "server")]
+pub(crate) fn generate_lan_cert(
+    listen: &[std::net::IpAddr],
+    not_before: std::time::SystemTime,
+    validity: std::time::Duration,
+) -> Result<CertifiedKey<KeyPair>, CertError> {
+    let mut params = CertificateParams::default();
+    params.subject_alt_names = listen
+        .iter()
+        .map(|ip| rcgen::SanType::IpAddress(*ip))
+        .collect();
+    params.not_before = not_before.into();
+    params.not_after = not_before
+        .checked_add(validity)
+        .unwrap_or(not_before)
+        .into();
+    params.is_ca = IsCa::ExplicitNoCa;
+    params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+    params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+    let mut distinguished_name = DistinguishedName::new();
+    distinguished_name.push(DnType::CommonName, LAN_CERT_COMMON_NAME);
+    params.distinguished_name = distinguished_name;
+    let signing_key = KeyPair::generate()?;
+    let cert = params.self_signed(&signing_key)?;
+    Ok(CertifiedKey { cert, signing_key })
 }
 
 #[cfg(test)]

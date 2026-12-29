@@ -193,8 +193,15 @@ TASKS-DONE.md, never here.
   (`consent grant` against a stopped one exits 2). `selftest` (T-310) checks neither the firewall nor queries from
   other machines, names the holder of a taken port 53 only as advice (`ss`/`netstat`), takes the forwarder suffixes
   from the file rather than the running service, and its test queries stay in the query log (and the cache).
-  LAN (batch 6): only plain DNS is served on the network — no DoH or DoT there (the certificate names only
-  `127.0.0.1`), and no `allow_from` default from the interfaces' own subnets (std can't list them): the operator
+  LAN DoH/DoT (T-312): the certificate is self-signed with IP SANs only — no host name, no public CA, so
+  Android "Private DNS" (needs a host name and a public CA) can't use it; checked with rustls test clients and
+  `dig +tls`/`+https` only — iOS/macOS profiles and Windows 11's built-in DoH are not verified, and iOS likely can't
+  trust it at all (its trust toggle lists CA certificates; this leaf is `cA=FALSE`, T-319). The certificate is dated
+  from the clock at start: a machine without a battery-backed clock that starts before NTP (and without
+  `systemd-time-wait-sync`) can issue one clients reject until the next re-issue. DoT answers one query at a
+  time per connection (RFC 7766 order, head-of-line). The 4-connections-per-address cap is shared by TCP 53, DoT and
+  DoH; all LAN TLS connections together cap at 64. A renewal happens only at startup, so a service left running past
+  the last 30 days of the 824 serves an expiring certificate (`status`/`selftest` say so). LAN (batch 6): no `allow_from` default from the interfaces' own subnets (std can't list them): the operator
   writes it. The rate limit is per address (and per IPv6 /64) in hashed 4096-slot tables, so two sources may share
   one bucket; all IPv6 hosts of one /64 share 1000 queries/s. One allowed client sending uncached names while an
   upstream times out can fill a socket's 256 in-flight queries (no per-source share), and 16 allowed IPv4 hosts

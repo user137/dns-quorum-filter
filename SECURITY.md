@@ -186,8 +186,9 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   hold all 4 and keep the CLI out — not reach the service). The
   local routes (password, setup link) and the audit line (`(pipe)`) are those of the Unix socket. The SCM
   dispatcher is the project's only `unsafe` (the `windows-service` macro), confined to the `dnsqb-winsvc` crate.
-- **LAN listeners (T-305 batch 6, server edition, unreleased)** — the first non-loopback bind. Only plain DNS
-  on port 53 (no HTTP on the network: DoH and `/admin/*` stay on `127.0.0.1`), only under `--supervised`, only on
+- **LAN listeners (T-305 batch 6, server edition, unreleased)** — the first non-loopback bind. Plain DNS
+  on port 53, and since T-312 optional DoH/DoT ports (`/admin/*`, `/health` and the desktop DoH port stay on
+  `127.0.0.1`), only under `--supervised`, only on
   `[lan] listen` addresses that are private unicast (never a wildcard). Every datagram and connection passes a
   `SourceGate` before the in-flight cap, decoding or any other state: the source (IPv4-mapped unwrapped) must be in
   `allow_from` — mandatory, no default, each prefix wholly inside a private block — else a datagram gets no
@@ -198,6 +199,18 @@ item lives in `SPEC.md` — this file tracks the current state, `SPEC.md` explai
   IPv6 /64, every query charged to the same buckets. The answer to an allowed but spoofed source is still bounded by that bucket and by
   the UDP size cap (512 without OPT, 1232 with), the amplification ceiling. ANY is answered minimally (RFC 8482),
   AXFR/IXFR refused (batch 1).
+- **LAN DoH/DoT (T-312)** — a network TLS listener. Admission happens before TLS: the same `SourceGate` (ACL,
+  per-source connection cap shared with TCP 53, and one query token per connection, so handshakes are rate-limited
+  like queries), then one 64-connection limit for all LAN TLS listeners, then the handshake deadline. The LAN DoH
+  channel serves `/dns-query` only (anything else 404; `/admin/*` and `/health` never mount there), costs a token
+  per request (`429`, stream only), caps HTTP/2 at 16 streams and closes a connection after the idle deadline
+  without a request and at 10 minutes — hyper's HTTP/2 has no idle timeout of its own, and PINGs only catch a dead
+  peer. Own certificate and key (`lan-cert.pem`, `lan-tls-key.pem` 0600, file only — never the OS secret store),
+  self-signed leaf, not a CA, IP SANs only, own CN so the desktop's certificate removal/rotation never touches it;
+  `cert.pem` (pinned by the CLI and `AdminClient`) is unchanged by LAN address changes. An invalid key file stops
+  startup instead of being replaced. TLS hides queries from the Wi-Fi; responses are padded (RFC 8467) when asked.
+  Log lines for failed handshakes and connections are throttled (one LAN client could otherwise write one per
+  connection).
 - **Browser silent DoH-fallback** — open, not fully closed: if `dnsqb-service` errors or times out,
   the browser may silently fall back to system DNS, bypassing quorum entirely with no built-in
   mitigation in the current design (SPEC.md, Відкриті питання, п.10).

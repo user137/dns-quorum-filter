@@ -168,7 +168,8 @@ pub enum Transport {
     /// log restored from before this field reads as it was.
     #[default]
     Doh,
-    /// Plain DNS on port 53 (UDP or TCP) — any program.
+    /// Plain DNS on port 53 (UDP or TCP), or the server edition's LAN
+    /// `DoH`/`DoT` (T-312) — any program, not the desktop browser.
     Plain,
     /// T-314 — a `DoH` query a `POST /admin/selftest` run sent to the
     /// service's own listener: logged, but not the browser, so it neither

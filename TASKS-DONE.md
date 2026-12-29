@@ -9294,6 +9294,31 @@ TASKS.md); переклади 35 локалей — машинні, без на�
   Рішення: обсяг — задачі служби (watcher 5 с і трей 2 с — одним реченням); HTTP/2 keep-alive до провайдерів (10 с) —
   властивість з'єднання, не задача, у список не входить; проба досяжності — 60 с (не 30 с, як було тут), при збоях 3 с.
   37 локалей (35 — субагент opus за GLOSSARY, перевірка ключів скриптом).
+- [x] T-312 — **Заведено 2026-12-25, батч 6 T-305.** DoH (і DoT) для клієнтів LAN у серверній редакції: сертифікат
+  із SAN LAN-адрес, той самий ACL і ліміт на `accept` до TLS, EDNS Padding (RFC 8467).
+  2026-12-29 (гілка `t305-port53`): `[lan] doh_port`/`dot_port` (не 0/53/рівні, лише з `listen`). Окремий
+  `lan-cert.pem` (`lan_tls`: ключ `lan-tls-key.pem` 0600, `lan-cert.info` — адреси й строк; CN «dns-quorum-filter
+  LAN DNS», IP SAN, 824 дні, перевипуск на старті за новою адресою / < 30 днів / невідповідністю файлів, невалідний
+  ключ — збій старту). Два `ServerConfig` (ALPN `h2, http/1.1` і `dot`). DoT — узагальнений
+  `plain_dns::serve_tcp_connection` (`AsyncRead + AsyncWrite`, `flush` після запису, `shutdown` в кінці). LAN DoH —
+  `Channel::LanDoh` у тому самому `serve_until_shutdown` (`ListenerGates { connections, source }`): лише `/dns-query`,
+  токен на запит → `429`, 16 потоків, дедлайн простою й вік 10 хв (`serve_with_deadlines`, тримає `Watcher` для дренажу).
+  Допуск до TLS: `admit_connection` + `admit_query`, один `Arc<ConnectionGate>(64)` на всі LAN-TLS. Padding —
+  `wire::encode_padded` для всього DoH (RFC 7830 MUST) і DoT, ніколи порт 53. Журнал — `Transport::Plain`. Статус:
+  `LanStatusView` + 4 поля (schema 16), `status` і `selftest` — рядок «LAN DoH port …» з SHA-256 і строком (рядок
+  `LAN: <ip>:53` не змінено). Обидва рядки логу циклу прийому — через `WarnThrottle`. Принагідно: вихід `wait_for` у
+  `select!` робив `serve_until_shutdown` `!Send` (дропається всередині). Відхилення від плану: один коміт замість
+  двох (DoH і DoT ділять сертифікат, прив'язку й статус); RFC 7858 перевіряють юніт-тести `plain_dns::tests::dot_*`
+  (DoT не в публічному API), не `tests/conformance`; попередження про строк — текстом у `status`/`selftest`, без
+  нової причини `selftest` (вона потребувала б 37 перекладів). Мутації: без дедлайну простою тест «PING без запитів»
+  падає; без `flush()` падає тест з `BufWriter` над `duplex` (TLS-тести його не ловили: tokio-rustls пише записи
+  одразу). Windows-смоук перевіряє порти й статус, TLS-відповіді — Linux-смоук (`dig +tls/+https +tls-ca`).
+  Закриття рев'ю (opus): приклад `curl --cacert … --doh-url` у README не міг пройти → `dig +https +tls-ca`; «перевірено
+  curl/kdig» → те, що справді перевіряє; DoT теж живе ≤ 10 хв (`DOT_MAX_AGE`); поріг 30 днів — одна константа
+  `admin::LAN_CERT_RENEW_DAYS`; unit `After=time-sync.target`; SPEC §2 — примітка про другий leaf; iOS і годинник
+  без батареї — KNOWN-LIMITATIONS. Наявний пробіл (не виправлено, названо): на `Desktop`/`ServerDns`/`ServerAdmin`
+  між рукостисканням TLS і першими байтами HTTP дедлайну немає (`auto::ReadVersion` hyper-util без таймера) —
+  з'єднання, що мовчить, тримає слот `connection_gate`; LAN DoH це закрито `serve_with_deadlines`.
 - [x] T-318 — **Заведено 2026-12-28, лишок T-230.** Редагування інтервалів фонових задач у картці «Фонові задачі»,
   по-задачно: watchdog-тик (5 с) — поза редагованим (зав'язаний на голосування 2-з-3, SPEC.md §7); решта — через
   `persist_lock`, `persisted: false` на невдалому збереженні, `serde(default)` + bump схеми; бекенд перед UI. Разом:

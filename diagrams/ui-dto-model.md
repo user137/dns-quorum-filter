@@ -32,6 +32,8 @@ T-305 батч 3b/3c: `AdminStatusResponse.plain_dns: PlainDnsStatusView`, `Plai
 `POST /admin/plain-dns` (schema 12); `HeroStateView.PLAIN_DNS_BIND_FAILED`, `AdminStats.doh_total`/
 `last_doh_query_unix_ms` (schema 13).
 T-305 батч 5b: `AdminStatusResponse.edition: EditionView` (`DESKTOP`|`SERVER`, schema 14).
+T-305 батч 6 / T-312: `PlainDnsStatusView.lan: LanStatusView` (schema 15), + `doh_port`/`dot_port`/
+`lan_cert_sha256`/`lan_cert_expires_unix` (schema 16).
 T-230/T-318 (`crates/dnsqb-service/src/jobs.rs`): `JobsResponse` — `GET`/`POST /admin/jobs`, `JobIntervalUpdate` — тіло
 `POST`; DTO статусу не змінено, без bump схеми.
 
@@ -233,6 +235,19 @@ classDiagram
         +PlainDnsBindFailureView? bind_failure
         +u64 udp_dropped
         +Vec~String~ listening_on
+        +LanStatusView? lan
+    }
+    class LanStatusView {
+        <<T-305 батч 6; T-312 порти й сертифікат>>
+        +Vec~String~ listening_on
+        +Vec~String~ allow_from
+        +u64 acl_dropped
+        +u64 rate_limited
+        +u64 udp_dropped
+        +u16? doh_port
+        +u16? dot_port
+        +String? lan_cert_sha256
+        +u64? lan_cert_expires_unix
     }
     class PlainDnsStateView {
         <<enum OFF | LISTENING | BIND_FAILED>>
@@ -501,6 +516,7 @@ classDiagram
     AdminStatusResponse --> PlainDnsStatusView
     AdminStatusResponse --> EditionView
     PlainDnsStatusView --> PlainDnsStateView
+    PlainDnsStatusView --> LanStatusView
     PlainDnsStatusView --> PlainDnsBindFailureView
     QueryLogPolicyUpdate --> LogRetention
     ProviderStatusView --> Category

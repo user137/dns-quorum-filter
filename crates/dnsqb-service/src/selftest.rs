@@ -617,21 +617,31 @@ fn service_checks(status: &AdminStatusResponse, inputs: &Inputs, checks: &mut Ve
 fn lan(status: &AdminStatusResponse) -> Check {
     match &status.plain_dns.lan {
         None => check("lan", Outcome::Skip, "off", "no [lan] listen addresses"),
-        Some(lan) => advised(
-            "lan",
-            Outcome::Info,
-            "listening",
-            format!(
-                "{} (allow_from {}); dropped: {} not allowed, {} over the rate limit, \
-                 {} under load; not queried from this host",
-                lan.listening_on.join(", "),
-                lan.allow_from.join(", "),
-                lan.acl_dropped,
-                lan.rate_limited,
-                lan.udp_dropped
-            ),
-            "the firewall must let UDP and TCP 53 in from allow_from; test from a client",
-        ),
+        Some(lan) => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs());
+            let encrypted = lan
+                .encrypted_summary(now)
+                .map(|line| format!("; {line}"))
+                .unwrap_or_default();
+            advised(
+                "lan",
+                Outcome::Info,
+                "listening",
+                format!(
+                    "{} (allow_from {}); dropped: {} not allowed, {} over the rate limit, \
+                     {} under load{encrypted}; not queried from this host",
+                    lan.listening_on.join(", "),
+                    lan.allow_from.join(", "),
+                    lan.acl_dropped,
+                    lan.rate_limited,
+                    lan.udp_dropped
+                ),
+                "the firewall must let UDP and TCP 53 (and the DoH/DoT ports) in from \
+                 allow_from; test from a client",
+            )
+        }
     }
 }
 

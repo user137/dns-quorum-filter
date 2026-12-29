@@ -65,6 +65,12 @@ The log is `<data directory>\logs\dnsqb-service.log`. A failed start shows in th
 termination; the log names the cause, unless the data directory is missing or a link (the log lives there). The browser
 settings page: `& $exe admin setup-link --data-dir $data` (SERVICES.md).
 
+`[lan]` with `doh_port`/`dot_port` (CONFIGURATION.md) serves DoH and DoT to the network with its own certificate,
+`<data directory>\lan-cert.pem`; `& $exe status --data-dir $data` prints its SHA-256 and expiry. Port 443 may
+already be held by HTTP.sys (IIS, WinRM over HTTPS, a reserved URL): `netsh http show servicestate` lists who
+holds it; a taken port stops the start and the log names it. Choose another port or free that one. Windows
+Firewall needs inbound rules for the chosen TCP ports (and UDP+TCP 53) from `allow_from`.
+
 ## Remove
 
 ```powershell

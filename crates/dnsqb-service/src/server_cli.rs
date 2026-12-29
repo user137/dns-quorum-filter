@@ -332,6 +332,12 @@ async fn status(command: &CliCommand, json: bool) -> ExitCode {
                 lan.rate_limited,
                 lan.udp_dropped
             ));
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs());
+            if let Some(line) = lan.encrypted_summary(now) {
+                say(&line);
+            }
         }
     }
     if is_protected(status.hero_state) {
