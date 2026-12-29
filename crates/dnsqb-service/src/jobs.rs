@@ -356,6 +356,7 @@ impl JobRegistry {
             .collect()
     }
 
+    #[cfg(windows)]
     pub(crate) fn contains(&self, job: JobId) -> bool {
         self.0.lock().contains(&job)
     }
